@@ -4,6 +4,10 @@ Toutes les modifications notables de ce projet sont documentées dans ce fichier
 
 Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons vers les tickets correspondants.
 
+# [3.5]
+### IA :
+- [#775](https://github.com/Refhi/Weda-Helper/pull/775) - Amélioration de la logique d'identification du patient, priorisation globale de la réponse de l'IA quand le mode "fullIA" est actif.
+
 # [3.4]
 ## Ajouts :
 ### IA :

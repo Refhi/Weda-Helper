@@ -1135,7 +1135,7 @@ var advancedDefaultSettings = [
                 "name": "PdfParserAutoAIExtraction",
                 "type": TYPE_BOOL,
                 "description": "Complète via l'assistant IA local les champs du PDF Parser non trouvés par l'analyse automatique (date, nom du patient, commentaire...).",
-                "longDescription": "N'est tenté que pour les champs restés vides après l'analyse par mots-clés/regex, et n'écrase jamais une valeur déjà trouvée. En cas d'échec (serveur IA indisponible, réponse invalide...), l'extraction se poursuit normalement sans ces champs.",
+                "longDescription": "N'est tenté que pour les champs restés vides après l'analyse par mots-clés/regex, et n'écrase jamais une valeur déjà trouvée (sauf en mode IA complet, voir ci-dessous). En cas d'échec (serveur IA indisponible, réponse invalide...), l'extraction se poursuit normalement sans ces champs.",
                 "default": false,
                 "subOptions": [{
                     "name": "PdfParserAutoAIExtractionPrompt",
@@ -1145,8 +1145,8 @@ var advancedDefaultSettings = [
                 }, {
                     "name": "PdfParserAutoAIFullMode",
                     "type": TYPE_BOOL,
-                    "description": "Laisse l'IA déterminer elle-même le titre, la destination (Consultation/Résultats d'examens/Courrier) et la classification du document, au lieu de s'appuyer uniquement sur l'analyse par mots-clés.",
-                    "longDescription": "La liste des classifications réellement disponibles dans Weda est transmise à l'IA pour qu'elle choisisse parmi celles-ci. Voir aussi les options 'Catégorie de classement' et 'Règles de classification : destination' pour n'activer l'IA que sur l'une de ces deux thématiques.",
+                    "description": "Mode IA complet : l'IA renseigne seule tous les champs (nom et date de naissance du patient, date du document, commentaire, titre, destination et classification), sans recourir à l'analyse par mots-clés pour ces champs.",
+                    "longDescription": "Sans cette option, l'IA ne complète que les champs que l'analyse par mots-clés/regex n'a pas trouvés. Avec elle, tous ces champs sont demandés à l'IA à chaque document, et leur valeur remplace celle de l'analyse par mots-clés, y compris pour le nom du patient (l'IA doit le distinguer du médecin ou du correspondant). Aucun repli sur l'analyse par mots-clés : si l'IA ne renseigne pas un champ, il reste vide, et si elle est indisponible l'analyse est abandonnée ; la recherche du patient se fait alors à la main, sauf INS/NIR ou datamatrix, toujours lus directement dans le document. Le destinataire (liste déroulante) et les catégories (spécialité, imagerie, région...) restent déterminés par les mots-clés. La liste des classifications réellement disponibles dans Weda est transmise à l'IA pour qu'elle choisisse parmi celles-ci. Un modèle suffisamment capable est recommandé. Voir aussi les options 'Catégorie de classement' et 'Règles de classification : destination' pour n'activer l'IA que sur l'une de ces deux thématiques.",
                     "default": false
                 }, {
                     "name": "PdfParserAIDesc_documentDate",
@@ -1162,7 +1162,7 @@ var advancedDefaultSettings = [
                     "name": "PdfParserAIDesc_nameMatches",
                     "type": TYPE_LARGETEXT,
                     "description": "Consigne IA pour nameMatches (nom du patient)..",
-                    "default": "Nom complet (nom et prénom) du patient"
+                    "default": "Nom complet (nom et prénom) du patient lui-même, jamais celui d'un médecin, d'un prescripteur ou d'un correspondant"
                 }, {
                     "name": "PdfParserAIDesc_documentCommentaire",
                     "type": TYPE_LARGETEXT,

@@ -681,7 +681,7 @@ const availableFunctions = {
                         nameMatches: {
                             type: "array",
                             items: { type: "string" },
-                            description: "Nom complet (nom et prénom) du patient."
+                            description: "Nom complet (nom et prénom) du patient lui-même, jamais celui d'un médecin, d'un prescripteur ou d'un correspondant."
                         },
                         documentCommentaire: { type: "string", description: "Bref commentaire (1 à 2 phrases) résumant le contenu du document." },
                         documentTitle: { type: "string", description: "Titre complet du document, tel qu'il doit apparaître dans le dossier patient." },
