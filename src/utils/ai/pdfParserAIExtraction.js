@@ -44,6 +44,22 @@ let pendingPdfParserResolve = null;
 // Résolveur de la vérification des antécédents en cours, appelé par le tool call "renseignerAntecedentsDiscordances".
 let pendingAntecedentsResolve = null;
 
+// Abandon de l'attente IA en cours (@see cancelPendingAIExtraction).
+let abortPendingAIWait = null;
+
+/**
+ * Interrompt l'analyse IA en cours (ex : changement de courrier) : arrête la génération du modèle et fait échouer
+ * l'attente de la réponse avec une AbortError, distincte d'un échec ordinaire pour que rien ne soit mis en cache
+ * (@see handleDataExtraction).
+ */
+function cancelPendingAIExtraction() {
+    publishedChatApi?.stop();
+    pendingPdfParserResolve = null;
+    pendingAntecedentsResolve = null;
+    abortPendingAIWait?.(new DOMException('Analyse IA interrompue', 'AbortError'));
+    abortPendingAIWait = null;
+}
+
 /** Appelée par le tool call "renseignerAntecedentsDiscordances" : transmet les opérations proposées par le modèle. */
 function resolvePendingAntecedentsDiscordances(operations) {
     if (!pendingAntecedentsResolve) {
@@ -109,6 +125,7 @@ async function completeExtractedDataWithAI(extractedData, fullText, urlPDF = nul
     let parsedFields;
     try {
         parsedFields = await new Promise((resolve, reject) => {
+            abortPendingAIWait = reject;
             pendingPdfParserResolve = resolve;
             // Le timeout court (mode complet) ne sert qu'à vérifier la disponibilité du client dans
             // prepareChatApi : l'attente de la réponse du modèle utilise toujours le délai complet.
@@ -120,6 +137,7 @@ async function completeExtractedDataWithAI(extractedData, fullText, urlPDF = nul
             sendToChatApi();
         });
     } catch (error) {
+        if (error.name === 'AbortError') throw error;
         console.warn('[pdfParserAIExtraction] Échec de la complétion IA, poursuite sans ces champs :', error.message || error);
         return blankFields();
     }
@@ -164,6 +182,7 @@ async function checkAntecedentsAgainstDocument(fullText, urlPDF = null, { messag
     });
     try {
         const operations = await new Promise((resolve, reject) => {
+            abortPendingAIWait = reject;
             pendingAntecedentsResolve = resolve;
             setTimeout(() => {
                 if (pendingAntecedentsResolve !== resolve) return;
@@ -176,6 +195,7 @@ async function checkAntecedentsAgainstDocument(fullText, urlPDF = null, { messag
         else console.log('[pdfParserAIExtraction] Opérations proposées sur les antécédents :', operations);
         return operations;
     } catch (error) {
+        if (error.name === 'AbortError') throw error;
         console.warn('[pdfParserAIExtraction] Échec de la vérification des antécédents :', error.message || error);
         return 'erreur';
     }

@@ -16,6 +16,7 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 - [#789](https://github.com/Refhi/Weda-Helper/pull/776) - Les modifications d'atcd suggérées par l'IA sont désormais mises en haut de la liste. Merci @DrFloW71 !
 - [#790](https://github.com/Refhi/Weda-Helper/pull/790) - Les règles données à l'IA pour ajouter, modifier ou supprimer des antécédents (notamment le choix de l'onglet, par exemple pour ranger les pathologies dans « Antécédents médicaux ») sont désormais personnalisables dans les options :
   - `IAassistantAntecedentsRules` - « Règles données à l'IA pour ajouter, modifier ou supprimer des antécédents (chat, mise à jour depuis un document, vérification d'un courrier). »
+- [#791](https://github.com/Refhi/Weda-Helper/pull/791) - Sauter d'un courrier à l'autre pendant une analyse IA est désormais pris en compte proprement. Merci @DrFloW71 !
 
 # [3.4]
 ## Ajouts :

@@ -70,9 +70,11 @@ addTweak('/FolderMedical/UpLoaderForm.aspx', 'autoPdfParser', function () {
 // 1.b. Dans la page des Echanges Sécurisés
 addTweak('/FolderMedical/WedaEchanges', 'autoPdfParser', function () {
     console.log('[pdfParser] Chargement de la page d\'échanges');
-    // Un clic sur une ligne du courrier (même celle déjà sélectionnée) ferme la recherche patient restée ouverte.
+    // Un clic sur une ligne du courrier (même celle déjà sélectionnée) interrompt l'analyse IA
+    // et ferme la recherche patient restée ouverte.
     document.addEventListener("click", event => {
         if (!event.target.closest?.("#messageList .messageLineItem")) return;
+        cancelPendingAIExtraction();
         const cancel = document.querySelector('[id*="FindPatientUcForm"][id$="_ButtonRechercheAnnuler"]');
         if (cancel?.getClientRects().length) cancel.click();
     }, true);
@@ -364,6 +366,18 @@ async function fillAttachmentsES(firstData, firstHashId) {
  * @param {boolean} isINSValidated - Si true, on saute l'étape de recherche patient (INS déjà validé)
  */
 async function processFoundPdfIframeEchanges(isINSValidated = false) {
+    try {
+        await runEchangesProcessing(isINSValidated);
+    } catch (error) {
+        if (error?.name !== 'AbortError') throw error;
+        // Analyse IA interrompue (cancelPendingAIExtraction) : aucun PDF n'est plus "en cours de traitement".
+        console.log("[pdfParser] Echanges - Analyse IA interrompue (changement de courrier).");
+        Object.keys(sessionStorage).filter(key => key.endsWith('_processing')).forEach(key => sessionStorage.removeItem(key));
+        notifyEchangesProcessingDone(null);
+    }
+}
+
+async function runEchangesProcessing(isINSValidated) {
     console.log("[pdfParser] Echanges - Démarrage avec isINSValidated =", isINSValidated);
 
     // ===========================================
