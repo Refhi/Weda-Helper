@@ -7,6 +7,12 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 # [3.5]
 ### IA :
 - [#775](https://github.com/Refhi/Weda-Helper/pull/775) - Amélioration de la logique d'identification du patient, priorisation globale de la réponse de l'IA quand le mode "fullIA" est actif.
+- [#776](https://github.com/Refhi/Weda-Helper/pull/776) - Les consignes IA par défaut du PDF Parser sont améliorées pour les comptes rendus d'examens (imagerie notamment) : le titre reprend l'intitulé de l'examen plutôt que l'en-tête du centre, le commentaire reprend la conclusion, et la classification la plus spécifique (ex : « Imagerie ») est préférée à « Administratif ». Trois consignes sont concernées (nom technique, intitulé dans les options) :
+  - `PdfParserAIDesc_documentTitle` - « Consigne IA pour documentTitle (titre, mode complet).. »
+  - `PdfParserAIDesc_documentCommentaire` - « Consigne IA pour documentCommentaire (commentaire).. »
+  - `PdfParserAIDesc_documentType` - « Consigne IA pour documentType (classification, mode complet).. »
+
+  Si vous aviez personnalisé ces consignes, elles sont conservées telles quelles : pour profiter des nouveaux défauts, réinitialisez-les dans les options.
 
 # [3.4]
 ## Ajouts :

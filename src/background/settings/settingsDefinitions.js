@@ -1167,12 +1167,12 @@ var advancedDefaultSettings = [
                     "name": "PdfParserAIDesc_documentCommentaire",
                     "type": TYPE_LARGETEXT,
                     "description": "Consigne IA pour documentCommentaire (commentaire)..",
-                    "default": "Bref commentaire (1 à 2 phrases) résumant le contenu du document"
+                    "default": "Bref commentaire (1 à 2 phrases) résumant le contenu du document. Pour un compte rendu d'examen (imagerie, biologie, exploration...), reprends la conclusion de l'examen (pas l'indication ni la technique), en l'abrégeant si elle est longue."
                 }, {
                     "name": "PdfParserAIDesc_documentTitle",
                     "type": TYPE_LARGETEXT,
                     "description": "Consigne IA pour documentTitle (titre, mode complet)..",
-                    "default": "Titre complet du document, tel qu'il doit apparaître dans le dossier patient"
+                    "default": "Titre complet du document, tel qu'il doit apparaître dans le dossier patient. Pour un compte rendu d'examen, utilise l'intitulé de l'examen (type d'examen et région explorée, ex : IRM du genou droit), qui précède souvent l'indication ou la technique ; jamais le nom ni l'en-tête du centre ou du cabinet."
                 }, {
                     "name": "PdfParserAIDesc_destinationClass",
                     "type": TYPE_LARGETEXT,
@@ -1182,7 +1182,7 @@ var advancedDefaultSettings = [
                     "name": "PdfParserAIDesc_documentType",
                     "type": TYPE_LARGETEXT,
                     "description": "Consigne IA pour documentType (classification, mode complet)..",
-                    "default": "Classification du document, parmi les valeurs listées ci-dessous le cas échéant"
+                    "default": "Classification du document, parmi les valeurs listées ci-dessous le cas échéant. Choisis la plus spécifique (ex : Imagerie pour un compte rendu de radiologie, d'échographie, d'IRM ou de scanner) ; n'utilise une classification administrative que pour un document réellement administratif."
                 }, {
                     "name": "verifierEtMettreAJourAntecedents",
                     "type": TYPE_BOOL,
