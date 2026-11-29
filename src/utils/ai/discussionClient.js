@@ -905,6 +905,22 @@ async function addAIChatClient() {
     }
 
     /**
+     * Ajoute à la bulle une liste de lignes lisibles produites par `formater`, fonction du registre
+     * (`afficherArguments` pour les arguments, `afficherResultat` pour le résultat, ex. calculerVolumeAlcoolPur) :
+     * les valeurs saisies par le modèle, et ce qu'il en a obtenu, restent ainsi vérifiables d'un coup d'œil.
+     */
+    function ajouterLignesVisibles(bubble, formater, valeur) {
+        if (typeof formater !== 'function') return;
+        const liste = document.createElement('ul');
+        for (const ligne of formater(valeur ?? {})) {
+            const item = document.createElement('li');
+            item.textContent = ligne;
+            liste.appendChild(item);
+        }
+        bubble.appendChild(liste);
+    }
+
+    /**
      * Applique un événement d'appel de fonction (début/succès/erreur) à l'état de génération
      * courant. Factorisé pour être rejoué tel quel lors d'un rattrapage d'état (stateSync).
      * @param {object} gen
@@ -927,6 +943,7 @@ async function addAIChatClient() {
             bubble.classList.remove('bot');
             bubble.classList.add('tool-call', 'pending');
             bubble.title = `${name}(${JSON.stringify(args ?? {}, null, 2)})`;
+            ajouterLignesVisibles(bubble, availableFunctions[name]?.afficherArguments, args);
             chatMessages.insertBefore(bubble, gen.loadingMsg);
             gen.toolCallBubbles.set(id, bubble);
             return;
@@ -942,6 +959,8 @@ async function addAIChatClient() {
             const imageCount = countImagesInResult(result);
             const imageLabel = imageCount ? ` ${'🖼️'.repeat(Math.min(imageCount, 5))}${imageCount > 5 ? ` (+${imageCount - 5})` : ''}` : '';
             bubble.textContent = `✅ Résultat reçu de "${name}"${imageLabel}`;
+            ajouterLignesVisibles(bubble, availableFunctions[name]?.afficherArguments, args);
+            ajouterLignesVisibles(bubble, availableFunctions[name]?.afficherResultat, result);
             // Les data URL d'images sont remplacées par une simple icône pour garder un aperçu lisible.
             bubble.toolResultText = typeof result === 'string'
                 ? result
@@ -949,6 +968,7 @@ async function addAIChatClient() {
         } else if (status === 'error') {
             bubble.classList.add('error');
             bubble.textContent = `❌ Échec de l'appel à "${name}"`;
+            ajouterLignesVisibles(bubble, availableFunctions[name]?.afficherArguments, args);
             bubble.toolResultText = String(error);
         }
         if (hoveredBubbleForCopy === bubble) showCopyButtonForBubble(bubble);

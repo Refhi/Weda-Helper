@@ -17,6 +17,7 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 - [#790](https://github.com/Refhi/Weda-Helper/pull/790) - Les règles données à l'IA pour ajouter, modifier ou supprimer des antécédents (notamment le choix de l'onglet, par exemple pour ranger les pathologies dans « Antécédents médicaux ») sont désormais personnalisables dans les options :
   - `IAassistantAntecedentsRules` - « Règles données à l'IA pour ajouter, modifier ou supprimer des antécédents (chat, mise à jour depuis un document, vérification d'un courrier). »
 - [#791](https://github.com/Refhi/Weda-Helper/pull/791) - Sauter d'un courrier à l'autre pendant une analyse IA est désormais pris en compte proprement. Merci @DrFloW71 !
+- [#795](https://github.com/Refhi/Weda-Helper/issues/795) - Le client IA peut calculer la quantité d'alcool pur (en grammes) d'une ou plusieurs boissons, à partir de leur volume (ml, cl ou L) et de leur degré (ex. une bouteille de whisky à 40°, une bière de 33 cl à 8°). Le calcul est fait par l'extension, et le total est donné en grammes. Pensez à vérifier que les résultats soient cohérents.
 
 # [3.4]
 ## Ajouts :
