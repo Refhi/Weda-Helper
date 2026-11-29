@@ -76,9 +76,11 @@ const toolChains = (() => {
         type: 'mecanique',
         outil: 'recoverPatientData',
         args: () => ({ categories: ['antecedents'] }),
-        sortie: (res, ctx) => {
+        sortie: async (res, ctx) => {
             ctx.antecedents = res.antecedents || [];
             ctx.onglets = res.ongletsDisponibles || [];
+            // Règles personnalisables dans les options, reprises par les consignes des étapes suivantes
+            ctx.reglesAntecedents = await getOptionPromise('IAassistantAntecedentsRules') ?? '';
             return null;
         }
     };
@@ -101,16 +103,6 @@ const toolChains = (() => {
             return null;
         }
     };
-
-    const REGLES_ANTECEDENTS = "Règles : n'ajoute pas ce qui existe déjà ; tout antécédent s'ajoute par défaut en CIM-10 (searchType 'CIM10') avec un code issu "
-        + "d'une recherche, le moins spécifique que nécessaire ; l'antécédent libre (sans searchType) n'est permis qu'après une recherche CIM-10 dont aucun "
-        + "résultat ne convient (et dans ce cas nom = exactement le terme recherché) ; une allergie n'est JAMAIS un antécédent libre ni CIM-10 : searchType "
-        + "'allergieMolecule' (nom de molécule) ou 'allergiePrinceps' (si ça ressemble à un nom commercial), nom = uniquement le nom du médicament ; "
-        + "pour tout 'ajouter', data.onglet est OBLIGATOIRE : analyse les onglets existants (liste « Onglets disponibles ») et recopie le libellé exact de celui "
-        + "qui correspond le mieux au type d'antécédent (ex. pathologie, chirurgie, gynéco-obstétrique, familial, facteur de risque, allergie) ; ne laisse jamais le choix par défaut ; "
-        + "compatibilité des onglets selon leur type : CIM-10 → 'Pathologies actives', 'Antécédents', 'Antécédents familiaux' ou 'Prévention et dépistages' ; allergieMolecule → 'Allergies' ; allergiePrinceps → 'Allergies' ou 'Traitement' ; antécédent libre → tout onglet ; "
-        + "pour 'modifier'/'supprimer', nomCible est le titre exact d'un antécédent existant ; pour transformer un antécédent libre existant en antécédent codé, "
-        + "utilise {action:'convertirCim10', nomCible: <titre exact>, data:{nom: <code issu d'une recherche>}} (jamais 'ajouter' + 'supprimer').";
 
     /** Retourne le motif de refus si data.onglet est absent ou incompatible avec la modalité d'ajout, sinon null. */
     function verifierOnglet(data, ctx) {
@@ -262,7 +254,7 @@ const toolChains = (() => {
                         + texteOnglets(ctx)
                         + (ctx.candidats ? `Codes CIM-10 candidats : ${JSON.stringify(ctx.candidats)}\n` : '')
                         + `Réalise maintenant la demande de l'utilisateur en appelant traiterAntecedents UNE seule fois (opérations dans l'ordre). `
-                        + `Si tu as besoin d'un code CIM-10 qui n'a pas été recherché, appelle d'abord rechercherCim10. ${REGLES_ANTECEDENTS}`
+                        + `Si tu as besoin d'un code CIM-10 qui n'a pas été recherché, appelle d'abord rechercherCim10. ${ctx.reglesAntecedents}`
                 }
             ]
         },
@@ -346,7 +338,7 @@ const toolChains = (() => {
                     si: ctx => ctx.elements?.length > 0,
                     consigne: ctx => `Éléments retenus : ${JSON.stringify(ctx.elements)}\n`
                         + (ctx.candidats ? `Codes CIM-10 candidats : ${JSON.stringify(ctx.candidats)}\n` : '')
-                        + `Applique-les en appelant traiterAntecedents UNE seule fois (opérations dans l'ordre). ${REGLES_ANTECEDENTS}`
+                        + `Applique-les en appelant traiterAntecedents UNE seule fois (opérations dans l'ordre). ${ctx.reglesAntecedents}`
                 }
             ]
         },
@@ -501,7 +493,7 @@ const toolChains = (() => {
                 consigne: ctx => `Éléments retenus : ${JSON.stringify(ctx.elements)}\n`
                     + (ctx.candidats ? `Codes CIM-10 candidats : ${JSON.stringify(ctx.candidats)}\n` : '')
                     + `Enregistre les opérations correspondantes en appelant renseignerAntecedentsDiscordances UNE seule fois (opérations dans l'ordre, champs de l'antécédent à plat : searchType, nom, onglet, commentaire... directement dans l'opération, sans objet data) : elles ne sont PAS appliquées, `
-                    + `l'utilisateur les validera. ${REGLES_ANTECEDENTS}`
+                    + `l'utilisateur les validera. ${ctx.reglesAntecedents}`
             },
             {
                 id: 'aucuneDifference',

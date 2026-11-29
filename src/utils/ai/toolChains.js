@@ -86,7 +86,7 @@ async function executerEtapesMecaniques(chaine, runTool, onToolCall, signal) {
         onToolCall?.({ id, name: etape.outil, args, status: 'success', result: resultat });
         if (etape.transmettre) transmis.push(resultat);
         chaine.index++;
-        const arret = etape.sortie?.(resultat, chaine.ctx);
+        const arret = await etape.sortie?.(resultat, chaine.ctx);
         if (arret) return { arret, transmis };
     }
     return { arret: null, transmis };
