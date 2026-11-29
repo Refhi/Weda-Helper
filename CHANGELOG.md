@@ -13,6 +13,7 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
   - `PdfParserAIDesc_documentType` - « Consigne IA pour documentType (classification, mode complet).. »
 
   Si vous aviez personnalisé ces consignes, elles sont conservées telles quelles : pour profiter des nouveaux défauts, réinitialisez-les dans les options.
+- [#789](https://github.com/Refhi/Weda-Helper/pull/776) - Les modifications d'atcd suggérées par l'IA sont désormais mises en haut de la liste. Merci @DrFloW71 !
 
 # [3.4]
 ## Ajouts :
