@@ -70,6 +70,12 @@ addTweak('/FolderMedical/UpLoaderForm.aspx', 'autoPdfParser', function () {
 // 1.b. Dans la page des Echanges Sécurisés
 addTweak('/FolderMedical/WedaEchanges', 'autoPdfParser', function () {
     console.log('[pdfParser] Chargement de la page d\'échanges');
+    // Un clic sur une ligne du courrier (même celle déjà sélectionnée) ferme la recherche patient restée ouverte.
+    document.addEventListener("click", event => {
+        if (!event.target.closest?.("#messageList .messageLineItem")) return;
+        const cancel = document.querySelector('[id*="FindPatientUcForm"][id$="_ButtonRechercheAnnuler"]');
+        if (cancel?.getClientRects().length) cancel.click();
+    }, true);
     waitForElement({
         // Ici on déclenche la procédure lors du clic sur le bouton "Un patient".
         selector: ".importPatient",
