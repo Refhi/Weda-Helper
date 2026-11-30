@@ -68,12 +68,16 @@ addTweak('/FolderMedical/UpLoaderForm.aspx', 'autoPdfParser', function () {
 });
 
 // 1.b. Dans la page des Echanges Sécurisés
+let echangesMessageVersion = Date.now();
 addTweak('/FolderMedical/WedaEchanges', 'autoPdfParser', function () {
     console.log('[pdfParser] Chargement de la page d\'échanges');
     // Un clic sur une ligne du courrier (même celle déjà sélectionnée) interrompt l'analyse IA
     // et ferme la recherche patient restée ouverte.
     document.addEventListener("click", event => {
         if (!event.target.closest?.("#messageList .messageLineItem")) return;
+        echangesMessageVersion++;
+        addAntecedentsButton(null, null);
+        document.getElementById("pdfParserPatientName")?.remove();
         cancelPendingAIExtraction();
         const cancel = document.querySelector('[id*="FindPatientUcForm"][id$="_ButtonRechercheAnnuler"]');
         if (cancel?.getClientRects().length) cancel.click();
@@ -81,11 +85,16 @@ addTweak('/FolderMedical/WedaEchanges', 'autoPdfParser', function () {
     waitForElement({
         // Ici on déclenche la procédure lors du clic sur le bouton "Un patient".
         selector: ".importPatient",
+        triggerOnInit: true,
+        observerId: "pdfParserEchanges",
         callback: function (elements) {
             elements.forEach(function (element) { //Ajout d'un listener sur tous les boutons "Un patient".
                 element.addEventListener("click", function () {
                     console.log("[pdfParser] Importation du message cliqué, je vais traiter le PDF présent dans l'iframe.");
-                    setTimeout(() => processFoundPdfIframeEchanges(false), 500); //Délai pour permettre à la fenetre de recherche de s'afficher
+                    const version = echangesMessageVersion;
+                    setTimeout(() => {
+                        if (version === echangesMessageVersion) processFoundPdfIframeEchanges(false);
+                    }, 500); // Laisser la fenêtre de recherche s'afficher.
                     
                 });
             });
@@ -366,19 +375,24 @@ async function fillAttachmentsES(firstData, firstHashId) {
  * @param {boolean} isINSValidated - Si true, on saute l'étape de recherche patient (INS déjà validé)
  */
 async function processFoundPdfIframeEchanges(isINSValidated = false) {
+    const version = echangesMessageVersion;
     try {
-        await runEchangesProcessing(isINSValidated);
+        await runEchangesProcessing(isINSValidated, version);
     } catch (error) {
         if (error?.name !== 'AbortError') throw error;
-        // Analyse IA interrompue (cancelPendingAIExtraction) : aucun PDF n'est plus "en cours de traitement".
+        // Ne pas libérer le traitement que le courrier suivant a pu lancer entre-temps.
         console.log("[pdfParser] Echanges - Analyse IA interrompue (changement de courrier).");
-        Object.keys(sessionStorage).filter(key => key.endsWith('_processing')).forEach(key => sessionStorage.removeItem(key));
+        Object.keys(sessionStorage).filter(key => key.endsWith("_processing") && sessionStorage.getItem(key) === String(version))
+            .forEach(key => sessionStorage.removeItem(key));
         notifyEchangesProcessingDone(null);
     }
 }
 
-async function runEchangesProcessing(isINSValidated) {
+async function runEchangesProcessing(isINSValidated, version) {
     console.log("[pdfParser] Echanges - Démarrage avec isINSValidated =", isINSValidated);
+    const checkMessage = () => {
+        if (version !== echangesMessageVersion) throw new DOMException("Courrier changé", "AbortError");
+    };
 
     // ===========================================
     // ÉTAPE 1 : Extraction des données du PDF
@@ -392,6 +406,7 @@ async function runEchangesProcessing(isINSValidated) {
     // Setup de la procédure
     // Extraction des données de base
     const baseData = await extractBasePdfData(iframesElements); // s'occupe également de vérifier les données déjà extraites
+    checkMessage();
     if (!baseData) {
         notifyEchangesProcessingDone(null);
         return;
@@ -401,20 +416,22 @@ async function runEchangesProcessing(isINSValidated) {
 
     // Vérifier si ce PDF est en cours de traitement pour éviter les ré-exécutions
     // causées par le rafraîchissement du DOM après un clic patient
-    if (sessionStorage.getItem(`${hashId}_processing`)) {
+    if (sessionStorage.getItem(`${hashId}_processing`) === String(version)) {
         console.log("[pdfParser] Echanges - Ce PDF est déjà en cours de traitement, abandon pour éviter les doublons.");
         notifyEchangesProcessingDone(hashId);
         return;
     } else {// Marquer ce PDF comme en cours de traitement
-        sessionStorage.setItem(`${hashId}_processing`, 'true');
+        sessionStorage.setItem(`${hashId}_processing`, String(version));
     }
 
     let extractedData = await handleDataExtraction(fullText, urlPDF, hashId, { pdfText, messageBody });
+    checkMessage();
 
     // Surveiller l'apparition des patients dans la liste pour afficher le nom sélectionné
     waitForElement({
         selector: ".grid-item_tr, .grid-selecteditem",
         callback: showClickedPatient,
+        observerId: "pdfParserPatientChoisi",
         triggerOnInit: true
     });
 
@@ -438,6 +455,7 @@ async function runEchangesProcessing(isINSValidated) {
         let patientSearchSucceeded = false;
 
         for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+            checkMessage();
             console.log(`[pdfParser] Echanges - Tentative de recherche patient ${attempt}/${MAX_ATTEMPTS}`);
 
             const searchResult = handlePatientSearch(extractedData, hashId);
@@ -485,13 +503,15 @@ async function runEchangesProcessing(isINSValidated) {
     // Sans rien modifier : les opérations proposées (format de traiterAntecedentsBatch) sont stockées dans
     // extractedData.antecedentsDiscordances et appliquées seulement au clic de l'utilisateur (@see addAntecedentsButton).
     // Déjà vérifié pour ce PDF (données en cache, @see getPdfData) : pas de nouvelle demande à l'IA.
-    if (!Array.isArray(extractedData.antecedentsDiscordances)) {
-        extractedData.antecedentsDiscordances = await checkAntecedentsAgainstDocument(fullText, urlPDF, { messageBody });
-        if (Array.isArray(extractedData.antecedentsDiscordances)) {
-            setPdfData(hashId, { antecedentsDiscordances: extractedData.antecedentsDiscordances });
-        }
+    const patientId = getPdfParserPatientId() || (await getOptionPromise("verifierEtMettreAJourAntecedents") && await resolveCurrentPatientIdWithWait());
+    checkMessage();
+    const samePatient = () => patientId && getPdfParserPatientId() === patientId && resolveCurrentPatientId() === patientId;
+    let operations = extractedData.antecedentsDiscordances;
+    if (samePatient() && (!Array.isArray(operations) || extractedData.antecedentsPatientId !== patientId)) {
+        operations = await checkAntecedentsAgainstDocument(fullText, urlPDF, { messageBody });
+        checkMessage();
+        if (Array.isArray(operations) && samePatient()) setPdfData(hashId, { antecedentsPatientId: patientId, antecedentsDiscordances: operations });
     }
-
     // ===========================================
     // ÉTAPE 3 : Remplissage du formulaire d'import
     // ===========================================
@@ -516,6 +536,7 @@ async function runEchangesProcessing(isINSValidated) {
     }
 
     const validationButton = document.querySelector("#messageContainer .button.valid");
+    checkMessage();
     if (validationButton) {
         console.log("[pdfParser] Mise au focus sur le bouton de validation");
         validationButton.focus();
@@ -549,7 +570,11 @@ async function runEchangesProcessing(isINSValidated) {
         console.error("[pdfParser] Bouton de validation introuvable");
     }
 
-    addAntecedentsButton(extractedData.antecedentsDiscordances, validationButton, hashId);
+    if (Array.isArray(operations)) {
+        const saved = getPdfData(hashId);
+        operations = saved.antecedentsPatientId === patientId ? saved.antecedentsDiscordances : null;
+    }
+    addAntecedentsButton(samePatient() ? operations : null, validationButton, hashId);
     sessionStorage.removeItem(`${hashId}_processing`);
     notifyEchangesProcessingDone(hashId);
 }
@@ -562,6 +587,7 @@ async function runEchangesProcessing(isINSValidated) {
  * @param {string} hashId - PDF concerné : une fois appliquées, les opérations sont retirées du cache.
  */
 let antecedentsComparePanelController = null;
+let applyingAntecedent = false;
 
 function addAntecedentsButton(operations, validationButton, hashId) {
     antecedentsComparePanelController?.destroy();
@@ -587,20 +613,45 @@ function addAntecedentsButton(operations, validationButton, hashId) {
         const total = operations.length;
         button.textContent = `Antécédents ⚠️ (${total})`;
         button.title = "[Weda-Helper] Cliquer pour comparer aux antécédents existants, choisir les opérations et les valider.";
+        const inEchanges = validationButton.closest("#messageContainer");
+        const version = echangesMessageVersion;
+        const patientId = inEchanges && getPdfData(hashId, "antecedentsPatientId");
+        const snapshot = JSON.stringify(operations);
+        const sameAnalysis = () => {
+            const saved = getPdfData(hashId);
+            return saved.antecedentsPatientId === patientId && JSON.stringify(saved.antecedentsDiscordances) === snapshot;
+        };
+        const current = () => button.isConnected && version === echangesMessageVersion && validationButton.getClientRects().length
+            && !validationButton.disabled && !document.querySelector('[id$="_PanelFindPatient"]')?.getClientRects().length
+            && patientId && patientId === getPdfParserPatientId() && sameAnalysis();
         antecedentsComparePanelController = attachAntecedentsComparePanel(button, operations, {
+            getPatientId: patientId ? () => patientId : resolveCurrentPatientIdWithWait,
+            previewBar: patientId && validationButton.closest(".docImportButtons"),
             onSelectionChange: count => { button.textContent = `Antécédents ⚠️ (${count}/${total})`; },
-            onApply: async selectedOperations => {
-                const results = await traiterAntecedentsBatch(selectedOperations, { patientId: await resolveCurrentPatientIdWithWait() });
-                const failures = results.filter(result => result?.error);
-                if (failures.length) {
-                    button.textContent = 'Antécédents ❌';
-                    button.title = failures.map(result => result.error).join('\n');
-                    return `❌ ${failures.length} échec(s) : ${failures.map(result => result.error).join(' ; ')}`;
+            onApply: async (selection, direct = false) => {
+                if (applyingAntecedent || (inEchanges && !current())) {
+                    return "❌ Vérifiez le patient et rouvrez la proposition.";
                 }
-                button.textContent = 'Antécédents ✅';
-                button.title = '[Weda-Helper] Antécédents mis à jour.';
-                setPdfData(hashId, { antecedentsDiscordances: [] });
-                return `✅ ${selectedOperations.length} opération(s) appliquée(s).`;
+                applyingAntecedent = true;
+                try {
+                    const results = direct ? [await validerPropositionAntecedent(selection[0], patientId, current)]
+                        : await traiterAntecedentsBatch(selection, { patientId: patientId || await resolveCurrentPatientIdWithWait() });
+                    const applied = selection.filter((_, i) => results[i]?.success === true);
+                    const errors = selection.flatMap((_, i) => results[i]?.success ? [] : [results[i]?.message || results[i]?.error || "Résultat non confirmé par Weda."]);
+                    if (applied.length && (!patientId || sameAnalysis())) {
+                        const redraw = button.isConnected && (!patientId || current());
+                        const remaining = operations.filter(op => !applied.includes(op));
+                        setPdfData(hashId, { antecedentsDiscordances: remaining });
+                        if (redraw) addAntecedentsButton(remaining, validationButton, hashId);
+                        if (redraw && errors.length) sendWedaNotif({ message: errors.join("\n"), type: "fail" });
+                    }
+                    return errors.length ? "❌ " + errors.join("\n") : `✅ ${applied.length} opération(s) appliquée(s).`;
+                } catch (error) {
+                    if (error.validationIncertaine && sameAnalysis()) setPdfData(hashId, { antecedentsDiscordances: null });
+                    throw error;
+                } finally {
+                    applyingAntecedent = false;
+                }
             }
         });
     }
@@ -651,7 +702,7 @@ function addPatientNameDisplay(patientName, patientElement = null) {
     patientNameSpan.id = 'pdfParserPatientName';
     // Par facilité, l'id du patient sélectionné est porté par l'élément (posé sur le lien patient
     // par patientLink.js, le title d'origine étant écrasé par un texte d'aide).
-    const selectedPatientId = patientElement?.dataset?.patientId;
+    const selectedPatientId = patientElement?.dataset.patientId || patientElement?.title.split("|", 1)[0];
     if (/^[1-9]\d*$/.test(selectedPatientId || '')) {
         patientNameSpan.dataset.patientId = selectedPatientId;
     }
