@@ -1200,7 +1200,15 @@ function handlePatientSearch(extractedData, hashId) {
         }
     }
 
+    if (!Array.isArray(extractedData.failedSearches)) extractedData.failedSearches = [];
+
     for (const search of searchPriorities) {
+        // Ignorer les méthodes déjà échouées (évite la boucle infinie de changement de mode de recherche)
+        if (extractedData.failedSearches.includes(search.type)) {
+            console.log(`[pdfParser] Méthode ${search.type} ignorée (déjà échouée)`);
+            continue;
+        }
+
         // Ignorer les méthodes sans données
         if (!search.data) {
             console.log(`[pdfParser] Méthode ${search.type} ignorée (pas de données)`);
@@ -1241,6 +1249,8 @@ function handlePatientSearch(extractedData, hashId) {
 
         // Échec : patient non trouvé dans la liste avec cette méthode
         console.warn(`[pdfParser] Patient non trouvé avec méthode ${search.type}`);
+        extractedData.failedSearches.push(search.type);
+        setPdfData(hashId, extractedData);
     }
 
     // Toutes les méthodes ont été épuisées sans succès
