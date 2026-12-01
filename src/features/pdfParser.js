@@ -1704,8 +1704,13 @@ async function findPdfUrl(iframesElements, zone = document) {
 // Extraction du texte du PDF (toutes pages concaténées)
 async function extractTextFromPDF(pdfUrl) {
     console.log('[pdfParser] Début de l\'extraction du texte du PDF depuis', pdfUrl);
-    const pdf = await loadPdfDocument(pdfUrl);
-    return (await extractPageTextsFromPdfDocument(pdf)).join('\n');
+    try {
+        const pdf = await loadPdfDocument(pdfUrl);
+        return (await extractPageTextsFromPdfDocument(pdf)).join('\n');
+    } catch (error) {
+        console.warn('[pdfParser] Échec de l\'extraction du texte du PDF :', error);
+        return 'échec extraction';
+    }
 }
 
 /**
