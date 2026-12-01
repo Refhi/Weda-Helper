@@ -4,12 +4,11 @@ Toutes les modifications notables de ce projet sont documentées dans ce fichier
 
 Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons vers les tickets correspondants.
 
-# [3.4.0.7] - hotfix
-### IA :
+# [3.4.0.7]
+### Hotfix
 - Correction d'une boucle de recherche dans le PDF Parser.
 - Ajout de la gestion des erreurs lors de l'extraction du texte du PDF.
 
-# [3.4]
 ## Ajouts :
 ### IA :
 - [#728](https://github.com/Refhi/Weda-Helper/issues/728) - les prompts pour l’import PDF via IA sont désormais personnalisables dans les options.
