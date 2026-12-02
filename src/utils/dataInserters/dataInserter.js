@@ -6,7 +6,7 @@
  * Convention pour chaque fonction de cible (ex: insertToConsultation) :
  *   - signature async (target, options) => ({ success, error, details })
  *   - réutilise les helpers partagés ci-dessous plutôt que de dupliquer la logique
- *     iframe / attente / postback
+ *     onglet / attente / postback
  *
  */
 
@@ -36,12 +36,10 @@ const INSERT_TARGETS = {
  *
  * @param {string} target - Clé de la cible (voir INSERT_TARGETS)
  * @param {Object} data - Données à insérer, propres à la cible
- * @param {Object} [options] - Options communes (ex: debug pour garder l'iframe visible)
+ * @param {Object} [options] - Options communes (ex: patientId, homeUrl)
  * @returns {Promise<{success: boolean, target: string, error: string|null, details: *}>}
  */
 async function insertData(target, data, options = {}) {
-    // options.debug = true; // Décommenter pour garder l'iframe visible et faciliter le debug
-
     const insertFn = INSERT_TARGETS[target];
     console.log(`[dataInserter] Insertion vers "${target}" avec options:`, options, 'et données:', data);
     if (!insertFn) {
@@ -163,18 +161,34 @@ async function fillSuivis(getDoc, suivis) {
 }
 
 /**
- * Logique commune à toutes les cibles : ouvre un iframe caché sur la page d'accueil patient,
- * crée un nouveau document via le menu, renseigne titre / sous-titre / contenu, sauvegarde puis
- * nettoie l'iframe.
+ * Ouvre un onglet vide dédié au travail d'insertion. Doit être appelé avant tout `await` :
+ * le navigateur ne laisse ouvrir un onglet par script que pendant le geste utilisateur en cours.
+ * @returns {Window}
+ * @throws {Error} si le navigateur a bloqué l'onglet
+ */
+function openWorkTab() {
+    const workTab = window.open('about:blank', '_blank');
+    if (!workTab) {
+        throw new Error('Onglet bloqué par le navigateur (pop-ups).');
+    }
+    return workTab;
+}
+
+/**
+ * Logique commune à toutes les cibles : ouvre un onglet dédié sur la page d'accueil patient,
+ * crée un nouveau document via le menu et renseigne titre / sous-titre / contenu.
+ * Par défaut le document n'est pas sauvegardé : l'onglet reste ouvert avec le titre "👀 - à valider"
+ * pour que l'utilisateur le relise et l'enregistre lui-même. Avec `save`, le document est enregistré
+ * puis l'onglet fermé après 2 secondes. Il n'est fermé qu'en cas d'échec ou avec `save`.
  *
  * @param {{title?: string, subtitle?: string, content?: string, suivis?: Array<{label?: string, index?: number, value: string|number, unit?: string}>}} data - Titre (#TextBoxEvenementTitre),
  *   sous-titre (#TextBoxDocumentTitre) et contenu à insérer dans l'éditeur de texte de la cible.
  *   `suivis` (consultation uniquement) : items de suivi à renseigner ; `content` devient alors optionnel
- * @param {{debug?: boolean, patientId?: string|null, homeUrl?: string|null}} options
- * @param {{menuLabel: string, editorSelector: string, iframeName: string}} targetConfig
+ * @param {{patientId?: string|null, homeUrl?: string|null, save?: boolean}} options - `save` : enregistrer et fermer l'onglet (false par défaut)
+ * @param {{menuLabel: string, editorSelector: string}} targetConfig
  * @returns {Promise<{titre: string|null, sousTitre: string|null}>}
  */
-async function insertToDocument({ title, subtitle, content, suivis }, { debug = false, patientId = null, homeUrl = null } = {}, targetConfig) {
+async function insertToDocument({ title, subtitle, content, suivis }, { patientId = null, homeUrl = null, save = false } = {}, targetConfig) {
     const hasSuivis = Array.isArray(suivis) && suivis.length > 0;
     if (!content && !hasSuivis) {
         throw new Error('Contenu vide, insertion annulée.');
@@ -189,14 +203,14 @@ async function insertToDocument({ title, subtitle, content, suivis }, { debug = 
         'Renouvellement'
     ];
 
-    const { menuLabel, editorSelector, iframeName } = targetConfig;
+    const { menuLabel, editorSelector } = targetConfig;
 
-    let workIframe = null;
+    const workTab = openWorkTab();
     try {
         homeUrl = homeUrl ?? await getCurrentPatientPageUrl('/FolderMedical/PatientViewForm.aspx', patientId);
-        workIframe = await createHiddenIframe(homeUrl, debug, iframeName);
+        workTab.location.href = homeUrl;
 
-        const getDoc = () => workIframe.contentDocument || workIframe.contentWindow?.document;
+        const getDoc = () => workTab.document;
 
         await waitForElementInDocument(getDoc, '.level1.static', 12000, 100);
 
@@ -232,17 +246,22 @@ async function insertToDocument({ title, subtitle, content, suivis }, { debug = 
             await fillField(getDoc, editorBody, content, 'innerText');
         }
 
-        const saveButton = await waitForElementInDocument(getDoc, '#ButtonSave');
-        saveButton.click();
-        await sleep(500); // Attendre un peu pour que l'enregistrement se fasse
-
-        recordMetrics({ clicks: 4, keyStrokes: 2, drags: 1 });
+        if (save) {
+            const saveButton = await waitForElementInDocument(getDoc, '#ButtonSave');
+            saveButton.click();
+            await sleep(500)
+            workTab.document.title = 'Fermeture en cours';
+            await sleep(2000); // Attendre un peu pour que l'enregistrement se fasse
+            workTab.close();
+        } else {
+            workTab.document.title = '👀 - à valider';
+        }
+        recordMetrics({ clicks: save ? 4 : 3, keyStrokes: 2, drags: 1 });
 
         return { titre: titleInput?.value ?? null, sousTitre: subtitleInput?.value ?? null };
-    } finally {
-        if (workIframe && !debug) {
-            workIframe.remove();
-        }
+    } catch (error) {
+        workTab.close();
+        throw error;
     }
 }
 
@@ -255,7 +274,6 @@ async function insertToCertificat(data, options) {
     return insertToDocument(data, options, {
         menuLabel: 'Certificat',
         editorSelector: '#CE_ContentPlaceHolder1_EditorCertificat_ID_Frame',
-        iframeName: 'WedaHelperCertificatIframe',
     });
 }
 
@@ -272,7 +290,6 @@ async function insertToDemande(data, options) {
     return insertToDocument(data, options, {
         menuLabel: 'Demande',
         editorSelector: '#CE_ContentPlaceHolder1_EditorPrescription_ID_Frame',
-        iframeName: 'WedaHelperDemandeIframe',
     });
 }
 
@@ -285,7 +302,6 @@ async function insertToCourrier(data, options) {
     return insertToDocument(data, options, {
         menuLabel: 'Courrier',
         editorSelector: '#CE_ContentPlaceHolder1_EditorCourrier_ID_Frame',
-        iframeName: 'WedaHelperCourrierIframe',
     });
 }
 
@@ -293,8 +309,8 @@ async function insertToCourrier(data, options) {
 // ─── Panneau de test / debug ─────────────────────────────────────────────────
 
 /**
- * Affiche un panneau permettant de tester rapidement insertData avec n'importe quelle cible,
- * en gardant l'iframe de travail visible (debug: true).
+ * Affiche un panneau permettant de tester rapidement insertData avec n'importe quelle cible.
+ * L'insertion se fait dans un onglet dédié, laissé ouvert pour relecture.
  */
 function showDataInserterTestPanel() {
     const existingPanel = document.getElementById('dataInserterTestPanel');
@@ -328,7 +344,7 @@ function showDataInserterTestPanel() {
         <label style="display:block;">title : <input type="text" id="dip-title" style="width:180px;"></label>
         <label style="display:block;">subtitle : <input type="text" id="dip-subtitle" style="width:180px;"></label>
         <label style="display:block;">content : <textarea id="dip-content" style="width:180px;" rows="4"></textarea></label>
-        <label style="display:block;"><input type="checkbox" id="dip-debug" checked> debug (garde l'iframe visible)</label>
+        <label style="display:block;"><input type="checkbox" id="dip-save"> save (enregistre puis ferme l'onglet)</label>
         <hr>
         <button id="dip-run">Insérer</button>
         <button id="dip-close">Fermer</button>
@@ -345,9 +361,9 @@ function showDataInserterTestPanel() {
         const title = panel.querySelector('#dip-title').value.trim();
         const subtitle = panel.querySelector('#dip-subtitle').value.trim();
         const content = panel.querySelector('#dip-content').value;
-        const debug = panel.querySelector('#dip-debug').checked;
+        const save = panel.querySelector('#dip-save').checked;
 
-        const result = await insertData(target, { title, subtitle, content }, { debug });
+        const result = await insertData(target, { title, subtitle, content }, { save });
         console.log('[dataInserter] Résultat du test :', result);
     });
 }

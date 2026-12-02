@@ -24,6 +24,9 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 ### Messagerie sécurisée :
 - [#797](https://github.com/Refhi/Weda-Helper/issues/797) - Le panneau des antécédents peut s'ouvrir directement à côté du courrier dans la messagerie sécurisée : il s'affiche automatiquement dès que le bouton « Antécédents » apparaît, et le détail du message est réduit pour lui laisser la place. Il se ferme au changement de courrier. (activable dans les options, sous « Vérifier et mettre à jour les antécédents »)
 
+### Création de documents :
+- [#737](https://github.com/Refhi/Weda-Helper/issues/737) - Si un document est créé par Weda-Helper (pour l'import de post-it ou via IA), le document est créé dans un onglet dédié pour validation par l'utilisateur.
+
 # [3.4]
 ## Ajouts :
 ### IA :

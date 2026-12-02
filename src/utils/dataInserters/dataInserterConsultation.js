@@ -13,6 +13,5 @@ async function insertToConsultation(data, options) {
     return insertToDocument(data, options, {
         menuLabel: 'Consultation',
         editorSelector: "iframe[id^='CE_ContentPlaceHolder1_EditorConsultation'][id$='_ID_Frame'], #CE_ContentPlaceHolder1_EvenementInformationFiltreUCForm1_EditorZoneUserTextInEvement_ID_Frame",
-        iframeName: 'WedaHelperConsultationIframe',
     });
 }
