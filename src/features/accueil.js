@@ -358,6 +358,127 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*keepScrollPosition', function 
 });
 
 
+// Conservation de la position dans l'historique lors du renommage d'une pièce jointe
+// Au clic sur "Renommer" on mémorise la position de l'ascenseur et si le dossier complet était chargé.
+// Une fois le panneau "Renommer" refermé et les mutations du DOM terminées, on les restaure
+// (en rechargeant la suite si nécessaire).
+addTweak('/FolderMedical/PatientViewForm.aspx', '*keepScrollPositionRename', function () {
+    const scrollSelector = '#ContentPlaceHolder1_DivScrollHistorique';
+    const boutonSuiteCompletSelector = '#ContentPlaceHolder1_HistoriqueUCForm1_ButtonSuiteWeda';
+    const boutonSuiteSelector = '#ContentPlaceHolder1_HistoriqueUCForm1_ButtonSuiteWeda';
+    const panneauRenommerSelector = '#ContentPlaceHolder1_HistoriqueUCForm1_PanelRenommerFileStream';
+    const maxSuiteClicks = 20;
+    const mutationDelay = 300;
+    const logPrefix = '[keepScrollPositionRename]';
+    const progressSelector = '#ContentPlaceHolder1_UpdateProgress2';
+    let restoreEnCours = false;
+
+    // L'indicateur de chargement ASP.NET est visible quand son aria-hidden n'est plus "true"
+    const progressEstVisible = () => {
+        const progress = document.querySelector(progressSelector);
+        return !!progress && progress.getAttribute('aria-hidden') !== 'true' && progress.style.display !== 'none';
+    };
+
+    // Clique sur un bouton "Suite" et attend la fin du chargement
+    async function clickAndWait(bouton, nom) {
+        console.log(logPrefix, `clic sur ${nom}`);
+        bouton.click();
+        await observeDiseapearance(bouton);
+        console.log(logPrefix, `${nom} disparu`);
+        console.log(logPrefix, `attente de la fin des mutations (après ${nom})`);
+        await afterMutations({ delay: mutationDelay, callBackId: `${logPrefix} après ${nom}` });
+        console.log(logPrefix, `mutations terminées (après ${nom})`);
+    }
+
+    async function restoreState(state) {
+        // Le panneau "Renommer" s'ouvre une fois les mutations terminées ; on attend qu'il soit refermé
+        // (validation du renommage, qui recharge l'historique) avant de restaurer la position
+        console.log(logPrefix, 'attente de la fin des mutations (ouverture du panneau Renommer)');
+        await afterMutations({ delay: mutationDelay, callBackId: `${logPrefix} ouverture du panneau Renommer` });
+        console.log(logPrefix, 'mutations terminées (ouverture du panneau Renommer)');
+        const panneauRenommer = document.querySelector(panneauRenommerSelector);
+        if (panneauRenommer) {
+            console.log(logPrefix, 'attente de la fermeture du panneau Renommer');
+            await observeDiseapearance(panneauRenommer, null, { timeout: 10 * 60 * 1000 });
+            console.log(logPrefix, 'panneau Renommer fermé');
+            console.log(logPrefix, 'attente de la fin des mutations (après fermeture du panneau Renommer)');
+        } else {
+            console.log(logPrefix, 'panneau Renommer introuvable, restauration directe');
+        }
+
+        sendWedaNotif({
+            message: "Restauration de la position dans l'historique après le renommage.",
+            icon: 'history',
+            duration: 3000
+        });
+
+        if (state.fullHistory) {
+            const boutonSuiteComplet = document.querySelector(boutonSuiteCompletSelector);
+            if (boutonSuiteComplet) {
+                console.log(logPrefix, 'dossier complet à recharger');
+                boutonSuiteComplet.click();
+                // L'indicateur de chargement apparaît (avec un léger délai) puis disparaît une fois le dossier chargé
+                console.log(logPrefix, 'attente de l\'apparition de l\'indicateur de chargement');
+                const progressApparu = await waitUntil(progressEstVisible, { interval: 50, maxRetry: 100, label: 'apparition de l\'indicateur de chargement' });
+                console.log(logPrefix, progressApparu ? 'indicateur de chargement visible' : 'indicateur de chargement jamais apparu');
+                await waitUntil(() => !progressEstVisible(), { interval: 50, maxRetry: 1200, label: 'disparition de l\'indicateur de chargement' });
+                console.log(logPrefix, 'indicateur de chargement masqué, dossier complet chargé');
+            } else {
+                console.log(logPrefix, 'dossier complet déjà chargé');
+            }
+        }
+
+        // Charge la suite tant que la position à restaurer n'est pas atteignable
+        for (let i = 0; i < maxSuiteClicks; i++) {
+            const scrollContainer = document.querySelector(scrollSelector);
+            if (!scrollContainer) {
+                console.log(logPrefix, 'conteneur de l\'historique introuvable, abandon');
+                return;
+            }
+            const maxScroll = scrollContainer.scrollHeight - scrollContainer.clientHeight;
+            const boutonSuite = document.querySelector(boutonSuiteSelector);
+            if (maxScroll >= state.scrollTop || !boutonSuite || boutonSuite.disabled) {
+                console.log(logPrefix, `position atteignable (${maxScroll} >= ${state.scrollTop}) ou plus de "Suite" : fin du chargement`);
+                break;
+            }
+            console.log(logPrefix, `position non atteignable (${maxScroll} < ${state.scrollTop}), chargement de la suite (${i + 1}/${maxSuiteClicks})`);
+            await clickAndWait(boutonSuite, 'le bouton "Suite" du bas');
+        }
+
+        const scrollContainer = document.querySelector(scrollSelector);
+        if (scrollContainer) {
+            scrollContainer.scrollTop = state.scrollTop;
+            console.log(logPrefix, 'position restaurée', state);
+        } else {
+            console.log(logPrefix, 'conteneur de l\'historique introuvable, position non restaurée');
+        }
+    }
+
+    // Sauvegarde à chaque clic sur "Renommer" (id UPJ<fileId>), puis restauration
+    document.addEventListener('click', async function (event) {
+        if (restoreEnCours) return;
+        if (!(event.target instanceof Element) || !event.target.closest('[id^="UPJ"]')) return;
+        const scrollContainer = document.querySelector(scrollSelector);
+        if (!scrollContainer) return;
+
+        const state = {
+            scrollTop: scrollContainer.scrollTop,
+            // Le lien "Suite" du haut charge tout le dossier puis disparaît
+            fullHistory: !document.querySelector(boutonSuiteCompletSelector)
+        };
+        console.log(logPrefix, 'état sauvegardé', state);
+
+        restoreEnCours = true;
+        try {
+            await restoreState(state);
+        } finally {
+            restoreEnCours = false;
+            console.log(logPrefix, 'restauration terminée');
+        }
+    }, true);
+});
+
+
 // Chargement automatique de la suite de l'historique
 // Quand l'ascenseur de l'historique arrive en bas, on clique sur le bouton "Suite..."
 addTweak('/FolderMedical/PatientViewForm.aspx', 'autoClickSuiteWeda', function () {
