@@ -255,6 +255,19 @@ var advancedDefaultSettings = [
             "description": "Ajoute les boutons « Télécharger » et « Imprimer » aux pièces jointes de l'historique du patient",
             "longDescription": "Ces boutons apparaissent au survol d'une pièce jointe, à côté de « Renommer ». L'impression suit vos réglages d'impression (navigateur ou Companion).",
             "default": true
+        }, {
+            "name": "collapseCourriersToggle",
+            "type": TYPE_BOOL,
+            "description": "Affiche l'interrupteur « Masquer mes courriers » à côté du libellé de l'historique du patient.",
+            "longDescription": "Cet interrupteur active/désactive à la volée la réduction des courriers de l'historique (voir l'option ci-dessous). Utile pour retrouver plus facilement les comptes rendus reçus au milieu de vos propres courriers.",
+            "default": true,
+            "subOptions": [{
+                "name": "collapseCourriersHistory",
+                "type": TYPE_BOOL,
+                "description": "Réduit les courriers dans l'historique du patient pour ne garder que la ligne date/initiales.",
+                "longDescription": "Cliquez sur la ligne bleue (date/initiales) d'un courrier réduit pour le déplier, et à nouveau pour le replier. Un clic sur la date elle-même ouvre toujours l'évènement comme d'habitude. Cette option est aussi modifiable depuis l'interrupteur « Masquer mes courriers » de l'historique.",
+                "default": false
+            }]
         }],
         "sections": [{
             "name": "Antécédents",

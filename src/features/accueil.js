@@ -206,6 +206,124 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'removeBoldPatientFirstName', fu
 });
 
 
+// Réduit les courriers de l'historique : seule la ligne date/initiales reste visible, un clic dessus (hors date, qui ouvre l'évènement) déplie/replie le courrier
+// Un toggle à côté du libellé de l'historique permet d'activer/désactiver l'option à la volée
+addTweak('/FolderMedical/PatientViewForm.aspx', 'collapseCourriersToggle', async function () {
+    const optionName = 'collapseCourriersHistory';
+    const toggleOptionName = 'collapseCourriersToggle';
+    const toggleId = 'WedaHelperCollapseCourriersToggle';
+    let collapseOption = await getOptionPromise(optionName) === true;
+    let toggleEnabled = await getOptionPromise(toggleOptionName) === true;
+    // Sans l'interrupteur (option parente), la réduction des courriers n'est jamais active
+    let collapseEnabled = toggleEnabled && collapseOption;
+
+    // Applique l'état courant (réduit ou non) à la ligne date/initiales d'un évènement contenant un courrier
+    function applyCollapseState(header) {
+        const courrierBlocks = Array.from(header.parentElement.querySelectorAll(':scope > div[name="dh7"]'))
+            .filter(block => block.querySelector('.img16Courrier'));
+        const collapsed = collapseEnabled && header.dataset.wedaHelperExpanded !== 'true';
+        courrierBlocks.forEach(block => { block.style.display = collapsed ? 'none' : ''; });
+        header.style.cursor = collapseEnabled ? 'pointer' : '';
+        header.title = collapseEnabled ? 'Weda-Helper - Cliquer pour déplier/replier le courrier' : '';
+    }
+
+    function setCollapseOption(enabled) {
+        collapseOption = enabled;
+        collapseEnabled = toggleEnabled && collapseOption;
+        document.querySelectorAll('table.st[data-weda-helper-collapsible]').forEach(applyCollapseState);
+        const checkbox = document.getElementById(toggleId)?.querySelector('input');
+        if (checkbox) checkbox.checked = collapseOption;
+    }
+
+    function prepareCourrier(courrierIcon) {
+        const eventBlock = courrierIcon.closest('div.sc');
+        const header = eventBlock?.querySelector(':scope > table.st');
+        if (!header || header.dataset.wedaHelperCollapsible) return;
+
+        header.dataset.wedaHelperCollapsible = 'true';
+        header.addEventListener('click', function (event) {
+            if (!collapseEnabled) return;
+            // La cellule de la date a son propre onclick (ouverture de l'évènement) : on le laisse faire
+            if (event.target.closest('td[onclick]')) return;
+            header.dataset.wedaHelperExpanded = header.dataset.wedaHelperExpanded === 'true' ? 'false' : 'true';
+            applyCollapseState(header);
+        });
+        applyCollapseState(header);
+    }
+
+    function addToggleStyle() {
+        const styleId = `${toggleId}Style`;
+        if (document.getElementById(styleId)) return;
+        const style = document.createElement('style');
+        style.id = styleId;
+        style.textContent = `
+            #${toggleId} { display: inline-flex; align-items: center; gap: 6px; margin-left: 15px; cursor: pointer; user-select: none; vertical-align: middle; }
+            #${toggleId} input { display: none; }
+            #${toggleId} .slider { position: relative; width: 34px; height: 18px; border-radius: 18px; background: #ccc; transition: background 0.2s; }
+            #${toggleId} .slider::before { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform 0.2s; }
+            #${toggleId} input:checked + .slider { background: #2196f3; }
+            #${toggleId} input:checked + .slider::before { transform: translateX(16px); }`;
+        document.head.appendChild(style);
+    }
+
+    function addToggle(historyLabel) {
+        if (!toggleEnabled || document.getElementById(toggleId)) return;
+        addToggleStyle();
+        const toggle = document.createElement('label');
+        toggle.id = toggleId;
+        toggle.title = 'Weda-Helper - Réduit les courriers pour ne garder que la ligne date/initiales';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = collapseOption;
+        checkbox.addEventListener('change', function () {
+            chrome.storage.local.set({ [optionName]: checkbox.checked });
+            setCollapseOption(checkbox.checked);
+        });
+        const slider = document.createElement('span');
+        slider.className = 'slider';
+        toggle.append(checkbox, slider, 'Masquer mes courriers');
+        // Reprend le style du libellé de l'historique
+        const labelStyle = getComputedStyle(historyLabel);
+        ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'color'].forEach(property => {
+            toggle.style[property] = labelStyle[property];
+        });
+        historyLabel.insertAdjacentElement('afterend', toggle);
+    }
+
+    waitForElement({
+        selector: '#ContentPlaceHolder1_LabelCommandAffiche',
+        callback: (labels) => labels.forEach(addToggle),
+        triggerOnInit: true,
+        observerId: 'collapseCourriersToggle'
+    });
+
+    waitForElement({
+        selector: '.img16Courrier',
+        callback: (courrierIcons) => courrierIcons.forEach(prepareCourrier),
+        triggerOnInit: true,
+        observerId: 'collapseCourriersHistory'
+    });
+
+    // Garde l'état synchronisé si l'option est modifiée ailleurs (page d'options, autre onglet)
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area !== 'local') return;
+        if (changes[optionName] && changes[optionName].newValue !== collapseOption) {
+            setCollapseOption(changes[optionName].newValue === true);
+        }
+        if (changes[toggleOptionName]) {
+            toggleEnabled = changes[toggleOptionName].newValue === true;
+            setCollapseOption(collapseOption); // recalcule l'état effectif
+            if (toggleEnabled) {
+                const historyLabel = document.querySelector('#ContentPlaceHolder1_LabelCommandAffiche');
+                if (historyLabel) addToggle(historyLabel);
+            } else {
+                document.getElementById(toggleId)?.remove();
+            }
+        }
+    });
+});
+
+
 // Sauvegarde de la position de défilement
 addTweak('/FolderMedical/PatientViewForm.aspx', '*keepScrollPosition', function () {
     const boutonSuiteHaute = document.querySelector('#ContentPlaceHolder1_HistoriqueUCForm1_LinkButtonSuiteWeda');

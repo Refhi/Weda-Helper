@@ -24,6 +24,9 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 ### Pièces jointes :
 - [#739](https://github.com/Refhi/Weda-Helper/issues/739) - Deux boutons « Télécharger » et « Imprimer » sont ajoutés aux pièces jointes de l'historique du patient, à côté de « Renommer ». L'impression utilise le Companion s'il est activé. (activable dans les options)
 
+### Historique patient :
+- [#745](https://github.com/Refhi/Weda-Helper/issues/745) - Option pour réduire les courriers dans l'historique du patient : seule la ligne bleue (date/initiales) reste visible, un clic dessus déplie/replie le courrier. Pratique pour retrouver les comptes rendus reçus parmi ses propres courriers. Un interrupteur « Masquer mes courriers » est ajouté à côté du libellé de l'historique pour l'activer/désactiver à la volée. (interrupteur activé par défaut, réduction des courriers désactivée par défaut ; les deux sont configurables dans les options)
+
 ### Messagerie sécurisée :
 - [#797](https://github.com/Refhi/Weda-Helper/issues/797) - Le panneau des antécédents peut s'ouvrir directement à côté du courrier dans la messagerie sécurisée : il s'affiche automatiquement dès que le bouton « Antécédents » apparaît, et le détail du message est réduit pour lui laisser la place. Il se ferme au changement de courrier. (activable dans les options, sous « Vérifier et mettre à jour les antécédents »)
 
