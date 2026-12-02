@@ -268,6 +268,12 @@ var advancedDefaultSettings = [
                 "longDescription": "Cliquez sur la ligne bleue (date/initiales) d'un courrier réduit pour le déplier, et à nouveau pour le replier. Un clic sur la date elle-même ouvre toujours l'évènement comme d'habitude. Cette option est aussi modifiable depuis l'interrupteur « Masquer mes courriers » de l'historique.",
                 "default": false
             }]
+        }, {
+            "name": "autoClickSuiteWeda",
+            "type": TYPE_BOOL,
+            "description": "Charge automatiquement la suite de l'historique du patient quand on arrive en bas de la liste.",
+            "longDescription": "Quand l'ascenseur de l'historique atteint le bas, le bouton « Suite... » est cliqué automatiquement, ce qui évite de devoir le faire à la main pour continuer à remonter dans le dossier.",
+            "default": true
         }],
         "sections": [{
             "name": "Antécédents",

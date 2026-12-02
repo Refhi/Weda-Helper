@@ -358,6 +358,40 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*keepScrollPosition', function 
 });
 
 
+// Chargement automatique de la suite de l'historique
+// Quand l'ascenseur de l'historique arrive en bas, on clique sur le bouton "Suite..."
+addTweak('/FolderMedical/PatientViewForm.aspx', 'autoClickSuiteWeda', function () {
+    const scrollSelector = '#ContentPlaceHolder1_DivScrollHistorique';
+    const boutonSuiteSelector = '#ContentPlaceHolder1_HistoriqueUCForm1_ButtonSuiteWeda';
+    const marge = 5; // px de tolérance pour considérer qu'on est en bas
+    let boutonEnCours = null; // évite de cliquer plusieurs fois pendant le chargement
+
+    // L'évènement scroll ne "bubble" pas : on l'écoute en phase de capture sur le document
+    // pour survivre à un éventuel remplacement du conteneur par un postback.
+    document.addEventListener('scroll', function (event) {
+        const scrollContainer = event.target;
+        if (!(scrollContainer instanceof Element) || !scrollContainer.matches(scrollSelector)) return;
+
+        const auBas = scrollContainer.scrollTop + scrollContainer.clientHeight >= scrollContainer.scrollHeight - marge;
+        if (!auBas) return;
+
+        const boutonSuite = document.querySelector(boutonSuiteSelector);
+        if (!boutonSuite || boutonSuite.disabled || boutonSuite === boutonEnCours) return;
+
+        console.log('[autoClickSuiteWeda] bas de l\'historique atteint, clic sur "Suite..."');
+        boutonEnCours = boutonSuite;
+        sendWedaNotif({
+            message: "Bas de l'historique atteint : chargement de la suite des documents.",
+            icon: 'history',
+            duration: 3000
+        });
+        // Le bouton est remplacé une fois la suite chargée (ou timeout de sécurité)
+        observeDiseapearance(boutonSuite).then(() => { boutonEnCours = null; });
+        boutonSuite.click();
+    }, true);
+});
+
+
 // Simplification de l'accès aux atcd
 // Quand on fait un clic droit sur un atcd depuis la page d'accueil, récupérer l'innerText du span title.
 // Ensuite une fois dans la gestion des antécédents, cliquer sur l'atcd correspondant

@@ -26,6 +26,7 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 
 ### Historique patient :
 - [#745](https://github.com/Refhi/Weda-Helper/issues/745) - Option pour réduire les courriers dans l'historique du patient : seule la ligne bleue (date/initiales) reste visible, un clic dessus déplie/replie le courrier. Pratique pour retrouver les comptes rendus reçus parmi ses propres courriers. Un interrupteur « Masquer mes courriers » est ajouté à côté du libellé de l'historique pour l'activer/désactiver à la volée. (interrupteur activé par défaut, réduction des courriers désactivée par défaut ; les deux sont configurables dans les options)
+- [#681](https://github.com/Refhi/Weda-Helper/issues/681) - charge automatiquement la suite de l'historique quand on arrive au bouton "Suite"
 
 ### Messagerie sécurisée :
 - [#797](https://github.com/Refhi/Weda-Helper/issues/797) - Le panneau des antécédents peut s'ouvrir directement à côté du courrier dans la messagerie sécurisée : il s'affiche automatiquement dès que le bouton « Antécédents » apparaît, et le détail du message est réduit pour lui laisser la place. Il se ferme au changement de courrier. (activable dans les options, sous « Vérifier et mettre à jour les antécédents »)
