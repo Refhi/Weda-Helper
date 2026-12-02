@@ -3,7 +3,8 @@
  * @description Analyse de masse des résultats de biologie (page HprimForm.aspx) par l'assistant IA.
  * Chaque résultat de la liste est ouvert à tour de rôle, ses valeurs (@see callableFunctions.js pageContext)
  * sont envoyées à l'IA via la chaîne analyserBiologie, et l'analyse est conservée dans le sessionStorage
- * (disparaît à la fermeture de l'onglet). La file en cours y est aussi conservée, pour survivre à un
+ * (disparaît à la fermeture de l'onglet), ainsi que le titre saisi à la main sur chaque résultat.
+ * La file en cours y est aussi conservée, pour survivre à un
  * éventuel rechargement complet de la page par Weda.
  *
  * @requires pdfParserAIExtraction.js (prepareChatApi, PDF_PARSER_AI_TIMEOUT_MS)
@@ -14,6 +15,7 @@ addTweak('/FolderMedical/HprimForm.aspx', 'biologieMasseAnalyse', async function
     if (!await getOptionPromise('enableIAassistant')) return;
 
     const BIOLOGIE_ANALYSES_KEY = 'biologieMasseAnalyses';
+    const BIOLOGIE_TITRES_KEY = 'biologieMasseTitres';
     const BIOLOGIE_QUEUE_KEY = 'biologieMasseQueue';
     const BIOLOGIE_AUTO_KEY = "biologieMasseAutoEnabled";
     const BIOLOGIE_AUTO_INTERVAL = 45000;
@@ -118,10 +120,12 @@ addTweak('/FolderMedical/HprimForm.aspx', 'biologieMasseAnalyse', async function
         return `[IA] ${analyse.resume}`.replace(/\s+/g, ' ').slice(0, 250);
     }
 
-    /** Inscrit la synthèse dans le titre du résultat ouvert ; le changement déclenche un postback Weda qui recharge la liste. */
-    async function writeBiologieTitle(analyse) {
+    /** Titre saisi à la main pour ce résultat (prioritaire sur la synthèse IA), ou undefined. */
+    const titreSaisi = key => readBiologieSession(BIOLOGIE_TITRES_KEY, {})[key];
+
+    /** Inscrit le titre dans le titre du résultat ouvert ; le changement déclenche un postback Weda qui recharge la liste. */
+    async function writeBiologieTitle(title) {
         const input = document.querySelector('#ContentPlaceHolder1_TextBoxHprimTitre');
-        const title = titleFor(analyse);
         if (!input || !title) return;
         // Titre déjà présent (Weda peut renvoyer une valeur avec espaces parasites) : on ne réécrit pas.
         if (input.value.replace(/\s+/g, ' ').trim() === title) return;
@@ -137,7 +141,7 @@ addTweak('/FolderMedical/HprimForm.aspx', 'biologieMasseAnalyse', async function
         }
     }
 
-    // Weda ne conserve pas le titre en changeant de ligne : on le réapplique à la réouverture d'un résultat déjà analysé.
+    // Weda ne conserve pas le titre en changeant de ligne : on le réapplique à la réouverture d'un résultat (titre saisi à la main, sinon synthèse IA).
     // Une seule tentative par champ de saisie, pour ne jamais boucler si Weda réinitialise le titre.
     let reapplyTimer;
     function scheduleTitleReapply() {
@@ -148,9 +152,9 @@ addTweak('/FolderMedical/HprimForm.aspx', 'biologieMasseAnalyse', async function
             if (running || !input || input === editedTitle || titleHandledInputs.has(input)) return;
             const selected = getBiologieRows().find(row => row.tr.classList.contains('grid-selecteditem'));
             const analyse = selected && readBiologieSession(BIOLOGIE_ANALYSES_KEY, {})[selected.key];
-            if (!analyse || !await getOptionPromise('biologieMasseAnalyseTitre')) return;
+            if (!selected || (titreSaisi(selected.key) === undefined && (!analyse || !await getOptionPromise('biologieMasseAnalyseTitre')))) return;
             if (running || !input.isConnected || input === editedTitle || !isBiologieSelected(selected.key)) return;
-            await writeBiologieTitle(analyse);
+            await writeBiologieTitle(titreSaisi(selected.key) ?? titleFor(analyse));
         }, 700);
     }
 
@@ -165,6 +169,12 @@ addTweak('/FolderMedical/HprimForm.aspx', 'biologieMasseAnalyse', async function
         const analyses = readBiologieSession(BIOLOGIE_ANALYSES_KEY, {});
         analyses[key] = analyse;
         sessionStorage.setItem(BIOLOGIE_ANALYSES_KEY, JSON.stringify(analyses));
+    };
+
+    const saveTitreSaisi = (key, titre) => {
+        const titres = readBiologieSession(BIOLOGIE_TITRES_KEY, {});
+        titres[key] = titre;
+        sessionStorage.setItem(BIOLOGIE_TITRES_KEY, JSON.stringify(titres));
     };
 
     function decorateRows() {
@@ -230,7 +240,7 @@ addTweak('/FolderMedical/HprimForm.aspx', 'biologieMasseAnalyse', async function
                             const analyse = await analyseBiologieWithAI(row, donnees);
                             saveAnalyse(key, analyse);
                             if (await getOptionPromise('biologieMasseAnalyseTitre') && isBiologieSelected(key)
-                                && (!automatic || !isEditingBiologie())) await writeBiologieTitle(analyse);
+                                && (!automatic || !isEditingBiologie())) await writeBiologieTitle(titreSaisi(key) ?? titleFor(analyse));
                         } catch (error) {
                             console.warn('[biologieMasse] Échec de l\'analyse :', error);
                             saveAnalyse(key, { statut: 'erreur', resume: String(error.message || error) });
@@ -399,8 +409,12 @@ addTweak('/FolderMedical/HprimForm.aspx', 'biologieMasseAnalyse', async function
         console.warn("[biologieMasse] Impossible de relire le mode automatique :", error);
     }
 
+    // Même principe que la surveillance des champs de la pièce jointe (pdfParser.js) : le titre saisi est enregistré à chaque frappe.
     document.addEventListener("input", event => {
-        if (event.isTrusted && event.target.matches(BIOLOGIE_TITLE)) editedTitle = event.target;
+        if (!event.isTrusted || !event.target.matches(BIOLOGIE_TITLE)) return;
+        editedTitle = event.target;
+        const selected = getBiologieRows().find(row => row.tr.classList.contains('grid-selecteditem'));
+        if (selected) saveTitreSaisi(selected.key, event.target.value.replace(/\s+/g, ' ').trim());
     }, true);
     for (const type of ["pointerdown", "keydown"]) {
         document.addEventListener(type, event => {
