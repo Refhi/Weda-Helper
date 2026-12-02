@@ -21,6 +21,9 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 - [#800](https://github.com/Refhi/Weda-Helper/issues/800) - Le prompt de biologie est mieux pris en compte
 - [#801](https://github.com/Refhi/Weda-Helper/issues/801) - Les synthèses des analyses de biologie faites par IA sont désormais modifiables à la main.
 
+### Pièces jointes :
+- [#739](https://github.com/Refhi/Weda-Helper/issues/739) - Deux boutons « Télécharger » et « Imprimer » sont ajoutés aux pièces jointes de l'historique du patient, à côté de « Renommer ». L'impression utilise le Companion s'il est activé. (activable dans les options)
+
 ### Messagerie sécurisée :
 - [#797](https://github.com/Refhi/Weda-Helper/issues/797) - Le panneau des antécédents peut s'ouvrir directement à côté du courrier dans la messagerie sécurisée : il s'affiche automatiquement dès que le bouton « Antécédents » apparaît, et le détail du message est réduit pour lui laisser la place. Il se ferme au changement de courrier. (activable dans les options, sous « Vérifier et mettre à jour les antécédents »)
 

@@ -284,6 +284,34 @@ function triggerDirectDownload(url) {
 
 
 /**
+ * Imprime, envoie au Companion ou télécharge directement le document situé à une URL.
+ * Utilisé pour les courbes et les pièces jointes (@see attachmentButtons.js).
+ *
+ * @param {string} url - URL du document (même origine que Weda, ou data:/blob: dans le cas d'un pdf embarqué).
+ * @param {string} handlingType - Type de traitement ('print', 'companion', 'download')
+ * @returns {Promise<boolean>} - False si le document n'a pas pu être récupéré
+ */
+async function printOrDownloadUrl(url, handlingType) {
+    if (handlingType === 'print') {
+        // L'impression via iframe n'accepte que l'origine de Weda : un data: est converti en blob: (même origine)
+        let printableUrl = url;
+        if (new URL(url).origin !== baseUrl) {
+            const blob = await fetchBlobFromUrl(url);
+            if (!blob) return false;
+            printableUrl = URL.createObjectURL(blob);
+        }
+        loadUrlAndShowPrintDialog(createEmptyHiddenIframe(), printableUrl);
+    } else if (handlingType === 'companion') {
+        const blob = await fetchBlobFromUrl(url);
+        if (!blob) return false;
+        sendToCompanion('print', blob);
+    } else if (handlingType === 'download') {
+        triggerDirectDownload(url);
+    }
+    return true;
+}
+
+/**
  * Clique sur un modèle d'impression spécifique basé sur son numéro.
  *
  * Cette fonction recherche les modèles d'impression disponibles dans le DOM,
@@ -539,15 +567,7 @@ async function startPrinting(printConfig) {
             console.log('[processPrintSequence] URL non trouvée');
             return;
         }
-        if (handlingType === 'print') {
-            let iframe = createEmptyHiddenIframe();
-            loadUrlAndShowPrintDialog(iframe, url);
-        } else if (handlingType === 'companion') {
-            fetchBlobFromUrl(url)
-                .then(blob => { sendToCompanion('print', blob); });
-        } else if (handlingType === 'download') {
-            triggerDirectDownload(url);
-        }
+        await printOrDownloadUrl(url, handlingType);
     } else if (whatToPrint === 'fse') {
         console.log('[startPrinting] printing FSE');
         // Cherche l'élément avec class 'mat-button-wrapper' et texte 'Imprimer'

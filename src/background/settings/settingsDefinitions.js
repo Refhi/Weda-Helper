@@ -249,6 +249,12 @@ var advancedDefaultSettings = [
             "description": "Ouverture immédiate du scan du datamatrix d'un vaccin à l'ouverture des dossiers. Aussi accessible depuis la Popup en cliquant sur l'icone de l'extension.",
             "longDescription": "permet de faciliter l'enregistrement des vaccins pour les pharmaciens par exemple : on met la CV => lue automatiquement => ouverture immédiate du scan du datamatrix.",
             "default": false
+        }, {
+            "name": "attachmentPrintDownloadButtons",
+            "type": TYPE_BOOL,
+            "description": "Ajoute les boutons « Télécharger » et « Imprimer » aux pièces jointes de l'historique du patient",
+            "longDescription": "Ces boutons apparaissent au survol d'une pièce jointe, à côté de « Renommer ». L'impression suit vos réglages d'impression (navigateur ou Companion).",
+            "default": true
         }],
         "sections": [{
             "name": "Antécédents",

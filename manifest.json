@@ -73,6 +73,7 @@
         "src/utils/ai/pdfAttachmentHelper.js",
         "src/utils/ai/offscreenBridge.js",
         "src/utils/ai/pdfParserAIExtraction.js",
+        "src/utils/attachmentButtons.js",
         "src/utils/ai/attachmentAIRename.js",
         "src/utils/ai/chatSlashCommands.js",
         "src/utils/ai/chatWidgetView.js",
