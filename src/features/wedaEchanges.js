@@ -564,3 +564,57 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeMessageQueue', async fun
         callback: createToolbox
     });
 });
+
+/**
+ * Panneau des antécédents dans la messagerie (bouton #pdfParserAntecedentsButton, voir antecedentsComparePanel.js) :
+ * - le panneau s'ouvre automatiquement à l'ajout du bouton ;
+ * - à son ouverture, le détail du message (we-message-details) est réduit à gauche d'une place de la largeur du
+ *   panneau, qui s'y affiche. La place est rendue à la fermeture (@see attachAntecedentsComparePanel).
+ */
+addTweak('/FolderMedical/WedaEchanges/', 'antecedentsPanelPlaceInMessagerie', function () {
+    const LOG_PREFIX = '[antecedentsPanelPlaceInMessagerie]';
+    const PANEL_PLACE_WIDTH = 560;
+    antecedentsPanelPlaceProvider = button => {
+        const details = button.closest('we-message-details');
+        if (!details) return null;
+        const previousMarginLeft = details.style.marginLeft;
+        const before = details.getBoundingClientRect();
+        details.style.marginLeft = `${PANEL_PLACE_WIDTH}px`;
+        const rect = details.getBoundingClientRect();
+        const geometry = {
+            right: Math.round(getViewportWidth() - rect.left),
+            bottom: Math.round(getViewportHeight() - rect.bottom),
+            width: PANEL_PLACE_WIDTH,
+            height: Math.round(rect.height)
+        };
+        console.log(LOG_PREFIX, 'Place libérée', { gaucheAvant: before.left, gaucheAprès: rect.left, géométrie: geometry });
+        return {
+            geometry,
+            release: () => {
+                details.style.marginLeft = previousMarginLeft;
+                console.log(LOG_PREFIX, 'Place rendue');
+            }
+        };
+    };
+
+    // Ouverture automatique : le bouton est recréé à chaque analyse, le panneau s'ouvre donc à chaque ajout.
+    waitForElement({
+        selector: '#pdfParserAntecedentsButton',
+        callback: buttons => buttons.forEach(button => {
+            if (button.disabled || !button.isConnected) return;
+            if (document.getElementById(ATCD_PANEL_ID)) {
+                console.log(LOG_PREFIX, 'Bouton Antécédents ajouté : panneau déjà ouvert');
+                return;
+            }
+            console.log(LOG_PREFIX, 'Bouton Antécédents ajouté : ouverture automatique du panneau');
+            button.click();
+        })
+    });
+
+    // Le bouton disparaît au changement de courrier : le panneau est alors fermé comme par ✖ (la place est rendue).
+    new MutationObserver(() => {
+        if (!document.getElementById(ATCD_PANEL_ID) || document.querySelector('#pdfParserAntecedentsButton')) return;
+        console.log(LOG_PREFIX, 'Bouton Antécédents retiré : fermeture du panneau');
+        document.querySelector(`#${ATCD_PANEL_ID} .wh-atcd-close`)?.click();
+    }).observe(document.body, { childList: true, subtree: true });
+});

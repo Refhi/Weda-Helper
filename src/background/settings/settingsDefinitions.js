@@ -1193,7 +1193,13 @@ var advancedDefaultSettings = [
                     "name": "verifierEtMettreAJourAntecedents",
                     "type": TYPE_BOOL,
                     "description": "Après avoir renseigné un document, demande à l'IA de vérifier s'il est cohérent avec les antécédents du patient (sans rien modifier). Dans la messagerie sécurisée, un bouton « Antécédents ✅ / ⚠️ » s'affiche : en cas de différence, un clic met à jour les antécédents.",
-                    "default": false
+                    "default": false,
+                    "subOptions": [{
+                        "name": "antecedentsPanelPlaceInMessagerie",
+                        "type": TYPE_BOOL,
+                        "description": "Ouvre automatiquement le panneau des antécédents à côté du message dans la messagerie sécurisée, dès que le bouton « Antécédents » apparaît. Le détail du message est réduit pour lui laisser la place.",
+                        "default": false
+                    }]
                 }]
             }]
         }, {
