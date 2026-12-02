@@ -18,6 +18,7 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
   - `IAassistantAntecedentsRules` - « Règles données à l'IA pour ajouter, modifier ou supprimer des antécédents (chat, mise à jour depuis un document, vérification d'un courrier). »
 - [#791](https://github.com/Refhi/Weda-Helper/pull/791) - Sauter d'un courrier à l'autre pendant une analyse IA est désormais pris en compte proprement. Merci @DrFloW71 !
 - [#795](https://github.com/Refhi/Weda-Helper/issues/795) - Le client IA peut calculer la quantité d'alcool pur (en grammes) d'une ou plusieurs boissons, à partir de leur volume (ml, cl ou L) et de leur degré (ex. une bouteille de whisky à 40°, une bière de 33 cl à 8°). Le calcul est fait par l'extension, et le total est donné en grammes. Pensez à vérifier que les résultats soient cohérents.
+- [#800](https://github.com/Refhi/Weda-Helper/issues/800) - Le prompt de biologie est mieux pris en compte
 
 ### Messagerie sécurisée :
 - [#797](https://github.com/Refhi/Weda-Helper/issues/797) - Le panneau des antécédents peut s'ouvrir directement à côté du courrier dans la messagerie sécurisée : il s'affiche automatiquement dès que le bouton « Antécédents » apparaît, et le détail du message est réduit pour lui laisser la place. Il se ferme au changement de courrier. (activable dans les options, sous « Vérifier et mettre à jour les antécédents »)
