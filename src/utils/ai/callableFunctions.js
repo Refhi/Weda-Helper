@@ -799,7 +799,7 @@ const availableFunctions = {
                     type: "object",
                     properties: {
                         statut: { type: "string", enum: ["normal", "a_surveiller", "urgent"], description: "Gravité globale du résultat." },
-                        resume: { type: "string", description: "Synthèse en 1 à 3 phrases du résultat." },
+                        resume: { type: "string", description: "Synthèse en 1 à 3 phrases du résultat, rédigée selon les consignes de synthèse reçues (ordre de présentation, valeurs à retenir)." },
                         anomalies: {
                             type: "array",
                             description: "Valeurs hors normes ou cliniquement notables (liste vide si aucune).",

@@ -106,7 +106,7 @@ addTweak('/FolderMedical/HprimForm.aspx', 'biologieMasseAnalyse', async function
                 pendingBiologieResolve = null;
                 reject(new Error("Délai dépassé en attendant renseignerAnalyseBiologie"));
             }, PDF_PARSER_AI_TIMEOUT_MS);
-            chatApi.lancerChaine('analyserBiologie', {}, prompt);
+            chatApi.lancerChaine('analyserBiologie', { consignes: analysePrompt }, prompt);
         });
     }
 
