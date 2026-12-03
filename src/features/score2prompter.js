@@ -136,6 +136,7 @@ addTweak('/FolderMedical/ConsultationForm.aspx', 'autoScore2', function () {
                 possibleValues: [0, 15],
                 unit: 'mmol/L',
                 itemsKeywords: ['HDL', 'HDL-C'],
+                excludeKeywords: ['non HDL', 'non-HDL', 'cholesterol non HDL', 'cholesterol non-HDL', 'cholestérol non HDL', 'cholestérol non-HDL'],
                 conversion: { from: 'g/L', factor: 2.586 },
                 description: 'Cholestérol HDL du patient'
             },
@@ -277,6 +278,7 @@ addTweak('/FolderMedical/ConsultationForm.aspx', 'autoScore2', function () {
             
             const matchedItem = suiviItems.find(item => {
                 const labelLower = item.label.toLowerCase();
+                if ((paramConfig.excludeKeywords || []).some(ex => labelLower.includes(ex.toLowerCase()))) return false;
                 return paramConfig.itemsKeywords.some(keyword => 
                     labelLower.includes(keyword.toLowerCase())
                 );
@@ -393,11 +395,12 @@ addTweak('/FolderMedical/ConsultationForm.aspx', 'autoScore2', function () {
      * @param {Function} [unitFilter] - Fonction (unite) => boolean, pour restreindre l'unité acceptée
      * @returns {number|null} La valeur numérique trouvée, ou null
      */
-    function findBioValue(resultatsExamensData, keywords, unitFilter = null) {
+    function findBioValue(resultatsExamensData, keywords, unitFilter = null, excludeKeywords = []) {
         for (const day of resultatsExamensData || []) {
             for (const doc of day.documents || []) {
                 if (!doc.resultatsBio) continue;
                 for (const [label, entries] of Object.entries(doc.resultatsBio)) {
+                    if (excludeKeywords.some(ex => label.toLowerCase().includes(ex.toLowerCase()))) continue;
                     if (!keywords.some(keyword => textMatchesKeyword(label, keyword))) continue;
                     for (const entry of entries) {
                         if (entry.valeurNombre === null || entry.valeurNombre === undefined) continue;
@@ -467,7 +470,7 @@ addTweak('/FolderMedical/ConsultationForm.aspx', 'autoScore2', function () {
                 }
             }
             if (isParamMissing(params.totalHdl)) {
-                const value = findBioValue(historyData.resultatsExamens, ['HDL'], isMmolL);
+                const value = findBioValue(historyData.resultatsExamens, ['HDL'], isMmolL, params.totalHdl.excludeKeywords);
                 if (value !== null) {
                     params.totalHdl.value = value;
                     params.totalHdl.foundUnit = 'mmol/L';
