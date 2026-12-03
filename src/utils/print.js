@@ -495,6 +495,23 @@ function postPrintAction(postPrintBehavior, whatToPrint, weDoc = false) {
 }
 
 /**
+ * Si l'iframe affiche la visionneuse CDA, attend et renvoie l'URL (data:) du pdf embarqué.
+ *
+ * @param {HTMLIFrameElement} iframe - L'iframe d'aperçu
+ * @returns {Promise<string|null>} - URL du pdf, ou null si ce n'est pas une visionneuse CDA avec pdf
+ */
+async function awaitCdaEmbeddedPdfUrl(iframe) {
+    if (!(iframe.getAttribute('src') || '').includes('CdaViewerForm.aspx')) return null;
+    try {
+        const pdfFrame = await waitForCdaPdfFrame(() => iframe.contentDocument, 10000);
+        return pdfFrame.src.startsWith('data:') ? pdfFrame.src : null;
+    } catch (e) {
+        console.warn('[awaitCdaEmbeddedPdfUrl] pas de pdf embarqué dans la visionneuse CDA :', e.message);
+        return null;
+    }
+}
+
+/**
  * Attend la disponibilité d'un iframe puis déclenche l'impression ou le téléchargement.
  * Gère les trois modes de traitement : impression navigateur, Companion, téléchargement.
  * 
@@ -511,6 +528,17 @@ async function printIframeWhenAvailable(selector, handlingType, whatToPrint, pos
         // Attendre que l'iframe soit chargée
         const iframe = await awaitIframeLoad(selector, whatToPrint);
         console.log('iframe trouvée :', iframe);
+
+        // Depuis 03/12/2026 am, l'aperçu est la visionneuse CDA (Cda/CdaViewerForm.aspx) qui embarque le pdf
+        // dans une iframe en data URL, dans le shadow DOM de cda-viewer-pdf-component
+        const embeddedPdfUrl = await awaitCdaEmbeddedPdfUrl(iframe);
+        if (embeddedPdfUrl) {
+            console.log('[printIframeWhenAvailable] pdf embarqué dans la visionneuse CDA');
+            const ok = await printOrDownloadUrl(embeddedPdfUrl, handlingType);
+            if (!ok) return null;
+            if (handlingType === 'download') setLastPrintDate();
+            return { postPrintBehavior, whatToPrint };
+        }
 
         if (handlingType === 'print') {
             // Imprimer le contenu de l'iframe

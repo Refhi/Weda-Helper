@@ -23,7 +23,7 @@
  * `idPrefix` forme l'id du bouton (`<idPrefix><fileId>`), `onClick` reçoit le fileId de la pièce jointe
  */
 function addAttachmentButton(renameButton, { idPrefix, label, title, onClick }) {
-    const fileId = renameButton.id.replace('UPJ', '');
+    const fileId = renameButton.id.replace(/^(UPJ|WEPJ)/, '');
     const renameCell = renameButton.closest('td');
     if (!fileId || !renameCell) return;
 
@@ -114,8 +114,9 @@ function addPrintAndDownloadButtons(renameButton) {
 
 addTweak('/FolderMedical/PatientViewForm.aspx', 'attachmentPrintDownloadButtons', function () {
     waitForElement({
-        selector: 'div[id^="UPJ"]',
-        callback: (renameButtons) => renameButtons.forEach(addPrintAndDownloadButtons),
+        // Ancrage sur le bouton "We" (toujours présent), "Renommer" pouvant être absent
+        selector: 'div[id^="WEPJ"]',
+        callback: (weButtons) => weButtons.forEach(addPrintAndDownloadButtons),
         triggerOnInit: true,
         observerId: 'attachmentPrintDownloadButtons'
     });
