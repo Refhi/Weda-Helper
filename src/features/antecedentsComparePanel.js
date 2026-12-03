@@ -13,6 +13,8 @@ const ATCD_PANEL_STYLE_ID = 'wh-atcd-panel-style';
 const ATCD_PANEL_ID = 'wh-atcd-panel';
 const ATCD_PANEL_GEOMETRY_KEY = 'antecedentsComparePanelGeometry';
 let atcdPanelGeometrySave = Promise.resolve();
+/** Place du panneau selon la page, renseignée par un addTweak (messagerie) : (button) => {geometry, release} | null. */
+let antecedentsPanelPlaceProvider = null;
 
 function injectAntecedentsPanelStyle() {
     if (document.getElementById(ATCD_PANEL_STYLE_ID)) return;
@@ -130,9 +132,12 @@ function makeAtcdRow(className) {
  * @param {function(number): void} [options.onSelectionChange] - Appelé avec le nombre d'opérations retenues.
  * @param {function(Array<object>): Promise<string>} [options.onApply] - Appelé par « Valider la sélection » avec les opérations
  *   retenues ; renvoie le message de résultat à afficher.
+ * @param {function(HTMLElement): ({geometry: object, release: function(): void}|null)} [options.getPlacement] - Appelé à chaque ouverture avec le bouton ;
+ *   renvoie la géométrie (@see attachFloatingPanel) où placer le panneau, et la fonction qui libère cette place à sa fermeture.
+ *   Par défaut, la place fournie par antecedentsPanelPlaceProvider ; null : géométrie mémorisée.
  * @returns {{getSelectedOperations: function(): Array<object>, destroy: function(): void}}
  */
-function attachAntecedentsComparePanel(button, operations, { getPatientId = resolveCurrentPatientIdWithWait, onSelectionChange = () => { }, onApply = null } = {}) {
+function attachAntecedentsComparePanel(button, operations, { getPatientId = resolveCurrentPatientIdWithWait, onSelectionChange = () => { }, onApply = null, getPlacement = () => antecedentsPanelPlaceProvider?.(button) ?? null } = {}) {
     injectAntecedentsPanelStyle();
     const selected = new Set(operations.map((_, index) => index));
     let panel = null;
@@ -141,6 +146,7 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
     let applying = false;
     let validateButton = null;
     let cleanupLayout = null;
+    let releasePlacement = null;
     const checkboxes = [];
 
     const refreshValidateButton = () => {
@@ -231,7 +237,7 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
         if (!isCurrent()) return null;
         const handled = new Set();
 
-        const sections = (existing || []).map(section => ({ title: section.titre, items: section.items || [] }));
+        const sections = [];
         const addToSection = (title) => {
             let section = sections.find(s => normalizeAtcdText(s.title) === normalizeAtcdText(title));
             if (!section) {
@@ -240,7 +246,7 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
             }
             return section;
         };
-        // Les ajouts sont rattachés à leur onglet (créé s'il n'est pas déjà dans les antécédents existants)
+        // Afficher d'abord tous les ajouts, regroupés par onglet, puis le dossier existant.
         const additionsBySection = new Map();
         operations.forEach((op, index) => {
             if (op.action !== 'ajouter') return;
@@ -248,6 +254,7 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
             if (!additionsBySection.has(section)) additionsBySection.set(section, []);
             additionsBySection.get(section).push(index);
         });
+        sections.push(...(existing || []).map(section => ({ title: section.titre, items: section.items || [] })));
 
         if (existing === null) {
             const warning = document.createElement('div');
@@ -255,12 +262,14 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
             content.appendChild(warning);
         }
 
+        let previousTitle;
         sections.forEach(section => {
             const additions = additionsBySection.get(section) || [];
             if (!section.items.length && !additions.length) return;
             const title = document.createElement('h4');
             title.textContent = section.title;
-            content.appendChild(title);
+            if (normalizeAtcdText(section.title) !== previousTitle) content.appendChild(title);
+            previousTitle = normalizeAtcdText(section.title);
 
             section.items.forEach(item => {
                 const index = operations.findIndex((op, i) => op.action !== 'ajouter' && !handled.has(i) && atcdItemMatchesOperation(item, op));
@@ -341,6 +350,8 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
         clearTimeout(hideTimer);
         cleanupLayout?.();
         cleanupLayout = null;
+        releasePlacement?.();
+        releasePlacement = null;
         panel?.remove();
         panel = null;
         validateButton = null;
@@ -358,6 +369,9 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
             return;
         }
         if (document.getElementById(ATCD_PANEL_ID)) return;
+        // Place demandée à cette ouverture (ex. messagerie), appliquée une fois le panneau prêt.
+        const placement = getPlacement(button);
+        releasePlacement = placement?.release ?? null;
         panel = document.createElement('div');
         panel.id = ATCD_PANEL_ID;
         panel.className = 'wh-atcd-panel';
@@ -403,9 +417,13 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
             const stored = await chrome.storage.local.get(ATCD_PANEL_GEOMETRY_KEY);
             if (panel !== currentPanel) return;
             const geometry = stored[ATCD_PANEL_GEOMETRY_KEY];
-            if (geometry && [geometry.right, geometry.bottom, geometry.width, geometry.height].every(Number.isFinite)
+            if (placement) {
+                layout.applyGeometry(placement.geometry);
+                console.log('[antecedentsComparePanel] Panneau placé à l\'emplacement demandé', layout.getGeometry());
+            } else if (geometry && [geometry.right, geometry.bottom, geometry.width, geometry.height].every(Number.isFinite)
                 && geometry.width > 0 && geometry.height > 0) {
                 layout.applyGeometry(geometry);
+                console.log('[antecedentsComparePanel] Panneau placé selon la géométrie mémorisée', layout.getGeometry());
             }
         } catch (error) {
             console.error('[antecedentsComparePanel] Erreur de chargement de la position et de la taille :', error);
@@ -430,6 +448,8 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
             clearTimeout(hideTimer);
             cleanupLayout?.();
             cleanupLayout = null;
+            releasePlacement?.();
+            releasePlacement = null;
             panel?.remove();
             panel = null;
         }

@@ -110,18 +110,6 @@ async function getConfiguredDocumentTypes() {
 }
 
 /**
- * Ouvre le document dans la popup Weda (clic natif sur son lien dans la page courante) et renvoie
- * l'URL de son pdf. Doit être appelée de façon synchrone depuis un clic utilisateur pour que le
- * navigateur autorise l'ouverture de la popup.
- * @param {string} fileId
- * @returns {Promise<string|null>}
- */
-async function getAttachmentPdfUrl(fileId) {
-    const urls = await resolveAttachmentUrls({ contentWindow: window, contentDocument: document }, [fileId]);
-    return urls[fileId];
-}
-
-/**
  * Flux du bouton : ouverture du document, puis envoi au chat IA avec la même demande que le PDF Parser,
  * mais avec un fileId (@see renameJoinedDocumentInHistoryTool, via renseignerDocument) : on n'attend donc pas de résultat ici.
  * @param {string} fileId
@@ -190,43 +178,21 @@ async function renameJoinedDocumentInHistoryTool({ fileId, documentTitle, docume
 }
 
 /**
- * Ajoute le bouton "Résumé IA" après "Renommer" dans le panneau d'édition d'une pièce jointe.
- * Weda n'affiche ce panneau qu'au survol de la pièce jointe (en modifiant le style des boutons par
- * leur id) : le style du nouveau bouton est donc aligné sur celui de "Renommer" à chaque survol.
+ * Ajoute le bouton "Résumé IA" après "Renommer" dans le panneau d'édition d'une pièce jointe
+ * (@see addAttachmentButton).
  * @param {HTMLElement} renameButton - Bouton "Renommer" (id UPJ<fileId>)
  */
 function addSummaryButton(renameButton) {
-    const fileId = renameButton.id.replace('UPJ', '');
-    const renameCell = renameButton.closest('td');
-    if (!fileId || !renameCell) return;
-
-    const button = document.createElement('div');
-    button.className = renameButton.className;
-    button.id = `AIPJ${fileId}`;
-    button.textContent = 'Résumé IA';
-    button.title = "Ouvre le document et demande à l'assistant IA d'en faire un résumé";
-    button.addEventListener('click', async (event) => {
-        event.stopPropagation();
-        sendWedaNotif({ message: "Document envoyé à l'assistant IA, la réponse apparaît dans le chat.", icon: 'summarize' });
-        const result = await summarizeAttachment(fileId);
-        if (result.error) sendWedaNotif({ message: result.error, type: 'fail', icon: 'error' });
+    addAttachmentButton(renameButton, {
+        idPrefix: 'AIPJ',
+        label: 'Résumé IA',
+        title: "Ouvre le document et demande à l'assistant IA d'en faire un résumé",
+        onClick: async (fileId) => {
+            sendWedaNotif({ message: "Document envoyé à l'assistant IA, la réponse apparaît dans le chat.", icon: 'summarize' });
+            const result = await summarizeAttachment(fileId);
+            if (result.error) sendWedaNotif({ message: result.error, type: 'fail', icon: 'error' });
+        }
     });
-
-    // Vue visionneuse CDA (.nsi) : tous les boutons partagent la même cellule (empilés). Une cellule
-    // dédiée se décalait au survol, et le clic pouvait alors atterrir sur un autre bouton (ex. "We").
-    if (renameCell.querySelector('[id^="DPJ"]')) {
-        renameButton.after(button);
-    } else {
-        const newCell = document.createElement('td');
-        newCell.appendChild(button);
-        renameCell.after(newCell);
-    }
-
-    const syncStyle = () => { button.style.cssText = renameButton.style.cssText; };
-    syncStyle();
-    const attachmentContainer = renameButton.closest('.pja, .nsi') || renameCell;
-    attachmentContainer.addEventListener('mouseover', syncStyle);
-    attachmentContainer.addEventListener('mouseout', syncStyle);
 }
 
 addTweak('/FolderMedical/PatientViewForm.aspx', 'enableIAassistant', function () {

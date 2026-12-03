@@ -173,7 +173,9 @@ addTweak('/Cda/CdaViewerForm.aspx', '*dataScrapperFileHandlerCdaRecovery', async
     let url = null;
     try {
         const component = await waitForElementInDocument(() => document, 'cda-viewer-pdf-component, cda-viewer-unsafe-component');
-        const content = await waitForElementInDocument(() => component.shadowRoot, 'iframe.cda-viewer-pdf-component-iframe, .cda-content');
+        const content = component.tagName.toLowerCase() === 'cda-viewer-pdf-component'
+            ? await waitForCdaPdfFrame(() => document)
+            : await waitForElementInDocument(() => component.shadowRoot, '.cda-content');
         if (content.tagName === 'IFRAME') {
             url = await toDataUrl(content.src);
         } else {

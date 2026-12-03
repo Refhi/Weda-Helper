@@ -63,6 +63,18 @@ async function waitForElementInDocument(docGetter, selector, timeoutMs = 12000, 
 }
 
 /**
+ * Attend l'iframe du pdf embarqué dans la visionneuse CDA (Cda/CdaViewerForm.aspx) :
+ * elle se trouve dans le shadow DOM de cda-viewer-pdf-component.
+ * @param {() => Document|null|undefined} docGetter - Fonction retournant le document de la visionneuse
+ * @param {number} [timeoutMs=12000] - Délai maximal d'attente
+ * @returns {Promise<HTMLIFrameElement>} Rejette en cas de timeout (ex. document structuré sans pdf)
+ */
+async function waitForCdaPdfFrame(docGetter, timeoutMs = 12000) {
+    const component = await waitForElementInDocument(docGetter, 'cda-viewer-pdf-component', timeoutMs);
+    return waitForElementInDocument(() => component.shadowRoot, 'iframe.cda-viewer-pdf-component-iframe', timeoutMs);
+}
+
+/**
  * Attend qu'une condition devienne vraie, en la testant à intervalles réguliers.
  * @param {Function} conditionFn - Fonction sans argument retournant un booléen (ou une valeur "truthy")
  * @param {Object} [options]

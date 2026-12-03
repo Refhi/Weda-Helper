@@ -206,6 +206,135 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'removeBoldPatientFirstName', fu
 });
 
 
+// Réduit les courriers de l'historique : seule la ligne date/initiales reste visible, un clic dessus (hors date, qui ouvre l'évènement) déplie/replie le courrier
+// Un toggle à côté du libellé de l'historique permet d'activer/désactiver l'option à la volée
+addTweak('/FolderMedical/PatientViewForm.aspx', 'collapseCourriersToggle', async function () {
+    const optionName = 'collapseCourriersHistory';
+    const toggleOptionName = 'collapseCourriersToggle';
+    const toggleId = 'WedaHelperCollapseCourriersToggle';
+    let collapseOption = await getOptionPromise(optionName) === true;
+    let toggleEnabled = await getOptionPromise(toggleOptionName) === true;
+    // Sans l'interrupteur (option parente), la réduction des courriers n'est jamais active
+    let courrierView = false;
+    let collapseEnabled = false;
+
+    // Le masquage et son interrupteur ne concernent que la vue dont le libellé est « Courrier »
+    function updateCollapseEnabled() {
+        collapseEnabled = toggleEnabled && collapseOption && courrierView;
+    }
+
+    // Applique l'état courant (réduit ou non) à la ligne date/initiales d'un évènement contenant un courrier
+    function applyCollapseState(header) {
+        const courrierBlocks = Array.from(header.parentElement.querySelectorAll(':scope > div[name="dh7"]'))
+            .filter(block => block.querySelector('.img16Courrier'));
+        const collapsed = collapseEnabled && header.dataset.wedaHelperExpanded !== 'true';
+        courrierBlocks.forEach(block => { block.style.display = collapsed ? 'none' : ''; });
+        header.style.cursor = collapseEnabled ? 'pointer' : '';
+        header.title = collapseEnabled ? 'Weda-Helper - Cliquer pour déplier/replier le courrier' : '';
+    }
+
+    function setCollapseOption(enabled) {
+        collapseOption = enabled;
+        updateCollapseEnabled();
+        document.querySelectorAll('table.st[data-weda-helper-collapsible]').forEach(applyCollapseState);
+        const checkbox = document.getElementById(toggleId)?.querySelector('input');
+        if (checkbox) checkbox.checked = collapseOption;
+    }
+
+    function prepareCourrier(courrierIcon) {
+        const eventBlock = courrierIcon.closest('div.sc');
+        const header = eventBlock?.querySelector(':scope > table.st');
+        if (!header || header.dataset.wedaHelperCollapsible) return;
+
+        header.dataset.wedaHelperCollapsible = 'true';
+        header.addEventListener('click', function (event) {
+            if (!collapseEnabled) return;
+            // La cellule de la date a son propre onclick (ouverture de l'évènement) : on le laisse faire
+            if (event.target.closest('td[onclick]')) return;
+            header.dataset.wedaHelperExpanded = header.dataset.wedaHelperExpanded === 'true' ? 'false' : 'true';
+            applyCollapseState(header);
+        });
+        applyCollapseState(header);
+    }
+
+    function addToggleStyle() {
+        const styleId = `${toggleId}Style`;
+        if (document.getElementById(styleId)) return;
+        const style = document.createElement('style');
+        style.id = styleId;
+        style.textContent = `
+            #${toggleId} { display: inline-flex; align-items: center; gap: 6px; margin-left: 15px; cursor: pointer; user-select: none; vertical-align: middle; }
+            #${toggleId} input { display: none; }
+            #${toggleId} .slider { position: relative; width: 34px; height: 18px; border-radius: 18px; background: #ccc; transition: background 0.2s; }
+            #${toggleId} .slider::before { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform 0.2s; }
+            #${toggleId} input:checked + .slider { background: #2196f3; }
+            #${toggleId} input:checked + .slider::before { transform: translateX(16px); }`;
+        document.head.appendChild(style);
+    }
+
+    function addToggle(historyLabel) {
+        if (!toggleEnabled || document.getElementById(toggleId)) return;
+        addToggleStyle();
+        const toggle = document.createElement('label');
+        toggle.id = toggleId;
+        toggle.title = 'Weda-Helper - Réduit les courriers pour ne garder que la ligne date/initiales';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = collapseOption;
+        checkbox.addEventListener('change', function () {
+            chrome.storage.local.set({ [optionName]: checkbox.checked });
+            setCollapseOption(checkbox.checked);
+        });
+        const slider = document.createElement('span');
+        slider.className = 'slider';
+        toggle.append(checkbox, slider, 'Masquer mes courriers');
+        // Reprend le style du libellé de l'historique
+        const labelStyle = getComputedStyle(historyLabel);
+        ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'color'].forEach(property => {
+            toggle.style[property] = labelStyle[property];
+        });
+        historyLabel.insertAdjacentElement('afterend', toggle);
+    }
+
+    // Affiche ou retire l'interrupteur selon le libellé courant, et réapplique l'état de réduction
+    function refreshToggle(historyLabel) {
+        courrierView = historyLabel.textContent.trim() === 'Courrier';
+        if (courrierView) addToggle(historyLabel);
+        else document.getElementById(toggleId)?.remove();
+        setCollapseOption(collapseOption);
+    }
+
+    waitForElement({
+        selector: '#ContentPlaceHolder1_LabelCommandAffiche',
+        callback: (labels) => labels.forEach(refreshToggle),
+        triggerOnInit: true,
+        observerId: 'collapseCourriersToggle'
+    });
+
+    waitForElement({
+        selector: '.img16Courrier',
+        callback: (courrierIcons) => courrierIcons.forEach(prepareCourrier),
+        triggerOnInit: true,
+        observerId: 'collapseCourriersHistory'
+    });
+
+    // Garde l'état synchronisé si l'option est modifiée ailleurs (page d'options, autre onglet)
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area !== 'local') return;
+        if (changes[optionName] && changes[optionName].newValue !== collapseOption) {
+            setCollapseOption(changes[optionName].newValue === true);
+        }
+        if (changes[toggleOptionName]) {
+            toggleEnabled = changes[toggleOptionName].newValue === true;
+            const historyLabel = document.querySelector('#ContentPlaceHolder1_LabelCommandAffiche');
+            if (historyLabel) refreshToggle(historyLabel);
+            else setCollapseOption(collapseOption);
+            if (!toggleEnabled) document.getElementById(toggleId)?.remove();
+        }
+    });
+});
+
+
 // Sauvegarde de la position de défilement
 addTweak('/FolderMedical/PatientViewForm.aspx', '*keepScrollPosition', function () {
     const boutonSuiteHaute = document.querySelector('#ContentPlaceHolder1_HistoriqueUCForm1_LinkButtonSuiteWeda');
@@ -237,6 +366,161 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*keepScrollPosition', function 
             });
         }
     });
+});
+
+
+// Conservation de la position dans l'historique lors du renommage d'une pièce jointe
+// Au clic sur "Renommer" on mémorise la position de l'ascenseur et si le dossier complet était chargé.
+// Une fois le panneau "Renommer" refermé et les mutations du DOM terminées, on les restaure
+// (en rechargeant la suite si nécessaire).
+addTweak('/FolderMedical/PatientViewForm.aspx', '*keepScrollPositionRename', function () {
+    const scrollSelector = '#ContentPlaceHolder1_DivScrollHistorique';
+    const boutonSuiteCompletSelector = '#ContentPlaceHolder1_HistoriqueUCForm1_ButtonSuiteWeda';
+    const boutonSuiteSelector = '#ContentPlaceHolder1_HistoriqueUCForm1_ButtonSuiteWeda';
+    const panneauRenommerSelector = '#ContentPlaceHolder1_HistoriqueUCForm1_PanelRenommerFileStream';
+    const maxSuiteClicks = 20;
+    const mutationDelay = 300;
+    const logPrefix = '[keepScrollPositionRename]';
+    const progressSelector = '#ContentPlaceHolder1_UpdateProgress2';
+    let restoreEnCours = false;
+
+    // L'indicateur de chargement ASP.NET est visible quand son aria-hidden n'est plus "true"
+    const progressEstVisible = () => {
+        const progress = document.querySelector(progressSelector);
+        return !!progress && progress.getAttribute('aria-hidden') !== 'true' && progress.style.display !== 'none';
+    };
+
+    // Clique sur un bouton "Suite" et attend la fin du chargement
+    async function clickAndWait(bouton, nom) {
+        console.log(logPrefix, `clic sur ${nom}`);
+        bouton.click();
+        await observeDiseapearance(bouton);
+        console.log(logPrefix, `${nom} disparu`);
+        console.log(logPrefix, `attente de la fin des mutations (après ${nom})`);
+        await afterMutations({ delay: mutationDelay, callBackId: `${logPrefix} après ${nom}` });
+        console.log(logPrefix, `mutations terminées (après ${nom})`);
+    }
+
+    async function restoreState(state) {
+        // Le panneau "Renommer" s'ouvre une fois les mutations terminées ; on attend qu'il soit refermé
+        // (validation du renommage, qui recharge l'historique) avant de restaurer la position
+        console.log(logPrefix, 'attente de la fin des mutations (ouverture du panneau Renommer)');
+        await afterMutations({ delay: mutationDelay, callBackId: `${logPrefix} ouverture du panneau Renommer` });
+        console.log(logPrefix, 'mutations terminées (ouverture du panneau Renommer)');
+        const panneauRenommer = document.querySelector(panneauRenommerSelector);
+        if (panneauRenommer) {
+            console.log(logPrefix, 'attente de la fermeture du panneau Renommer');
+            await observeDiseapearance(panneauRenommer, null, { timeout: 10 * 60 * 1000 });
+            console.log(logPrefix, 'panneau Renommer fermé');
+            console.log(logPrefix, 'attente de la fin des mutations (après fermeture du panneau Renommer)');
+        } else {
+            console.log(logPrefix, 'panneau Renommer introuvable, restauration directe');
+        }
+
+        sendWedaNotif({
+            message: "Restauration de la position dans l'historique après le renommage.",
+            icon: 'history',
+            duration: 3000
+        });
+
+        if (state.fullHistory) {
+            const boutonSuiteComplet = document.querySelector(boutonSuiteCompletSelector);
+            if (boutonSuiteComplet) {
+                console.log(logPrefix, 'dossier complet à recharger');
+                boutonSuiteComplet.click();
+                // L'indicateur de chargement apparaît (avec un léger délai) puis disparaît une fois le dossier chargé
+                console.log(logPrefix, 'attente de l\'apparition de l\'indicateur de chargement');
+                const progressApparu = await waitUntil(progressEstVisible, { interval: 50, maxRetry: 100, label: 'apparition de l\'indicateur de chargement' });
+                console.log(logPrefix, progressApparu ? 'indicateur de chargement visible' : 'indicateur de chargement jamais apparu');
+                await waitUntil(() => !progressEstVisible(), { interval: 50, maxRetry: 1200, label: 'disparition de l\'indicateur de chargement' });
+                console.log(logPrefix, 'indicateur de chargement masqué, dossier complet chargé');
+            } else {
+                console.log(logPrefix, 'dossier complet déjà chargé');
+            }
+        }
+
+        // Charge la suite tant que la position à restaurer n'est pas atteignable
+        for (let i = 0; i < maxSuiteClicks; i++) {
+            const scrollContainer = document.querySelector(scrollSelector);
+            if (!scrollContainer) {
+                console.log(logPrefix, 'conteneur de l\'historique introuvable, abandon');
+                return;
+            }
+            const maxScroll = scrollContainer.scrollHeight - scrollContainer.clientHeight;
+            const boutonSuite = document.querySelector(boutonSuiteSelector);
+            if (maxScroll >= state.scrollTop || !boutonSuite || boutonSuite.disabled) {
+                console.log(logPrefix, `position atteignable (${maxScroll} >= ${state.scrollTop}) ou plus de "Suite" : fin du chargement`);
+                break;
+            }
+            console.log(logPrefix, `position non atteignable (${maxScroll} < ${state.scrollTop}), chargement de la suite (${i + 1}/${maxSuiteClicks})`);
+            await clickAndWait(boutonSuite, 'le bouton "Suite" du bas');
+        }
+
+        const scrollContainer = document.querySelector(scrollSelector);
+        if (scrollContainer) {
+            scrollContainer.scrollTop = state.scrollTop;
+            console.log(logPrefix, 'position restaurée', state);
+        } else {
+            console.log(logPrefix, 'conteneur de l\'historique introuvable, position non restaurée');
+        }
+    }
+
+    // Sauvegarde à chaque clic sur "Renommer" (id UPJ<fileId>), puis restauration
+    document.addEventListener('click', async function (event) {
+        if (restoreEnCours) return;
+        if (!(event.target instanceof Element) || !event.target.closest('[id^="UPJ"]')) return;
+        const scrollContainer = document.querySelector(scrollSelector);
+        if (!scrollContainer) return;
+
+        const state = {
+            scrollTop: scrollContainer.scrollTop,
+            // Le lien "Suite" du haut charge tout le dossier puis disparaît
+            fullHistory: !document.querySelector(boutonSuiteCompletSelector)
+        };
+        console.log(logPrefix, 'état sauvegardé', state);
+
+        restoreEnCours = true;
+        try {
+            await restoreState(state);
+        } finally {
+            restoreEnCours = false;
+            console.log(logPrefix, 'restauration terminée');
+        }
+    }, true);
+});
+
+
+// Chargement automatique de la suite de l'historique
+// Quand l'ascenseur de l'historique arrive en bas, on clique sur le bouton "Suite..."
+addTweak('/FolderMedical/PatientViewForm.aspx', 'autoClickSuiteWeda', function () {
+    const scrollSelector = '#ContentPlaceHolder1_DivScrollHistorique';
+    const boutonSuiteSelector = '#ContentPlaceHolder1_HistoriqueUCForm1_ButtonSuiteWeda';
+    const marge = 5; // px de tolérance pour considérer qu'on est en bas
+    let boutonEnCours = null; // évite de cliquer plusieurs fois pendant le chargement
+
+    // L'évènement scroll ne "bubble" pas : on l'écoute en phase de capture sur le document
+    // pour survivre à un éventuel remplacement du conteneur par un postback.
+    document.addEventListener('scroll', function (event) {
+        const scrollContainer = event.target;
+        if (!(scrollContainer instanceof Element) || !scrollContainer.matches(scrollSelector)) return;
+
+        const auBas = scrollContainer.scrollTop + scrollContainer.clientHeight >= scrollContainer.scrollHeight - marge;
+        if (!auBas) return;
+
+        const boutonSuite = document.querySelector(boutonSuiteSelector);
+        if (!boutonSuite || boutonSuite.disabled || boutonSuite === boutonEnCours) return;
+
+        console.log('[autoClickSuiteWeda] bas de l\'historique atteint, clic sur "Suite..."');
+        boutonEnCours = boutonSuite;
+        sendWedaNotif({
+            message: "Bas de l'historique atteint : chargement de la suite des documents.",
+            icon: 'history',
+            duration: 3000
+        });
+        // Le bouton est remplacé une fois la suite chargée (ou timeout de sécurité)
+        observeDiseapearance(boutonSuite).then(() => { boutonEnCours = null; });
+        boutonSuite.click();
+    }, true);
 });
 
 

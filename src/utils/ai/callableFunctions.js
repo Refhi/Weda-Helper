@@ -373,6 +373,46 @@ async function lireDocumentsJoints({ fileId } = {}, patientId = null) {
 }
 
 /**
+ * Masse et volume d'alcool pur (éthanol) contenus dans une ou plusieurs boissons : volume × degré / 100
+ * (degré en % v/v, °), puis masse = volume d'alcool pur × densité de l'éthanol. Calcul déterministe, pour ne pas
+ * laisser le modèle faire l'arithmétique lui-même.
+ * Une seule boisson : champs à plat (volume, unite, degre). Plusieurs boissons : tableau `boissons`.
+ * @param {{volume?: number|string, unite?: string, degre?: number|string, boissons?: Array<Object>}} args
+ * @returns {{boissons: Array<Object>, masseTotaleG: number, volumeTotalMl: number, formule: string}|{boissons: Array<Object>, erreur: string}}
+ */
+function calculerVolumeAlcoolPur({ volume, unite, degre, boissons } = {}) {
+    console.log(`[calculerVolumeAlcoolPur] Appelée avec:`, { volume, unite, degre, boissons });
+    const arrondir = (valeur, decimales) => Math.round(valeur * 10 ** decimales) / 10 ** decimales;
+    // Densité de l'éthanol pur à 20 °C (g/ml).
+    const densiteAlcoolPur = 0.789;
+    const formule = "masse (g) = volume (ml) × degré (°) / 100 × 0,789 (densité de l'éthanol à 20 °C)";
+    const listeBoissons = Array.isArray(boissons) && boissons.length ? boissons : [{ volume, unite, degre }];
+    const resultats = listeBoissons.map(boisson => {
+        const { nom, volume: volumeBoisson, unite: uniteBoisson, degre: degreBoisson } = boisson || {};
+        const facteurEnMl = { ml: 1, cl: 10, l: 1000 }[String(uniteBoisson).trim().toLowerCase()];
+        // Accepte la virgule décimale française (ex. "1,5").
+        const volumeNum = Number(String(volumeBoisson).replace(',', '.'));
+        const degreNum = Number(String(degreBoisson).replace(',', '.'));
+        if (!facteurEnMl) return { nom, error: "Unité de volume non reconnue : utiliser 'ml', 'cl' ou 'L'." };
+        if (!(volumeNum > 0)) return { nom, error: "Volume invalide : un nombre strictement positif est requis." };
+        if (!(degreNum >= 0 && degreNum <= 100)) return { nom, error: "Degré d'alcool invalide : une valeur comprise entre 0 et 100 (°) est requise." };
+        const volumeAlcoolPurMl = volumeNum * facteurEnMl * degreNum / 100;
+        return { nom, volumeAlcoolPurMl, masseAlcoolPurG: volumeAlcoolPurMl * densiteAlcoolPur };
+    });
+    const detail = resultats.map(({ nom, error, volumeAlcoolPurMl, masseAlcoolPurG }) => error
+        ? { nom, error }
+        : { nom, masseAlcoolPurG: arrondir(masseAlcoolPurG, 2), volumeAlcoolPurMl: arrondir(volumeAlcoolPurMl, 2) });
+    // Pas de total tant qu'une boisson est invalide : un total partiel serait trompeur.
+    if (resultats.some(r => r.error)) return { boissons: detail, erreur: "Calcul incomplet : corriger les boissons en erreur avant de donner un total." };
+    return {
+        boissons: detail,
+        masseTotaleG: arrondir(resultats.reduce((somme, r) => somme + r.masseAlcoolPurG, 0), 2),
+        volumeTotalMl: arrondir(resultats.reduce((somme, r) => somme + r.volumeAlcoolPurMl, 0), 2),
+        formule
+    };
+}
+
+/**
  * Registre des fonctions disponibles pour le modèle, source unique de vérité pour tout nouveau
  * tool :
  * - `definition` : la description au format attendu par l'API OpenAI (tools)
@@ -529,6 +569,58 @@ const availableFunctions = {
         },
         execute: ({ terme, termes } = {}) => rechercherCim10({ terme, termes })
     },
+    // `afficherArguments` / `afficherResultat` : formatent les arguments et le résultat de l'appel en lignes lisibles,
+    // affichées dans le chat si présents, indépendamment l'un de l'autre (@see discussionClient.js).
+    calculerVolumeAlcoolPur: {
+        afficherArguments: ({ volume, unite, degre, boissons } = {}) => (Array.isArray(boissons) && boissons.length ? boissons : [{ volume, unite, degre }])
+            .map(({ nom, volume, unite, degre }) => `${nom ? `${nom} : ` : ''}${volume ?? '?'} ${unite ?? '?'} à ${degre ?? '?'}°`),
+        afficherResultat: ({ boissons = [], masseTotaleG, volumeTotalMl, erreur } = {}) => [
+            ...boissons.map(({ nom, error, masseAlcoolPurG, volumeAlcoolPurMl }) => `${nom ? `${nom} : ` : ''}${error ?? `${masseAlcoolPurG} g (${volumeAlcoolPurMl} ml)`}`),
+            ...(masseTotaleG !== undefined ? [`Total : ${masseTotaleG} g d'alcool pur (${volumeTotalMl} ml)`] : []),
+            ...(erreur ? [erreur] : [])
+        ],
+        definition: {
+            type: "function",
+            function: {
+                name: "calculerVolumeAlcoolPur",
+                description: "Calcule la masse d'alcool pur (éthanol) contenue dans une ou plusieurs boissons, à partir de leur volume et de leur degré (en °, soit % v/v) : volume d'alcool pur = volume × degré / 100, masse = volume d'alcool pur × 0,789 g/ml. Pour une seule boisson, utiliser volume, unite et degre ; pour plusieurs boissons (ex. apéritif, repas, bouteilles mélangées), les lister toutes dans boissons en une seule fois. Renvoie {boissons: [{nom, masseAlcoolPurG, volumeAlcoolPurMl}], masseTotaleG, volumeTotalMl, formule} ou {boissons, erreur}. La réponse doit être donnée en grammes d'alcool pur : reprendre masseTotaleG et boissons[].masseAlcoolPurG tels quels, sans recalculer. Utiliser cet outil plutôt que de calculer soi-même.",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        volume: {
+                            type: "number",
+                            description: "Volume de la solution, exprimé dans l'unité indiquée par 'unite'. Ex. 250 (pour 250 ml)."
+                        },
+                        unite: {
+                            type: "string",
+                            enum: ["ml", "cl", "L"],
+                            description: "Unité du volume : 'ml', 'cl' ou 'L'."
+                        },
+                        degre: {
+                            type: "number",
+                            description: "Degré d'alcool de la solution, en ° (% v/v), entre 0 et 100. Ex. 40 pour une solution à 40°."
+                        },
+                        boissons: {
+                            type: "array",
+                            description: "Liste de plusieurs boissons à calculer en un seul appel. Chaque élément porte son propre volume, unite et degre, et un nom facultatif (ex. 'whisky'). Ex. 75 cl à 40° : {nom: 'whisky', volume: 75, unite: 'cl', degre: 40}. Ne pas convertir les unités soi-même.",
+                            items: {
+                                type: "object",
+                                properties: {
+                                    nom: { type: "string" },
+                                    volume: { type: "number" },
+                                    unite: { type: "string", enum: ["ml", "cl", "L"] },
+                                    degre: { type: "number" }
+                                },
+                                required: ["volume", "unite", "degre"]
+                            }
+                        }
+                    },
+                    required: []
+                }
+            }
+        },
+        execute: ({ volume, unite, degre, boissons } = {}) => calculerVolumeAlcoolPur({ volume, unite, degre, boissons })
+    },
     // `interne` : outil réservé aux chaînes d'outils (@see toolChains.js), non proposé directement au modèle.
     traiterAntecedents: {
         interne: true,
@@ -681,7 +773,7 @@ const availableFunctions = {
                         nameMatches: {
                             type: "array",
                             items: { type: "string" },
-                            description: "Nom complet (nom et prénom) du patient."
+                            description: "Nom complet (nom et prénom) du patient lui-même, jamais celui d'un médecin, d'un prescripteur ou d'un correspondant."
                         },
                         documentCommentaire: { type: "string", description: "Bref commentaire (1 à 2 phrases) résumant le contenu du document." },
                         documentTitle: { type: "string", description: "Titre complet du document, tel qu'il doit apparaître dans le dossier patient." },
@@ -707,7 +799,7 @@ const availableFunctions = {
                     type: "object",
                     properties: {
                         statut: { type: "string", enum: ["normal", "a_surveiller", "urgent"], description: "Gravité globale du résultat." },
-                        resume: { type: "string", description: "Synthèse en 1 à 3 phrases du résultat." },
+                        resume: { type: "string", description: "Synthèse en 1 à 3 phrases du résultat, rédigée selon les consignes de synthèse reçues (ordre de présentation, valeurs à retenir)." },
                         anomalies: {
                             type: "array",
                             description: "Valeurs hors normes ou cliniquement notables (liste vide si aucune).",

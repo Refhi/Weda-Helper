@@ -35,6 +35,11 @@ function ListTabOrderer(validTarget) {
     for (var i = 0; i < elements.length; i++) {
         elements[i].tabIndex = i + 100; // Définit l'ordre de tabulation en commençant à 100
     }
+    // Sur la page de recherche patient, la case de recherche précède la liste dans l'ordre de tabulation
+    if (window.location.pathname === '/FolderMedical/FindPatientForm.aspx') {
+        const searchBox = document.getElementById('ContentPlaceHolder1_FindPatientUcForm1_TextBoxRecherche');
+        if (searchBox) searchBox.tabIndex = 99;
+    }
 }
 
 

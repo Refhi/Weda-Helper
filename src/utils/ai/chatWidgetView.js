@@ -425,6 +425,10 @@ function injectChatWidgetStyles() {
             font-weight: bold;
             text-decoration: underline;
         }
+        #wedaHelper-chat-messages .message.tool-call ul {
+            margin: 4px 0 0;
+            padding-left: 18px;
+        }
         #wedaHelper-chat-form {
             display: flex;
             flex-direction: column;

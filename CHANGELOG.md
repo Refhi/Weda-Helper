@@ -4,6 +4,42 @@ Toutes les modifications notables de ce projet sont documentées dans ce fichier
 
 Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons vers les tickets correspondants.
 
+# [3.5] - Fix des impressions et diverses améliorations
+### IA :
+- [#775](https://github.com/Refhi/Weda-Helper/pull/775) - Amélioration de la logique d'identification du patient, priorisation globale de la réponse de l'IA quand le mode "fullIA" est actif.
+- [#776](https://github.com/Refhi/Weda-Helper/pull/776) - Les consignes IA par défaut du PDF Parser sont améliorées pour les comptes rendus d'examens (imagerie notamment) : le titre reprend l'intitulé de l'examen plutôt que l'en-tête du centre, le commentaire reprend la conclusion, et la classification la plus spécifique (ex : « Imagerie ») est préférée à « Administratif ». Trois consignes sont concernées (nom technique, intitulé dans les options) :
+  - `PdfParserAIDesc_documentTitle` - « Consigne IA pour documentTitle (titre, mode complet).. »
+  - `PdfParserAIDesc_documentCommentaire` - « Consigne IA pour documentCommentaire (commentaire).. »
+  - `PdfParserAIDesc_documentType` - « Consigne IA pour documentType (classification, mode complet).. »
+
+  Si vous aviez personnalisé ces consignes, elles sont conservées telles quelles : pour profiter des nouveaux défauts, réinitialisez-les dans les options.
+- [#789](https://github.com/Refhi/Weda-Helper/pull/776) - Les modifications d'atcd suggérées par l'IA sont désormais mises en haut de la liste. Merci @DrFloW71 !
+- [#790](https://github.com/Refhi/Weda-Helper/pull/790) - Les règles données à l'IA pour ajouter, modifier ou supprimer des antécédents (notamment le choix de l'onglet, par exemple pour ranger les pathologies dans « Antécédents médicaux ») sont désormais personnalisables dans les options :
+  - `IAassistantAntecedentsRules` - « Règles données à l'IA pour ajouter, modifier ou supprimer des antécédents (chat, mise à jour depuis un document, vérification d'un courrier). »
+- [#791](https://github.com/Refhi/Weda-Helper/pull/791) - Sauter d'un courrier à l'autre pendant une analyse IA est désormais pris en compte proprement. Merci @DrFloW71 !
+- [#795](https://github.com/Refhi/Weda-Helper/issues/795) - Le client IA peut calculer la quantité d'alcool pur (en grammes) d'une ou plusieurs boissons, à partir de leur volume (ml, cl ou L) et de leur degré (ex. une bouteille de whisky à 40°, une bière de 33 cl à 8°). Le calcul est fait par l'extension, et le total est donné en grammes. Pensez à vérifier que les résultats soient cohérents.
+- [#800](https://github.com/Refhi/Weda-Helper/issues/800) - Le prompt de biologie est mieux pris en compte
+- [#801](https://github.com/Refhi/Weda-Helper/issues/801) - Les synthèses des analyses de biologie faites par IA sont désormais modifiables à la main.
+
+### Pièces jointes :
+- [#739](https://github.com/Refhi/Weda-Helper/issues/739) - Deux boutons « Télécharger » et « Imprimer » sont ajoutés aux pièces jointes de l'historique du patient, à côté de « Renommer ». L'impression utilise le Companion s'il est activé. (activable dans les options)
+
+### Historique patient :
+- [#745](https://github.com/Refhi/Weda-Helper/issues/745) - Option pour réduire les courriers dans l'historique du patient : seule la ligne bleue (date/initiales) reste visible, un clic dessus déplie/replie le courrier. Pratique pour retrouver les comptes rendus reçus parmi ses propres courriers. Un interrupteur « Masquer mes courriers » est ajouté à côté du libellé de l'historique pour l'activer/désactiver à la volée. (interrupteur activé par défaut, réduction des courriers désactivée par défaut ; les deux sont configurables dans les options)
+- [#681](https://github.com/Refhi/Weda-Helper/issues/681) - charge automatiquement la suite de l'historique quand on arrive au bouton "Suite"
+- [#681](https://github.com/Refhi/Weda-Helper/issues/681) - Après un renommage de pièce jointe, l'historique retrouve sa position (ascenseur et dossier complet chargé ou non) au lieu de revenir en haut.
+- [#681](https://github.com/Refhi/Weda-Helper/issues/681) - Dans la page de recherche de patients, un Maj+Tab permet de revenir en arrière dans le champ de recherche.
+
+### Messagerie sécurisée :
+- [#797](https://github.com/Refhi/Weda-Helper/issues/797) - Le panneau des antécédents peut s'ouvrir directement à côté du courrier dans la messagerie sécurisée : il s'affiche automatiquement dès que le bouton « Antécédents » apparaît, et le détail du message est réduit pour lui laisser la place. Il se ferme au changement de courrier. (activable dans les options, sous « Vérifier et mettre à jour les antécédents »)
+
+### Création de documents :
+- [#737](https://github.com/Refhi/Weda-Helper/issues/737) - Si un document est créé par Weda-Helper (pour l'import de post-it ou via IA), le document est créé dans un onglet dédié pour validation par l'utilisateur.
+
+### SCOR2 :
+- [#615](https://github.com/Refhi/Weda-Helper/issues/615) - Le "non HDL" est désormais activement ignoré pour n’utiliser que le HDL dans le calcul du score SCOR2.
+
+# [3.4]
 # [3.4.0.7]
 ### Hotfix
 - Correction d'une boucle de recherche dans le PDF Parser.

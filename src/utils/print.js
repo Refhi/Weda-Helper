@@ -284,6 +284,34 @@ function triggerDirectDownload(url) {
 
 
 /**
+ * Imprime, envoie au Companion ou télécharge directement le document situé à une URL.
+ * Utilisé pour les courbes et les pièces jointes (@see attachmentButtons.js).
+ *
+ * @param {string} url - URL du document (même origine que Weda, ou data:/blob: dans le cas d'un pdf embarqué).
+ * @param {string} handlingType - Type de traitement ('print', 'companion', 'download')
+ * @returns {Promise<boolean>} - False si le document n'a pas pu être récupéré
+ */
+async function printOrDownloadUrl(url, handlingType) {
+    if (handlingType === 'print') {
+        // L'impression via iframe n'accepte que l'origine de Weda : un data: est converti en blob: (même origine)
+        let printableUrl = url;
+        if (new URL(url).origin !== baseUrl) {
+            const blob = await fetchBlobFromUrl(url);
+            if (!blob) return false;
+            printableUrl = URL.createObjectURL(blob);
+        }
+        loadUrlAndShowPrintDialog(createEmptyHiddenIframe(), printableUrl);
+    } else if (handlingType === 'companion') {
+        const blob = await fetchBlobFromUrl(url);
+        if (!blob) return false;
+        sendToCompanion('print', blob);
+    } else if (handlingType === 'download') {
+        triggerDirectDownload(url);
+    }
+    return true;
+}
+
+/**
  * Clique sur un modèle d'impression spécifique basé sur son numéro.
  *
  * Cette fonction recherche les modèles d'impression disponibles dans le DOM,
@@ -467,6 +495,23 @@ function postPrintAction(postPrintBehavior, whatToPrint, weDoc = false) {
 }
 
 /**
+ * Si l'iframe affiche la visionneuse CDA, attend et renvoie l'URL (data:) du pdf embarqué.
+ *
+ * @param {HTMLIFrameElement} iframe - L'iframe d'aperçu
+ * @returns {Promise<string|null>} - URL du pdf, ou null si ce n'est pas une visionneuse CDA avec pdf
+ */
+async function awaitCdaEmbeddedPdfUrl(iframe) {
+    if (!(iframe.getAttribute('src') || '').includes('CdaViewerForm.aspx')) return null;
+    try {
+        const pdfFrame = await waitForCdaPdfFrame(() => iframe.contentDocument, 10000);
+        return pdfFrame.src.startsWith('data:') ? pdfFrame.src : null;
+    } catch (e) {
+        console.warn('[awaitCdaEmbeddedPdfUrl] pas de pdf embarqué dans la visionneuse CDA :', e.message);
+        return null;
+    }
+}
+
+/**
  * Attend la disponibilité d'un iframe puis déclenche l'impression ou le téléchargement.
  * Gère les trois modes de traitement : impression navigateur, Companion, téléchargement.
  * 
@@ -483,6 +528,17 @@ async function printIframeWhenAvailable(selector, handlingType, whatToPrint, pos
         // Attendre que l'iframe soit chargée
         const iframe = await awaitIframeLoad(selector, whatToPrint);
         console.log('iframe trouvée :', iframe);
+
+        // Depuis 03/12/2026 am, l'aperçu est la visionneuse CDA (Cda/CdaViewerForm.aspx) qui embarque le pdf
+        // dans une iframe en data URL, dans le shadow DOM de cda-viewer-pdf-component
+        const embeddedPdfUrl = await awaitCdaEmbeddedPdfUrl(iframe);
+        if (embeddedPdfUrl) {
+            console.log('[printIframeWhenAvailable] pdf embarqué dans la visionneuse CDA');
+            const ok = await printOrDownloadUrl(embeddedPdfUrl, handlingType);
+            if (!ok) return null;
+            if (handlingType === 'download') setLastPrintDate();
+            return { postPrintBehavior, whatToPrint };
+        }
 
         if (handlingType === 'print') {
             // Imprimer le contenu de l'iframe
@@ -539,15 +595,7 @@ async function startPrinting(printConfig) {
             console.log('[processPrintSequence] URL non trouvée');
             return;
         }
-        if (handlingType === 'print') {
-            let iframe = createEmptyHiddenIframe();
-            loadUrlAndShowPrintDialog(iframe, url);
-        } else if (handlingType === 'companion') {
-            fetchBlobFromUrl(url)
-                .then(blob => { sendToCompanion('print', blob); });
-        } else if (handlingType === 'download') {
-            triggerDirectDownload(url);
-        }
+        await printOrDownloadUrl(url, handlingType);
     } else if (whatToPrint === 'fse') {
         console.log('[startPrinting] printing FSE');
         // Cherche l'élément avec class 'mat-button-wrapper' et texte 'Imprimer'

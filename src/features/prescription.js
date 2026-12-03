@@ -293,8 +293,9 @@ addTweak(prescriptionUrl, 'KeyPadPrescription', function () {
  */
 function validateOrdoNumIfOptionActivated() {
     console.log('[validateOrdoNumIfOptionActivated] started');
-    getOption('autoValidateOrdoNum', function (autoValidateOrdoNum) {
+    getOption('autoValidateOrdoNum', async function (autoValidateOrdoNum) {
         if (autoValidateOrdoNum) {
+            await sleep(100); // Laisse à Angular le temps de mettre à jour le formulaire après le consentement
             let buttonValider = document.querySelector('.cdk-overlay-container .mat-raised-button[type="submit"]')
             console.log('[validateOrdoNumIfOptionActivated] buttonValider', buttonValider);
             buttonValider.click();

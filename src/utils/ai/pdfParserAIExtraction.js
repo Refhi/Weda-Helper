@@ -17,10 +17,11 @@ const PDF_PARSER_AI_FIELDS = [
     { key: 'documentCommentaire', missing: v => !v }
 ];
 
-// Champs supplémentaires confiés à l'IA lorsque l'option PdfParserAutoAIFullMode est activée : dans ce
-// mode, ils sont systématiquement redemandés au modèle (et remplacent le résultat de l'analyse par
-// mots-clés/gabarit de titre), avec pour seule aide la liste des classifications réellement
-// disponibles dans Weda (@see features/pdfParser.js initDocumentTypes, passée en paramètre par l'appelant).
+// Champs supplémentaires confiés à l'IA lorsque l'option PdfParserAutoAIFullMode est activée. Dans ce mode,
+// tous les champs de PDF_PARSER_AI_FIELDS et de cette liste sont systématiquement demandés au modèle, et leur
+// valeur remplace celle de l'analyse par mots-clés/regex (jamais conservée en repli : un champ que l'IA ne renseigne
+// pas reste vide). Seule aide : la liste des classifications réellement disponibles dans Weda
+// (@see features/pdfParser.js initDocumentTypes, passée en paramètre par l'appelant).
 const PDF_PARSER_AI_FULL_MODE_FIELDS = [
     { key: 'documentTitle' },
     { key: 'destinationClass' },
@@ -42,6 +43,22 @@ let pendingPdfParserResolve = null;
 
 // Résolveur de la vérification des antécédents en cours, appelé par le tool call "renseignerAntecedentsDiscordances".
 let pendingAntecedentsResolve = null;
+
+// Abandon de l'attente IA en cours (@see cancelPendingAIExtraction).
+let abortPendingAIWait = null;
+
+/**
+ * Interrompt l'analyse IA en cours (ex : changement de courrier) : arrête la génération du modèle et fait échouer
+ * l'attente de la réponse avec une AbortError, distincte d'un échec ordinaire pour que rien ne soit mis en cache
+ * (@see handleDataExtraction).
+ */
+function cancelPendingAIExtraction() {
+    publishedChatApi?.stop();
+    pendingPdfParserResolve = null;
+    pendingAntecedentsResolve = null;
+    abortPendingAIWait?.(new DOMException('Analyse IA interrompue', 'AbortError'));
+    abortPendingAIWait = null;
+}
 
 /** Appelée par le tool call "renseignerAntecedentsDiscordances" : transmet les opérations proposées par le modèle. */
 function resolvePendingAntecedentsDiscordances(operations) {
@@ -100,10 +117,15 @@ async function completeExtractedDataWithAI(extractedData, fullText, urlPDF = nul
     const sendToChatApi = await buildChainLauncher(chatApi, 'completerDocument', {
         toolName: 'renseignerChampsPdfParser', fieldsToAsk, fullModeEnabled, fullText, urlPDF, possibleDocumentTypes, messageBody: aiSources.messageBody
     });
+    // Mode complet : un champ non renseigné par l'IA est vidé, pour ne pas laisser passer la valeur de l'analyse regex.
+    const blankFields = () => fullModeEnabled
+        ? Object.fromEntries(fieldsToAsk.map(field => [field.key, field.key === 'nameMatches' ? [] : null]))
+        : {};
 
     let parsedFields;
     try {
         parsedFields = await new Promise((resolve, reject) => {
+            abortPendingAIWait = reject;
             pendingPdfParserResolve = resolve;
             // Le timeout court (mode complet) ne sert qu'à vérifier la disponibilité du client dans
             // prepareChatApi : l'attente de la réponse du modèle utilise toujours le délai complet.
@@ -115,11 +137,12 @@ async function completeExtractedDataWithAI(extractedData, fullText, urlPDF = nul
             sendToChatApi();
         });
     } catch (error) {
+        if (error.name === 'AbortError') throw error;
         console.warn('[pdfParserAIExtraction] Échec de la complétion IA, poursuite sans ces champs :', error.message || error);
-        return {};
+        return blankFields();
     }
 
-    const completedFields = {};
+    const completedFields = blankFields();
     for (const field of fieldsToAsk) {
         const value = parsedFields?.[field.key];
         if (value === undefined || value === null || value === '') continue;
@@ -159,6 +182,7 @@ async function checkAntecedentsAgainstDocument(fullText, urlPDF = null, { messag
     });
     try {
         const operations = await new Promise((resolve, reject) => {
+            abortPendingAIWait = reject;
             pendingAntecedentsResolve = resolve;
             setTimeout(() => {
                 if (pendingAntecedentsResolve !== resolve) return;
@@ -171,6 +195,7 @@ async function checkAntecedentsAgainstDocument(fullText, urlPDF = null, { messag
         else console.log('[pdfParserAIExtraction] Opérations proposées sur les antécédents :', operations);
         return operations;
     } catch (error) {
+        if (error.name === 'AbortError') throw error;
         console.warn('[pdfParserAIExtraction] Échec de la vérification des antécédents :', error.message || error);
         return 'erreur';
     }
@@ -188,8 +213,8 @@ async function checkAntecedentsAgainstDocument(fullText, urlPDF = null, { messag
  */
 async function submitAttachmentToAI(fileId, fullText, urlPDF = null, possibleDocumentTypes = null) {
     const fullModeEnabled = await getOptionPromise('PdfParserAutoAIFullMode');
-    // La date de naissance et le nom du patient ne servent pas à renseigner un document : on les déclare déjà connus.
-    const fieldsToAsk = await listFieldsToAsk({ dateOfBirth: 'non requis', nameMatches: ['non requis'] }, fullModeEnabled);
+    // La date de naissance et le nom du patient ne servent pas à renseigner un document : on ne les demande pas.
+    const fieldsToAsk = await listFieldsToAsk({}, fullModeEnabled, ['dateOfBirth', 'nameMatches']);
     const chatApi = await prepareChatApi(fullModeEnabled);
     if (!chatApi) return;
 
@@ -202,12 +227,14 @@ async function submitAttachmentToAI(fileId, fullText, urlPDF = null, possibleDoc
 }
 
 /**
- * Champs à demander au modèle : ceux absents de `extractedData`, plus ceux du mode complet le cas échéant.
+ * Champs à demander au modèle : ceux absents de `extractedData` ; en mode complet, tous les champs (la valeur
+ * déjà trouvée par l'analyse regex est alors ignorée). `excludedKeys` : champs à ne jamais demander.
  * @returns {Promise<Array<{key: string}>>}
  */
-async function listFieldsToAsk(extractedData, fullModeEnabled) {
-    const missingFields = PDF_PARSER_AI_FIELDS.filter(field => field.missing(extractedData[field.key]));
-    return fullModeEnabled ? missingFields.concat(PDF_PARSER_AI_FULL_MODE_FIELDS) : missingFields;
+async function listFieldsToAsk(extractedData, fullModeEnabled, excludedKeys = []) {
+    const candidates = PDF_PARSER_AI_FIELDS.filter(field => !excludedKeys.includes(field.key));
+    if (fullModeEnabled) return candidates.concat(PDF_PARSER_AI_FULL_MODE_FIELDS);
+    return candidates.filter(field => field.missing(extractedData[field.key]));
 }
 
 /**
