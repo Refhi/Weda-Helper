@@ -40,6 +40,11 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 - [#615](https://github.com/Refhi/Weda-Helper/issues/615) - Le "non HDL" est désormais activement ignoré pour n’utiliser que le HDL dans le calcul du score SCOR2.
 
 # [3.4]
+# [3.4.0.7]
+### Hotfix
+- Correction d'une boucle de recherche dans le PDF Parser.
+- Ajout de la gestion des erreurs lors de l'extraction du texte du PDF.
+
 ## Ajouts :
 ### IA :
 - [#728](https://github.com/Refhi/Weda-Helper/issues/728) - les prompts pour l’import PDF via IA sont désormais personnalisables dans les options.
