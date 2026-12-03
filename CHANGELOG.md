@@ -4,8 +4,7 @@ Toutes les modifications notables de ce projet sont documentées dans ce fichier
 
 Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons vers les tickets correspondants.
 
-# [3.5] - release urgente suite cassure impressions automatiques
-**cette release est relachée en urgence, si vous constatez des problèmes, merci de les signaler rapidement sur le github ou le site de la communauté.**
+# [3.5] - Fix des impressions et diverses améliorations
 ### IA :
 - [#775](https://github.com/Refhi/Weda-Helper/pull/775) - Amélioration de la logique d'identification du patient, priorisation globale de la réponse de l'IA quand le mode "fullIA" est actif.
 - [#776](https://github.com/Refhi/Weda-Helper/pull/776) - Les consignes IA par défaut du PDF Parser sont améliorées pour les comptes rendus d'examens (imagerie notamment) : le titre reprend l'intitulé de l'examen plutôt que l'en-tête du centre, le commentaire reprend la conclusion, et la classification la plus spécifique (ex : « Imagerie ») est préférée à « Administratif ». Trois consignes sont concernées (nom technique, intitulé dans les options) :
