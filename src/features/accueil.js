@@ -215,7 +215,13 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'collapseCourriersToggle', async
     let collapseOption = await getOptionPromise(optionName) === true;
     let toggleEnabled = await getOptionPromise(toggleOptionName) === true;
     // Sans l'interrupteur (option parente), la réduction des courriers n'est jamais active
-    let collapseEnabled = toggleEnabled && collapseOption;
+    let courrierView = false;
+    let collapseEnabled = false;
+
+    // Le masquage et son interrupteur ne concernent que la vue dont le libellé est « Courrier »
+    function updateCollapseEnabled() {
+        collapseEnabled = toggleEnabled && collapseOption && courrierView;
+    }
 
     // Applique l'état courant (réduit ou non) à la ligne date/initiales d'un évènement contenant un courrier
     function applyCollapseState(header) {
@@ -229,7 +235,7 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'collapseCourriersToggle', async
 
     function setCollapseOption(enabled) {
         collapseOption = enabled;
-        collapseEnabled = toggleEnabled && collapseOption;
+        updateCollapseEnabled();
         document.querySelectorAll('table.st[data-weda-helper-collapsible]').forEach(applyCollapseState);
         const checkbox = document.getElementById(toggleId)?.querySelector('input');
         if (checkbox) checkbox.checked = collapseOption;
@@ -290,9 +296,17 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'collapseCourriersToggle', async
         historyLabel.insertAdjacentElement('afterend', toggle);
     }
 
+    // Affiche ou retire l'interrupteur selon le libellé courant, et réapplique l'état de réduction
+    function refreshToggle(historyLabel) {
+        courrierView = historyLabel.textContent.trim() === 'Courrier';
+        if (courrierView) addToggle(historyLabel);
+        else document.getElementById(toggleId)?.remove();
+        setCollapseOption(collapseOption);
+    }
+
     waitForElement({
         selector: '#ContentPlaceHolder1_LabelCommandAffiche',
-        callback: (labels) => labels.forEach(addToggle),
+        callback: (labels) => labels.forEach(refreshToggle),
         triggerOnInit: true,
         observerId: 'collapseCourriersToggle'
     });
@@ -312,13 +326,10 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'collapseCourriersToggle', async
         }
         if (changes[toggleOptionName]) {
             toggleEnabled = changes[toggleOptionName].newValue === true;
-            setCollapseOption(collapseOption); // recalcule l'état effectif
-            if (toggleEnabled) {
-                const historyLabel = document.querySelector('#ContentPlaceHolder1_LabelCommandAffiche');
-                if (historyLabel) addToggle(historyLabel);
-            } else {
-                document.getElementById(toggleId)?.remove();
-            }
+            const historyLabel = document.querySelector('#ContentPlaceHolder1_LabelCommandAffiche');
+            if (historyLabel) refreshToggle(historyLabel);
+            else setCollapseOption(collapseOption);
+            if (!toggleEnabled) document.getElementById(toggleId)?.remove();
         }
     });
 });
