@@ -84,6 +84,11 @@ addTweak('/FolderMedical/WedaEchanges', 'autoPdfParser', function () {
         callback: function (elements) {
             elements.forEach(function (element) { //Ajout d'un listener sur tous les boutons "Un patient".
                 element.addEventListener("click", function () {
+                    // Patient déjà sélectionné : on laisse l'utilisateur reprendre la main
+                    if (document.querySelector("#pdfParserPatientName")) {
+                        console.log("[pdfParser] Patient déjà sélectionné, détection du clic inhibée.");
+                        return;
+                    }
                     console.log("[pdfParser] Importation du message cliqué, je vais traiter le PDF présent dans l'iframe.");
                     setTimeout(() => processFoundPdfIframeEchanges(false), 500); //Délai pour permettre à la fenetre de recherche de s'afficher
                     
