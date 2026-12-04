@@ -30,7 +30,7 @@ function addTweak(path, option, callback) {
 
         // Kill-switch de la popup : désactive tous les tweaks
         const { killSwitch } = await chrome.storage.local.get('killSwitch');
-        if (killSwitch === true) {
+        if (typeof killSwitch === 'number' && Date.now() < killSwitch) {
             console.log(`[addTweak] ${option} bloqué par le kill-switch`);
             return;
         }

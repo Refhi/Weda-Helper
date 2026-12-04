@@ -47,12 +47,26 @@ document.addEventListener('DOMContentLoaded', async function () {
     });
 
 
-    // Kill-switch : désactive tous les addTweak
-    chrome.storage.local.get('killSwitch', function (data) {
-        document.getElementById('killSwitchSlider').checked = data.killSwitch === true;
-    });
-    document.getElementById('killSwitchSlider').addEventListener('change', function () {
-        chrome.storage.local.set({ 'killSwitch': this.checked });
+    // Kill-switch : désactive tous les addTweak pendant 5 minutes
+    const killSlider = document.getElementById('killSwitchSlider');
+    const killStatus = document.getElementById('killSwitchStatus');
+    function refreshKillStatus() {
+        chrome.storage.local.get('killSwitch', function (data) {
+            const until = data.killSwitch;
+            const remaining = typeof until === 'number' ? until - Date.now() : 0;
+            killSlider.checked = remaining > 0;
+            killStatus.textContent = remaining > 0
+                ? `(encore ${Math.ceil(remaining / 60000)} min)`
+                : '';
+        });
+    }
+    refreshKillStatus();
+    killSlider.addEventListener('change', function () {
+        if (this.checked) {
+            chrome.storage.local.set({ 'killSwitch': Date.now() + 5 * 60 * 1000 }, refreshKillStatus);
+        } else {
+            chrome.storage.local.remove('killSwitch', refreshKillStatus);
+        }
     });
 
     // Surveiller les changements du slider
