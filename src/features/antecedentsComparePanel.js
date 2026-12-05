@@ -11,8 +11,6 @@
 
 const ATCD_PANEL_STYLE_ID = 'wh-atcd-panel-style';
 const ATCD_PANEL_ID = 'wh-atcd-panel';
-const ATCD_PANEL_GEOMETRY_KEY = 'antecedentsComparePanelGeometry';
-let atcdPanelGeometrySave = Promise.resolve();
 /** Place du panneau selon la page, renseignée par un addTweak (messagerie) : (button) => {geometry, release} | null. */
 let antecedentsPanelPlaceProvider = null;
 
@@ -21,14 +19,7 @@ function injectAntecedentsPanelStyle() {
     const style = document.createElement('style');
     style.id = ATCD_PANEL_STYLE_ID;
     style.textContent = `
-        .wh-atcd-panel { position: fixed; z-index: 100000; width: min(560px, 100vw); height: min(500px, 65vh); box-sizing: border-box;
-            display: flex; flex-direction: column; overflow: hidden;
-            background: #fff; color: #222; border: 1px solid #888; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.3);
-            padding: 8px; font-size: 13px; text-align: left; }
-        .wh-atcd-header { display: flex; justify-content: space-between; align-items: center; flex: none;
-            cursor: move; user-select: none; touch-action: none; padding: 4px; font-weight: bold; }
-        .wh-atcd-close { cursor: pointer; }
-        .wh-atcd-content { overflow: auto; flex: 1; min-height: 0; }
+        .wh-atcd-panel { color: #222; font-size: 13px; text-align: left; }
         .wh-atcd-panel h4 { margin: 8px 0 4px; padding: 2px 6px; font-size: 11px; font-weight: bold; text-transform: uppercase;
             background: #dde6f2; color: #1d3f6e; border: 1px solid #a0a0a0; border-radius: 3px; }
         .wh-atcd-icon { width: 20px; text-align: center; flex: none; }
@@ -145,7 +136,6 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
     let existingPromise = null;
     let applying = false;
     let validateButton = null;
-    let cleanupLayout = null;
     let releasePlacement = null;
     const checkboxes = [];
 
@@ -346,13 +336,13 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
     };
 
     const closePanel = () => {
-        if (applying) return;
+        if (panel) closeFloatingWindow(ATCD_PANEL_ID);
+    };
+    // Appelé à la fermeture de la fenêtre, quelle qu'en soit la cause (✕, closePanel, closeFloatingWindow).
+    const onPanelClosed = () => {
         clearTimeout(hideTimer);
-        cleanupLayout?.();
-        cleanupLayout = null;
         releasePlacement?.();
         releasePlacement = null;
-        panel?.remove();
         panel = null;
         validateButton = null;
         checkboxes.length = 0;
@@ -369,73 +359,38 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
             return;
         }
         if (document.getElementById(ATCD_PANEL_ID)) return;
-        // Place demandée à cette ouverture (ex. messagerie), appliquée une fois le panneau prêt.
+        // Place demandée à cette ouverture (ex. messagerie), imposée à la place de la géométrie mémorisée.
         const placement = getPlacement(button);
         releasePlacement = placement?.release ?? null;
-        panel = document.createElement('div');
-        panel.id = ATCD_PANEL_ID;
-        panel.className = 'wh-atcd-panel';
-        panel.style.visibility = 'hidden';
-        const header = document.createElement('div');
-        header.className = 'wh-atcd-header';
-        const title = document.createElement('span');
-        title.textContent = 'Antécédents';
-        const close = document.createElement('button');
-        close.type = 'button';
-        close.className = 'wh-atcd-close';
-        close.textContent = '✖';
-        close.title = 'Fermer le panneau';
-        close.setAttribute('aria-label', 'Fermer le panneau des antécédents');
-        close.addEventListener('click', closePanel);
-        header.append(title, close);
-        const body = document.createElement('div');
-        body.className = 'wh-atcd-content';
-        body.textContent = 'Chargement des antécédents…';
-        panel.append(header, body);
-        document.body.appendChild(panel);
-        const currentPanel = panel;
+        // Sans place imposée ni géométrie mémorisée, le panneau s'ouvre sous le bouton.
+        const width = Math.min(560, getViewportWidth());
+        const height = Math.min(500, getViewportHeight() * 0.65);
         const rect = button.getBoundingClientRect();
-        const panelRect = panel.getBoundingClientRect();
-        panel.style.left = `${Math.max(0, Math.min(rect.left, window.innerWidth - panelRect.width))}px`;
-        panel.style.top = `${Math.max(0, Math.min(rect.bottom + 2, window.innerHeight - panelRect.height))}px`;
-        const saveGeometry = (geometry) => {
-            atcdPanelGeometrySave = atcdPanelGeometrySave
-                .then(() => chrome.storage.local.set({ [ATCD_PANEL_GEOMETRY_KEY]: geometry }))
-                .catch(error => console.error('[antecedentsComparePanel] Erreur de sauvegarde de la position et de la taille :', error));
-        };
-        const layout = attachFloatingPanel(currentPanel, {
-            dragHandle: header,
-            resizable: true,
+        const left = Math.max(0, Math.min(rect.left, getViewportWidth() - width));
+        const top = Math.max(0, Math.min(rect.bottom + 2, getViewportHeight() - height));
+        const { element, content: body } = await createFloatingWindow({
+            id: ATCD_PANEL_ID,
+            title: 'Antécédents',
+            className: 'wh-atcd-panel',
+            zIndex: 100000,
             minWidth: 260,
             minHeight: 200,
-            canStartDrag: event => !event.target.closest('button'),
-            onChange: saveGeometry
+            defaultSize: { width: 'min(560px, 100vw)', height: 'min(500px, 65vh)' },
+            defaultPosition: { right: Math.round(getViewportWidth() - left - width), bottom: Math.round(getViewportHeight() - top - height) },
+            geometry: placement?.geometry,
+            canClose: () => !applying,
+            onClose: onPanelClosed
         });
-        cleanupLayout = layout.destroy;
+        // Fermée pendant la création (ex. changement de courrier) : onPanelClosed a déjà tout nettoyé.
+        if (!element.isConnected) return;
+        panel = element;
+        body.textContent = 'Chargement des antécédents…';
         try {
-            await atcdPanelGeometrySave;
-            const stored = await chrome.storage.local.get(ATCD_PANEL_GEOMETRY_KEY);
-            if (panel !== currentPanel) return;
-            const geometry = stored[ATCD_PANEL_GEOMETRY_KEY];
-            if (placement) {
-                layout.applyGeometry(placement.geometry);
-                console.log('[antecedentsComparePanel] Panneau placé à l\'emplacement demandé', layout.getGeometry());
-            } else if (geometry && [geometry.right, geometry.bottom, geometry.width, geometry.height].every(Number.isFinite)
-                && geometry.width > 0 && geometry.height > 0) {
-                layout.applyGeometry(geometry);
-                console.log('[antecedentsComparePanel] Panneau placé selon la géométrie mémorisée', layout.getGeometry());
-            }
-        } catch (error) {
-            console.error('[antecedentsComparePanel] Erreur de chargement de la position et de la taille :', error);
-            if (panel !== currentPanel) return;
-        }
-        currentPanel.style.visibility = '';
-        try {
-            const content = await buildContent(() => panel === currentPanel);
-            if (panel === currentPanel && content) body.replaceChildren(content);
+            const content = await buildContent(() => panel === element);
+            if (panel === element && content) body.replaceChildren(content);
         } catch (error) {
             console.error('[antecedentsComparePanel] Erreur de chargement du panneau :', error);
-            if (panel === currentPanel) body.textContent = 'Impossible de charger les antécédents.';
+            if (panel === element) body.textContent = 'Impossible de charger les antécédents.';
         }
     };
 
@@ -446,12 +401,11 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
         destroy: () => {
             button.removeEventListener('click', show);
             clearTimeout(hideTimer);
-            cleanupLayout?.();
-            cleanupLayout = null;
-            releasePlacement?.();
-            releasePlacement = null;
-            panel?.remove();
-            panel = null;
+            if (panel) {
+                // Fermeture forcée, même pendant une application en cours
+                applying = false;
+                closePanel();
+            }
         }
     };
 }

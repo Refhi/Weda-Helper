@@ -3,8 +3,9 @@
  * @description Position, déplacement et redimensionnement du widget de chat IA (bulle flottante
  * et fenêtre), avec persistance de la géométrie (@see discussionClient.js).
  */
-/** Clé unique regroupant position du widget, position et taille de la fenêtre de chat (@see loadDiscussionClientData / saveDiscussionClientData). */
-const DISCUSSION_CLIENT_DATA_STORAGE_KEY = 'discussionClientData';
+/** Identifiants des deux éléments flottants du chat : repères de sauvegarde de leur géométrie (@see attachPersistentFloatingPanel). */
+const CHAT_WIDGET_ID = 'wedaHelper-chat-widget';
+const CHAT_WINDOW_ID = 'wedaHelper-chat-window';
 /** Dimensions minimales autorisées pour la fenêtre de chat (drag/resize par les bords). */
 const CHAT_WINDOW_MIN_WIDTH = 260;
 const CHAT_WINDOW_MIN_HEIGHT = 200;
@@ -14,32 +15,13 @@ const CHAT_WINDOW_MIN_HEIGHT = 200;
 // sans qu'ils aient à connaître le DOM du widget. Résolu une fois par page, à la fin de addAIChatClient().
 
 /**
- * Charge l'objet unique regroupant la position du widget (bulle flottante), ainsi que la
- * position et la taille de la fenêtre de chat. Les positions sont stockées en distance depuis
- * le bas/droite de l'écran (cohérent quand l'écran change de taille).
- * @returns {Promise<{widgetPosition: {right:number,bottom:number}|null, windowPosition: {right:number,bottom:number}|null, windowSize: {width:number,height:number}|null}>}
+ * Charge la géométrie mémorisée de la bulle flottante et de la fenêtre de chat. Les positions sont en distance
+ * depuis le bas/droite de l'écran (cohérent quand l'écran change de taille).
+ * @returns {Promise<{widget: object|null, window: object|null}>}
  */
-async function loadDiscussionClientData() {
-    const stored = await getOptionPromise(DISCUSSION_CLIENT_DATA_STORAGE_KEY);
-    return {
-        widgetPosition: null,
-        windowPosition: null,
-        windowSize: null,
-        ...stored
-    };
-}
-
-/**
- * Fusionne les champs fournis avec les données déjà persistées, puis sauvegarde le tout sous
- * une seule clé de stockage.
- * @param {object} partialData - Un sous-ensemble de {widgetPosition, windowPosition, windowSize}.
- * @returns {Promise<object>} L'objet complet une fois fusionné et persisté.
- */
-async function saveDiscussionClientData(partialData) {
-    const current = await loadDiscussionClientData();
-    const merged = { ...current, ...partialData };
-    await setStorageOption({ [DISCUSSION_CLIENT_DATA_STORAGE_KEY]: merged });
-    return merged;
+async function loadChatWidgetLayoutData() {
+    const [widget, chatWindow] = await Promise.all([loadFloatingGeometry(CHAT_WIDGET_ID), loadFloatingGeometry(CHAT_WINDOW_ID)]);
+    return { widget, window: chatWindow };
 }
 
 /**
@@ -47,33 +29,24 @@ async function saveDiscussionClientData(partialData) {
  * par ses bords et celui du champ de saisie, en restaurant la géométrie sauvegardée.
  */
 function setupChatWidgetLayout({ widget, chatWindow, chatHeader, chatToggle, chatInput, inputResizeHandle, initialData }) {
-    const widgetLayout = attachFloatingPanel(widget, {
+    // La géométrie est préchargée (initialData) et appliquée de façon synchrone, dans le même tick que l'insertion du widget (voir addAIChatClient) : aucune frame peinte à la position par défaut.
+    attachPersistentFloatingPanel(widget, {
+        id: CHAT_WIDGET_ID,
+        initialGeometry: initialData.widget,
         dragHandle: chatToggle,
-        suppressClickOnDrag: true,
-        onChange: ({ right, bottom }) => saveDiscussionClientData({ widgetPosition: { right, bottom } })
+        suppressClickOnDrag: true
     });
 
-    const chatWindowLayout = attachFloatingPanel(chatWindow, {
+    attachPersistentFloatingPanel(chatWindow, {
+        id: CHAT_WINDOW_ID,
+        initialGeometry: initialData.window,
         dragHandle: chatHeader,
         resizable: true,
         minWidth: CHAT_WINDOW_MIN_WIDTH,
         minHeight: CHAT_WINDOW_MIN_HEIGHT,
         fallbackSize: { width: 380, height: 500 },
-        canStartDrag: event => !event.target.closest('button'),
-        onChange: ({ right, bottom, width, height }) => saveDiscussionClientData({
-            windowPosition: { right, bottom },
-            windowSize: { width, height }
-        })
+        canStartDrag: event => !event.target.closest('button')
     });
-
-    // Appliqué de façon synchrone (données préchargées), dans le même tick que l'insertion du widget (voir addAIChatClient) : aucune frame peinte à la position par défaut.
-    const { widgetPosition, windowPosition, windowSize } = initialData;
-    if (widgetPosition) {
-        widgetLayout.applyGeometry(widgetPosition);
-    }
-    if (windowPosition || windowSize) {
-        chatWindowLayout.applyGeometry({ ...chatWindowLayout.getGeometry(), ...windowSize, ...windowPosition });
-    }
 
     function makeTopLeftResizable(handleEl, targetEl, { minHeight, maxHeight = Infinity }) {
         handleEl.addEventListener('mousedown', (e) => {

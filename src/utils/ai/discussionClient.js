@@ -22,7 +22,7 @@ function publishChatApi(api) {
  */
 async function addAIChatClient() {
     // Chargé avant l'insertion pour créer le widget directement à sa position sauvegardée.
-    const layoutData = await loadDiscussionClientData();
+    const layoutData = await loadChatWidgetLayoutData();
     // Éviter les doublons si déjà injecté
     if (document.getElementById('wedaHelper-chat-widget')) return;
 

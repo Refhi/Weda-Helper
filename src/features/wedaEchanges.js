@@ -615,6 +615,6 @@ addTweak('/FolderMedical/WedaEchanges/', 'antecedentsPanelPlaceInMessagerie', fu
     new MutationObserver(() => {
         if (!document.getElementById(ATCD_PANEL_ID) || document.querySelector('#pdfParserAntecedentsButton')) return;
         console.log(LOG_PREFIX, 'Bouton Antécédents retiré : fermeture du panneau');
-        document.querySelector(`#${ATCD_PANEL_ID} .wh-atcd-close`)?.click();
+        closeFloatingWindow(ATCD_PANEL_ID);
     }).observe(document.body, { childList: true, subtree: true });
 });

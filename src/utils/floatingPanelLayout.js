@@ -304,10 +304,71 @@ function attachFloatingPanel(element, {
 }
 
 //----------------------------------------------------------------------------------------
-// Fenêtres flottantes standardisées
+// Fenêtres flottantes : persistance par identifiant, et fenêtre standardisée
 //----------------------------------------------------------------------------------------
 /** Préfixe de la clé de stockage où sont mémorisées position et taille d'une fenêtre (suivi de son id). */
 const FLOATING_WINDOW_GEOMETRY_KEY_PREFIX = 'floatingWindowGeometry_';
+
+/** Une géométrie mémorisée est exploitable si right/bottom sont des nombres, et width/height absents ou strictement positifs. */
+function isValidFloatingGeometry(geometry) {
+    if (!geometry || !Number.isFinite(geometry.right) || !Number.isFinite(geometry.bottom)) return false;
+    const hasSize = geometry.width !== undefined || geometry.height !== undefined;
+    return !hasSize || (Number.isFinite(geometry.width) && Number.isFinite(geometry.height) && geometry.width > 0 && geometry.height > 0);
+}
+
+/**
+ * Charge la géométrie mémorisée pour l'id d'une fenêtre.
+ * @returns {Promise<{right:number,bottom:number,width?:number,height?:number}|null>} null si rien (ou rien de valide) n'est mémorisé
+ */
+async function loadFloatingGeometry(id) {
+    const key = FLOATING_WINDOW_GEOMETRY_KEY_PREFIX + id;
+    try {
+        const geometry = (await chrome.storage.local.get(key))[key];
+        return isValidFloatingGeometry(geometry) ? geometry : null;
+    } catch (error) {
+        console.error(`[floatingPanelLayout] Erreur de chargement de la géométrie de "${id}" :`, error);
+        return null;
+    }
+}
+
+function saveFloatingGeometry(id, geometry) {
+    return chrome.storage.local.set({ [FLOATING_WINDOW_GEOMETRY_KEY_PREFIX + id]: geometry })
+        .catch(error => console.error(`[floatingPanelLayout] Erreur de sauvegarde de la géométrie de "${id}" :`, error));
+}
+
+/**
+ * Comme attachFloatingPanel, mais position et taille sont mémorisées et restaurées d'après l'identifiant de la fenêtre.
+ * @param {HTMLElement} element
+ * @param {object} options - Mêmes options que attachFloatingPanel, plus :
+ * @param {string} options.id - Identifiant unique de la fenêtre, repère de sauvegarde de sa géométrie.
+ * @param {object|null} [options.initialGeometry] - Géométrie à appliquer immédiatement (et de façon synchrone) à la place de celle
+ *   mémorisée : soit préchargée (@see loadFloatingGeometry, pour éviter tout affichage à la position par défaut), soit imposée
+ *   (ex. place réservée). null : position par défaut. Si absent, la géométrie mémorisée est chargée puis appliquée.
+ * @returns {{applyGeometry: Function, getGeometry: Function, destroy: Function, ready: Promise<void>}}
+ *   ready : résolue quand la géométrie initiale est appliquée.
+ */
+function attachPersistentFloatingPanel(element, { id, initialGeometry, onChange = () => {}, ...options }) {
+    if (!id) throw new Error('[floatingPanelLayout] attachPersistentFloatingPanel : id obligatoire.');
+    const layout = attachFloatingPanel(element, {
+        ...options,
+        onChange: geometry => {
+            saveFloatingGeometry(id, geometry);
+            onChange(geometry);
+        }
+    });
+    const applyInitial = geometry => {
+        // La fenêtre a pu être fermée pendant le chargement
+        if (geometry && element.isConnected) layout.applyGeometry({ ...layout.getGeometry(), ...geometry });
+    };
+    let ready;
+    if (initialGeometry !== undefined) {
+        applyInitial(initialGeometry);
+        ready = Promise.resolve();
+    } else {
+        ready = loadFloatingGeometry(id).then(applyInitial);
+    }
+    return { ...layout, ready };
+}
 
 /**
  * Ferme la fenêtre flottante portant cet id (la fenêtre doit avoir été créée par createFloatingWindow).
@@ -318,6 +379,11 @@ function closeFloatingWindow(id) {
     if (!element) return false;
     element.dispatchEvent(new CustomEvent('wedaHelperCloseWindow'));
     return true;
+}
+
+/** Valeur CSS d'une dimension : un nombre est en pixels, une chaîne est reprise telle quelle (ex. "min(560px, 100vw)"). */
+function toCssSize(value) {
+    return typeof value === 'number' ? `${value}px` : value;
 }
 
 /**
@@ -333,7 +399,11 @@ function closeFloatingWindow(id) {
  * @param {number} [options.minWidth=220]
  * @param {number} [options.minHeight=120]
  * @param {{right:number,bottom:number}} [options.defaultPosition] - Position par défaut (distance depuis bas/droite) quand rien n'est mémorisé.
- * @param {{width:number,height:number}} [options.defaultSize] - Taille par défaut ; sinon la fenêtre s'adapte à son contenu.
+ * @param {{width:number|string,height:number|string}} [options.defaultSize] - Taille par défaut (nombre en px ou valeur CSS) ; sinon la fenêtre s'adapte à son contenu.
+ * @param {object|null} [options.geometry] - Géométrie imposée à l'ouverture (@see attachPersistentFloatingPanel), à la place de celle mémorisée.
+ * @param {number} [options.zIndex=10000]
+ * @param {string} [options.className] - Classe(s) CSS ajoutée(s) à la fenêtre.
+ * @param {() => boolean} [options.canClose] - Appelé avant la fermeture ; false l'empêche.
  * @param {() => void} [options.onClose] - Appelé à la fermeture (croix ou closeFloatingWindow).
  * @returns {Promise<{element: HTMLElement, content: HTMLElement, close: () => void, layout: object}>}
  *   content : conteneur (défilant) où placer le contenu de la fenêtre.
@@ -347,6 +417,10 @@ async function createFloatingWindow({
     minHeight = 120,
     defaultPosition = { right: 20, bottom: 20 },
     defaultSize = null,
+    geometry,
+    zIndex = 10000,
+    className = '',
+    canClose = () => true,
     onClose = () => {}
 }) {
     if (!id) throw new Error('[floatingPanelLayout] createFloatingWindow : id obligatoire.');
@@ -354,24 +428,25 @@ async function createFloatingWindow({
 
     const element = document.createElement('div');
     element.id = id;
+    if (className) element.className = className;
     Object.assign(element.style, {
         position: 'fixed', right: `${defaultPosition.right}px`, bottom: `${defaultPosition.bottom}px`,
-        boxSizing: 'border-box', zIndex: '10000', display: 'flex', flexDirection: 'column',
+        boxSizing: 'border-box', zIndex: String(zIndex), display: 'flex', flexDirection: 'column',
         maxWidth: '100vw', maxHeight: '90vh', background: '#fff', border: '1px solid #888', borderRadius: '4px',
         font: '12px sans-serif', boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
         // Masquée le temps de restaurer la géométrie mémorisée, pour ne pas la voir "sauter".
         visibility: 'hidden'
     });
     if (defaultSize) {
-        element.style.width = `${defaultSize.width}px`;
-        element.style.height = `${defaultSize.height}px`;
+        element.style.width = toCssSize(defaultSize.width);
+        element.style.height = toCssSize(defaultSize.height);
     }
 
     const titleBar = document.createElement('div');
     Object.assign(titleBar.style, {
         display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flex: '0 0 auto',
         padding: '6px 8px', background: '#f0f0f0', borderBottom: '1px solid #ccc', borderRadius: '4px 4px 0 0',
-        cursor: 'move', userSelect: 'none'
+        cursor: 'move', userSelect: 'none', touchAction: 'none'
     });
     const titleEl = document.createElement('span');
     titleEl.textContent = title;
@@ -383,6 +458,7 @@ async function createFloatingWindow({
 
     let layout = null;
     const close = () => {
+        if (!element.isConnected || !canClose()) return;
         layout?.destroy();
         element.remove();
         onClose();
@@ -405,28 +481,16 @@ async function createFloatingWindow({
     element.append(titleBar, content);
     document.body.appendChild(element);
 
-    const storageKey = FLOATING_WINDOW_GEOMETRY_KEY_PREFIX + id;
-    layout = attachFloatingPanel(element, {
+    layout = attachPersistentFloatingPanel(element, {
+        id,
+        initialGeometry: geometry,
         dragHandle: titleBar,
         resizable,
         minWidth,
         minHeight,
-        canStartDrag: event => !event.target.closest('button'),
-        onChange: geometry => chrome.storage.local.set({ [storageKey]: geometry })
-            .catch(error => console.error(`[floatingPanelLayout] Erreur de sauvegarde de la géométrie de "${id}" :`, error))
+        canStartDrag: event => !event.target.closest('button')
     });
-
-    try {
-        const geometry = (await chrome.storage.local.get(storageKey))[storageKey];
-        // La fenêtre a pu être fermée pendant le chargement
-        if (!element.isConnected) return { element, content, close, layout };
-        if (geometry && [geometry.right, geometry.bottom, geometry.width, geometry.height].every(Number.isFinite)
-            && geometry.width > 0 && geometry.height > 0) {
-            layout.applyGeometry(geometry);
-        }
-    } catch (error) {
-        console.error(`[floatingPanelLayout] Erreur de chargement de la géométrie de "${id}" :`, error);
-    }
+    await layout.ready;
     element.style.visibility = '';
     return { element, content, close, layout };
 }
