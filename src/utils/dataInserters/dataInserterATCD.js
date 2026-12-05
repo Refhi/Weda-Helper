@@ -8,6 +8,8 @@
  * 
  * Ne peut être appellée que depuis la page antécédents.
  * Pour un appel depuis n'importe quel autre page, passer par l'appel de fonction dans dataInserter.js
+ *
+ * @requires floatingPanelLayout.js (fenêtre "Test antécédents" déplaçable et redimensionnable)
  */
 
 
@@ -86,9 +88,13 @@ const AntecedentFormSelectors = {
 
         // Résultats de la recherche selon la modalité active
         resultats: {
-            // Les résultats CIM-10 sont des icônes "main" (drag) dans l'arbre de recherche, dont le clic déclenche SetParamID(...).
+            // Les résultats CIM-10 sont des <span class="cim10-source" data-code="H40" data-libelle="Glaucome"> glissables vers un onglet.
             // Utilisé uniquement pour attendre l'apparition d'AU MOINS un résultat (voir trouverResultatCim10 pour le choix précis).
-            CIM10: 'img[title="Drag and Drop"]',
+            CIM10: '.cim10-source',
+            // Racine de l'arbre CIM-10 : son premier nœud "Votre recherche : ..." contient les résultats de la recherche.
+            CIM10Arbre: '#ContentPlaceHolder1_ArbreCim10UCForm1_TreeViewCim10',
+            // Favoris du cabinet, affichés au-dessus de l'arbre
+            CIM10Favoris: '#ContentPlaceHolder1_ArbreCim10UCForm1_PanelFavorisDepot',
             // Les résultats allergie portent un attribut title ("...par rapport à une classe/molécule"), contrairement aux médicaments
             allergieMolecule: '.ap[title]',
             allergiePrinceps: '.ap:not([title])',
@@ -369,7 +375,7 @@ async function _insertAntecedent(data = {}, hooks = {}) {
         // Ensuite on doit sélectionner le premier résultat de la recherche et
         // l'envoyer vers l'onglet correspondant.
         const ongletCible = trouverOnglet(ongletsPossibles(), data.onglet, data.searchType);
-        const resultatSelectionne = await selectionnerPremierResultatRecherche(data.searchType, ongletCible);
+        const resultatSelectionne = await selectionnerPremierResultatRecherche(data.searchType, ongletCible, toSearch);
         console.log("[dataInserterATCD] Résultat sélectionné :", resultatSelectionne);
 
         // Pour CIM10, l'absence de résultat "Vos favoris"/"Votre recherche" pertinent est un échec franc :
@@ -673,73 +679,122 @@ async function ensureProperSearchType(searchType) {
 }
 
 /**
- * Choisit le meilleur résultat parmi l'arbre de recherche CIM-10, qui regroupe plusieurs sections
- * (dans l'ordre d'affichage : "Vos favoris : ...", "Votre recherche : ...", puis les chapitres/blocs
- * CIM-10 contenant le terme). Chaque section est une <table> d'en-tête suivie d'un <div id="...Nodes">
- * listant ses résultats cliquables (icônes "main", title="Drag and Drop"). Seules les sections "Vos
- * favoris" et "Votre recherche" contiennent des diagnostics réellement pertinents pour le terme
- * recherché : les autres sections (chapitres/blocs CIM-10 génériques) ne doivent JAMAIS être choisies
+ * Choisit le meilleur résultat de la recherche CIM-10. Les résultats sont des <span class="cim10-source"
+ * data-code="H40" data-libelle="Glaucome"> présents à deux endroits : les "Favoris du cabinet" et le nœud
+ * "Votre recherche : ..." de l'arbre. Seuls ces deux emplacements sont pertinents : les autres nœuds de l'arbre
+ * (chapitres/blocs CIM-10 génériques, affichés quand aucune recherche n'est active) ne doivent JAMAIS être choisis
  * automatiquement, sous peine de sélectionner un diagnostic sans rapport avec la recherche.
- * @returns {Element|null} l'icône "main" du résultat choisi, ou null si aucun résultat pertinent n'est présent.
+ * Ordre de préférence : correspondance exacte du code recherché (favoris ou recherche), puis premier résultat de la recherche.
+ * @param {string} terme texte recherché (idéalement le code CIM-10 exact)
+ * @returns {Element|null} le <span class="cim10-source"> choisi, ou null si aucun résultat pertinent n'est présent.
  */
-function trouverResultatCim10() {
-    const racine = _atcdDoc.querySelector('#ContentPlaceHolder1_ArbreCim10UCForm1_TreeViewCim10');
-    if (!racine) return null;
+function trouverResultatCim10(terme) {
+    const sel = AntecedentFormSelectors.searchPanel.resultats;
+    const sourcesCim10 = conteneur => conteneur ? Array.from(conteneur.querySelectorAll(sel.CIM10)) : [];
 
-    const sections = Array.from(racine.querySelectorAll(':scope > table')).map(table => {
-        // Chaque en-tête contient 2 <a id="..."> : l'icône (id se terminant par "i", sans texte) puis le
-        // lien texte réel ("Vos favoris : ...", "Votre recherche : ..."). Ne pas prendre le premier venu.
-        const liensEnTete = Array.from(table.querySelectorAll('a[id]'));
-        const enTete = liensEnTete.find(a => a.textContent.trim().length > 0) || liensEnTete[0];
-        const nodesDiv = table.nextElementSibling?.id?.endsWith('Nodes') ? table.nextElementSibling : null;
-        return {
-            texte: enTete ? enTete.textContent.trim() : '',
-            resultat: nodesDiv ? nodesDiv.querySelector('img[title="Drag and Drop"]') : null
-        };
-    }).filter(s => s.resultat);
+    // Le nœud "Votre recherche" est la table d'en-tête portant .cim10-recherche-active, suivie de son <div id="...Nodes">.
+    const enTeteRecherche = _atcdDoc.querySelector(`${sel.CIM10Arbre} .cim10-recherche-active`)?.closest('table');
+    const noeudsRecherche = enTeteRecherche?.nextElementSibling?.id?.endsWith('Nodes') ? enTeteRecherche.nextElementSibling : null;
+    const resultatsRecherche = sourcesCim10(noeudsRecherche);
+    const favoris = sourcesCim10(_atcdDoc.querySelector(sel.CIM10Favoris));
 
-    const favoris = sections.find(s => s.texte.startsWith('Vos favoris'));
-    const recherche = sections.find(s => s.texte.startsWith('Votre recherche'));
-    // Ni fallback sur sections[0], ni sur un autre chapitre générique : mieux vaut échouer que
-    // d'insérer un diagnostic sans rapport avec le terme recherché.
-    const choisi = favoris || recherche;
-    console.log("[dataInserterATCD] Sections CIM-10 trouvées :", sections.map(s => s.texte), "→ section retenue :", choisi?.texte || "(aucune, échec)");
-    return choisi?.resultat || null;
+    const codeCherche = (terme || '').trim().toUpperCase();
+    const memeCode = el => (el.dataset.code || '').trim().toUpperCase() === codeCherche;
+    const choisi = [...resultatsRecherche, ...favoris].find(memeCode) || resultatsRecherche[0];
+
+    console.log("[dataInserterATCD] Résultats CIM-10 :", resultatsRecherche.map(el => el.dataset.code), "favoris :", favoris.map(el => el.dataset.code), "→ retenu :", choisi?.dataset.code || "(aucun, échec)");
+    return choisi || null;
+}
+
+/**
+ * Attend que l'arbre CIM-10 affiche les résultats de la recherche demandée (en-tête "Votre recherche : <terme>"),
+ * pour ne pas sélectionner un résultat périmé issu de la recherche précédente.
+ */
+async function attendreResultatsRechercheCim10(terme, timeoutMs = 3000) {
+    const cible = (terme || '').trim().toLowerCase();
+    const debut = Date.now();
+    while (Date.now() - debut < timeoutMs) {
+        const affiche = _atcdDoc.querySelector(`${AntecedentFormSelectors.searchPanel.resultats.CIM10Arbre} .cim10-recherche-active i`);
+        if (affiche && affiche.textContent.trim().toLowerCase() === cible) return;
+        await sleep(50);
+    }
+    console.warn("[dataInserterATCD] Résultats de la recherche CIM-10 non confirmés pour :", terme);
+}
+
+/**
+ * Simule le glisser-déposer maison de Weda (évènements pointeur, pas HTML5) d'un résultat de recherche vers un onglet :
+ * 1. pointerdown sur la poignée du résultat, suivi d'un minimum de mouvement, qui fait apparaître les zones d'accueil
+ *    (classe .gd-zone-possible sur les .fam autorisés) ;
+ * 2. le pointeur est "téléporté" au centre de la zone visée (il doit la survoler pour que le dépôt soit pris en compte) ;
+ * 3. pointerup sur la zone.
+ * @param {Element} source résultat de recherche glissé (sa poignée .gd-depot-poignee est saisie, à défaut lui-même)
+ * @param {Element} zone conteneur .fam de l'onglet visé
+ * @returns {Promise<boolean>} false si la zone n'est jamais devenue une zone d'accueil (le glissement est alors abandonné)
+ */
+async function glisserDeposer(source, zone, timeoutMs = 2000) {
+    const win = _atcdDoc.defaultView;
+    const pointer = (cible, type, x, y, buttons) => cible.dispatchEvent(
+        new win.PointerEvent('pointer' + type, { bubbles: true, buttons, clientX: x, clientY: y }));
+
+    const poignee = source.querySelector('.gd-depot-poignee') || source;
+    pointer(poignee, 'down', 0, 0, 1);
+    const r = poignee.getBoundingClientRect();
+    pointer(poignee, 'move', r.left, r.top, 1); // Mouvement minimal : sans lui les zones d'accueil n'apparaissent pas
+
+    const debut = Date.now();
+    while (!zone.classList.contains('gd-zone-possible')) {
+        if (Date.now() - debut > timeoutMs) {
+            pointer(poignee, 'up', r.left, r.top, 0); // Relâche la poignée pour ne pas laisser un glissement en cours
+            return false;
+        }
+        await sleep(50);
+    }
+
+    // La zone doit être visible pour que le pointeur puisse la survoler.
+    zone.scrollIntoView?.({ block: 'center' });
+    await sleep(50);
+    const z = zone.getBoundingClientRect();
+    const x = z.left + z.width / 2, y = z.top + z.height / 2;
+    pointer(zone, 'move', x, y, 1);
+    await sleep(50);
+    pointer(zone, 'up', x, y, 0);
+    return true;
 }
 
 /**
  * Selectionne l'antécédent présent dans les résultats de la recherche CIM-10, allergie ou médicament,
- * puis le dépose sur l'onglet visé. Le clic sur le résultat "accroche" l'antécédent à la souris ;
- * il faut ensuite cliquer sur la zone de dépôt de l'onglet cible pour le relâcher et ouvrir le panneau.
+ * puis le fait glisser sur l'onglet visé, ce qui ouvre le panneau de l'antécédent.
  * @param {string} searchType "CIM10" | "allergieMolecule" | "allergiePrinceps"
- * @param {object} onglet onglet cible (issu de ongletsPossibles()), dont la propriété zoneDepot sera cliquée
+ * @param {object} onglet onglet cible (issu de ongletsPossibles()), dont la propriété zoneDepot reçoit le dépôt
+ * @param {string} terme texte recherché (pour CIM10, le code exact)
  * @param {number} timeoutMs délai maximal d'attente d'un résultat
  */
-async function selectionnerPremierResultatRecherche(searchType, onglet, timeoutMs = 5000) {
+async function selectionnerPremierResultatRecherche(searchType, onglet, terme, timeoutMs = 5000) {
     const selecteur1erResultatRecherche = AntecedentFormSelectors.searchPanel.resultats[searchType];
+    if (searchType === 'CIM10') await attendreResultatsRechercheCim10(terme);
     await waitForElementInDocument(() => _atcdDoc, selecteur1erResultatRecherche, timeoutMs)
     .catch(err => console.error("[dataInserterATCD] Erreur lors de l'attente des résultats de recherche :", err));
 
 
-    const resultat = searchType === 'CIM10' ? trouverResultatCim10() : _atcdDoc.querySelector(selecteur1erResultatRecherche);
+    const resultat = searchType === 'CIM10' ? trouverResultatCim10(terme) : _atcdDoc.querySelector(selecteur1erResultatRecherche);
     if (!resultat) {
         console.log("[dataInserterATCD] Aucun résultat de recherche trouvé pour", searchType);
         return null;
     }
 
     console.log("[dataInserterATCD] Premier résultat de recherche sélectionné pour", searchType, ":", resultat, "de selecteur :", selecteur1erResultatRecherche);
-    resultat.click(); // Déclenche une alerte CSP dans le log mais fonctionne quand même
 
     if (onglet && onglet.zoneDepot) {
-        onglet.zoneDepot.click(); // Dépose l'antécédent sur l'onglet visé, ouvre le panneau
+        // Dépose l'antécédent sur l'onglet visé, ce qui ouvre le panneau
+        if (!await glisserDeposer(resultat, onglet.zoneDepot)) {
+            console.warn("[dataInserterATCD] L'onglet visé n'est jamais devenu une zone d'accueil (.gd-zone-possible).");
+        }
     } else {
         console.warn("[dataInserterATCD] Aucune zone de dépôt disponible pour l'onglet visé.");
     }
-    // Pour CIM10, resultat est l'icône <img> "main" (title="Drag and Drop"), sans texte propre :
-    // le libellé réel est porté par le lien <a> englobant. resultat.textContent serait alors une
-    // chaîne vide, faussement interprétée comme un échec par l'appelant (`!resultatSelectionne`).
-    const resultatTexte = resultat.closest('a')?.textContent?.trim() || resultat.textContent?.trim() || resultat.getAttribute('alt') || 'résultat sélectionné';
-    return resultatTexte;
+    // Un résultat CIM-10 porte son libellé dans data-libelle ; à défaut on lit le texte de l'élément.
+    // Ne jamais renvoyer une chaîne vide : l'appelant l'interpréterait comme un échec (`!resultatSelectionne`).
+    return resultat.dataset?.libelle || resultat.textContent?.trim() || resultat.getAttribute('alt') || 'résultat sélectionné';
 }
 
 /**
@@ -855,9 +910,9 @@ function ongletsPossibles() {
             categorie: type,
             autorise: table.matches(ongletsAutorisés),
             freeAtcdButton: freeAtcdButton, // Ajout du bouton d'antécédent libre pour référence future
-            // Zone de dépôt = le libellé de l'onglet (onclick="OnDropPostBack(id)"), PAS l'icône verte
-            // (onclick="OnDropPostBackDirect(id)") qui dépose sans ouvrir la fenêtre de paramétrage.
-            zoneDepot: table.querySelector('div.sta[onclick^="OnDropPostBack("]'),
+            // Zone de dépôt = le conteneur .fam de l'onglet, sur lequel on fait glisser le résultat de recherche
+            // (seulement si l'onglet est autorisé pour la modalité de recherche en cours).
+            zoneDepot: table.matches(ongletsAutorisés) ? table.closest('.fam') : null,
         });
     });
     // Exemple d'onglet possible
@@ -918,8 +973,10 @@ function lireDonneesFormulaireTest(panneau) {
 function ajouterBoutonTest() {
     const panneau = document.createElement('div');
     panneau.style.position = 'fixed';
-    panneau.style.top = '500px';
-    panneau.style.left = '1000px';
+    // Ancré en bas à droite (voir attachFloatingPanel) ; la fenêtre reste déplaçable et redimensionnable.
+    panneau.style.right = '20px';
+    panneau.style.bottom = '20px';
+    panneau.style.boxSizing = 'border-box';
     panneau.style.zIndex = 10000;
     panneau.style.background = '#fff';
     panneau.style.border = '1px solid #888';
@@ -934,6 +991,8 @@ function ajouterBoutonTest() {
     titre.textContent = 'Test antécédents';
     titre.style.fontWeight = 'bold';
     titre.style.marginBottom = '6px';
+    titre.style.cursor = 'move';
+    titre.style.userSelect = 'none';
     panneau.appendChild(titre);
 
     const ligneMode = document.createElement('div');
@@ -1046,6 +1105,7 @@ function ajouterBoutonTest() {
     panneau.appendChild(bouton);
 
     document.body.appendChild(panneau);
+    attachFloatingPanel(panneau, { dragHandle: titre, resizable: true, minWidth: 220, minHeight: 120 });
 }
 
 addTweak("/FolderMedical/AntecedentForm.aspx", "*memoriserOngletsAntecedents", function() {
