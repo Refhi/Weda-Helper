@@ -209,17 +209,35 @@ function afficherConsigneValidation(attendu, consigne) {
 }
 
 /**
- * Redimensionne l'iframe pour qu'elle englobe exactement le panneau et l'encart de consigne visibles.
+ * Grise tout le document des antécédents (griseur universel) et place le panneau de modification juste devant.
+ * @returns {() => void} fonction retirant le griseur et restaurant le style du panneau
  */
-function ajusterIframeAuContenu(selecteurPanneau) {
-    const panneau = _atcdDoc.querySelector(selecteurPanneau);
-    if (!panneau) return;
-    const win = _atcdDoc.defaultView;
-    const rects = [panneau, _atcdDoc.getElementById('WedaHelperConsigneValidation')]
-        .filter(Boolean).map(el => el.getBoundingClientRect());
-    const marge = 12;
-    _atcdIframe.style.width = `${Math.ceil(Math.max(...rects.map(r => r.right + win.scrollX)) + marge)}px`;
-    _atcdIframe.style.height = `${Math.ceil(Math.max(...rects.map(r => r.bottom + win.scrollY)) + marge)}px`;
+function griserToutSaufPanneau() {
+    const panneau = _atcdDoc.querySelector(AntecedentFormSelectors.pannelAntecedents.panel);
+    const griseur = _atcdDoc.createElement('div');
+    griseur.id = 'WedaHelperGriseur';
+    Object.assign(griseur.style, {
+        position: 'fixed', top: '0', left: '0', width: '100vw', height: '100vh',
+        zIndex: '99998', background: 'rgba(0,0,0,0.55)'
+    });
+    _atcdDoc.body.appendChild(griseur);
+
+    const ancienPosition = panneau?.style.position;
+    const ancienZIndex = panneau?.style.zIndex;
+    if (panneau) {
+        // z-index n'agit que sur un élément positionné
+        if (_atcdDoc.defaultView.getComputedStyle(panneau).position === 'static') panneau.style.position = 'relative';
+        panneau.style.zIndex = '99999';
+        panneau.scrollIntoView?.({ block: 'center' });
+    }
+
+    return () => {
+        griseur.remove();
+        if (panneau) {
+            panneau.style.position = ancienPosition;
+            panneau.style.zIndex = ancienZIndex;
+        }
+    };
 }
 
 /**
@@ -240,19 +258,17 @@ async function attendreValidationUtilisateur({ attendu, consigne, timeoutMs = 10
 
     const styleInitial = _atcdIframe?.style.cssText;
     if (_atcdIframe) {
-        // Iframe transparente, centrée à l'écran sur un fond assombri ; sa taille est ajustée plus bas au contenu.
+        // Iframe transparente couvrant toute la fenêtre : seul le panneau y reste visible (voir isolerPanneauAntecedent).
         Object.assign(_atcdIframe.style, {
-            display: 'block', position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
-            width: '700px', height: '500px', maxWidth: '98vw', maxHeight: '98vh',
-            zIndex: '999999', opacity: '1', pointerEvents: 'auto', border: 'none', background: 'transparent', boxShadow: '0 0 0 100vmax rgba(0,0,0,0.55)'
+            display: 'block', position: 'fixed', top: '0', left: '0', width: '100vw', height: '100vh',
+            zIndex: '999999', opacity: '1', pointerEvents: 'auto', border: 'none', background: 'transparent'
         });
         _atcdDoc.documentElement.style.background = 'transparent';
         _atcdDoc.body.style.background = 'transparent';
-        _atcdDoc.body.style.overflow = 'hidden';
     }
     const restaurerAffichage = _atcdIframe ? isolerPanneauAntecedent() : () => {};
+    const retirerGriseur = griserToutSaufPanneau();
     const retirerConsigne = afficherConsigneValidation(attendu, consigne);
-    if (_atcdIframe) ajusterIframeAuContenu(sel.panel);
     try {
         const panneauOuvert = () => {
             const el = _atcdDoc.querySelector(sel.panel);
@@ -269,6 +285,7 @@ async function attendreValidationUtilisateur({ attendu, consigne, timeoutMs = 10
         return action || 'annuler';
     } finally {
         retirerConsigne();
+        retirerGriseur();
         restaurerAffichage();
         if (_atcdIframe) _atcdIframe.style.cssText = styleInitial;
     }
