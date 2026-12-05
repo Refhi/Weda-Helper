@@ -297,6 +297,8 @@ async function withAntecedentContext(fn, { debug = false, patientId = null } = {
     }
 
     let iframe = null;
+    // Une iframe laissée ouverte par un appel précédent (debug) est remplacée
+    fermerIframeAntecedentDebug();
     try {
         const url = await getCurrentPatientPageUrl('/FolderMedical/AntecedentForm.aspx', patientId);
         iframe = await createHiddenIframe(url, debug, 'WedaHelperAntecedentIframe');
@@ -311,8 +313,26 @@ async function withAntecedentContext(fn, { debug = false, patientId = null } = {
         _atcdIframe = null;
         if (iframe && !debug) {
             iframe.remove();
+        } else if (iframe) {
+            ajouterBoutonFermetureIframe(iframe);
         }
     }
+}
+
+/** Ferme l'iframe maintenue ouverte (mode debug) ainsi que son bouton de fermeture. */
+function fermerIframeAntecedentDebug() {
+    document.getElementById('WedaHelperAntecedentIframe')?.remove();
+    document.getElementById('WedaHelperAntecedentIframeFermer')?.remove();
+}
+
+/** Ajoute un bouton permettant de fermer l'iframe maintenue ouverte (mode debug). */
+function ajouterBoutonFermetureIframe(iframe) {
+    const bouton = document.createElement('button');
+    bouton.id = 'WedaHelperAntecedentIframeFermer';
+    bouton.textContent = "Fermer l'iframe";
+    Object.assign(bouton.style, { position: 'fixed', top: '2vh', right: '3vw', zIndex: '1000000' });
+    bouton.addEventListener('click', fermerIframeAntecedentDebug);
+    iframe.after(bouton);
 }
 
 /**
@@ -970,12 +990,19 @@ function lireDonneesFormulaireTest(panneau) {
 /**
  * Fonction test, ajoute un panneau de test permettant de saisir tous les paramètres pertinents d'insertAntecedent
  */
-function ajouterBoutonTest() {
+function afficherPanneauTest() {
+    const existant = document.getElementById('WedaHelperAtcdTestPanel');
+    if (existant) {
+        existant.remove();
+        return;
+    }
+
     const panneau = document.createElement('div');
+    panneau.id = 'WedaHelperAtcdTestPanel';
     panneau.style.position = 'fixed';
-    // Ancré en bas à droite (voir attachFloatingPanel) ; la fenêtre reste déplaçable et redimensionnable.
-    panneau.style.right = '20px';
-    panneau.style.bottom = '20px';
+    // Ancré en bas à droite (voir attachFloatingPanel), à gauche des boutons de test ; la fenêtre reste déplaçable et redimensionnable.
+    panneau.style.right = '150px';
+    panneau.style.bottom = '10px';
     panneau.style.boxSizing = 'border-box';
     panneau.style.zIndex = 10000;
     panneau.style.background = '#fff';
@@ -1039,6 +1066,16 @@ function ajouterBoutonTest() {
     ligneNombre.appendChild(inputNombre);
     panneau.appendChild(ligneNombre);
 
+    const ligneIframe = document.createElement('label');
+    ligneIframe.style.display = 'block';
+    ligneIframe.style.marginBottom = '4px';
+    ligneIframe.title = "Utilisable depuis une autre page que les antécédents : l'iframe reste affichée (avec un bouton pour la fermer) après l'opération.";
+    const checkboxIframe = document.createElement('input');
+    checkboxIframe.type = 'checkbox';
+    checkboxIframe.name = 'garderIframe';
+    ligneIframe.append(checkboxIframe, " Garder l'iframe ouverte");
+    panneau.appendChild(ligneIframe);
+
     champsFormulaireTest.forEach(({ champ, label, type, options, placeholder }) => {
         const ligne = document.createElement('div');
         ligne.style.display = 'flex';
@@ -1084,22 +1121,23 @@ function ajouterBoutonTest() {
         const mode = panneau.querySelector('[name="mode"]').value;
         const data = lireDonneesFormulaireTest(panneau);
         const nombre = Math.max(1, parseInt(panneau.querySelector('[name="nombre"]').value, 10) || 1);
-        console.log(`[dataInserterATCD] Test '${mode}' (x${nombre}) avec données :`, data);
+        const options = { debug: panneau.querySelector('[name="garderIframe"]').checked };
+        console.log(`[dataInserterATCD] Test '${mode}' (x${nombre}) avec données :`, data, options);
 
         if (mode === 'insert') {
             if (nombre > 1) {
                 // Identiques d'un exemplaire à l'autre, pas grave : le but est juste de tester le batch.
                 const operations = Array.from({ length: nombre }, () => ({ action: 'ajouter', data: { ...data } }));
-                console.log(traiterAntecedentsBatch(operations));
+                console.log(traiterAntecedentsBatch(operations, options));
             } else {
-                console.log(insertAntecedent(data));
+                console.log(insertAntecedent(data, options));
             }
         } else if (mode === 'modifier') {
             const nomCible = data.nom;
             delete data.nom;
-            console.log(modifierAntecedent(nomCible, data));
+            console.log(modifierAntecedent(nomCible, data, options));
         } else if (mode === 'supprimer') {
-            console.log(supprimerAntecedent(data.nom));
+            console.log(supprimerAntecedent(data.nom, options));
         }
     });
     panneau.appendChild(bouton);
@@ -1115,6 +1153,6 @@ addTweak("/FolderMedical/AntecedentForm.aspx", "*memoriserOngletsAntecedents", f
         .catch(err => console.warn("[dataInserterATCD] Onglets non mémorisés :", err));
 });
 
-addTweak("/FolderMedical/AntecedentForm.aspx", "boutonTestAtcd", function() {
-    ajouterBoutonTest();
+addTweak('*', 'boutonTestAtcd', function() {
+    addTestButton('Test antécédents', afficherPanneauTest, 2);
 });

@@ -1287,7 +1287,7 @@ var advancedDefaultSettings = [
             "name": "boutonTestAtcd",
             "type": TYPE_BOOL,
             "description": "Active le panneau de test d'insertion d'antécédents.",
-            "longDescription": "Affiche un panneau pour tester rapidement l'insertion des antécédents. Utile pour les développeurs.",
+            "longDescription": "Affiche, sur toutes les pages, un bouton ouvrant un panneau pour tester rapidement l'insertion des antécédents (avec option pour garder l'iframe ouverte). Utile pour les développeurs.",
             "default": false
         }, {
             "name": "boutonTestDataInserter",
