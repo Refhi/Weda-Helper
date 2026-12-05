@@ -302,3 +302,131 @@ function attachFloatingPanel(element, {
         }
     };
 }
+
+//----------------------------------------------------------------------------------------
+// Fenêtres flottantes standardisées
+//----------------------------------------------------------------------------------------
+/** Préfixe de la clé de stockage où sont mémorisées position et taille d'une fenêtre (suivi de son id). */
+const FLOATING_WINDOW_GEOMETRY_KEY_PREFIX = 'floatingWindowGeometry_';
+
+/**
+ * Ferme la fenêtre flottante portant cet id (la fenêtre doit avoir été créée par createFloatingWindow).
+ * @returns {boolean} true si la fenêtre existait
+ */
+function closeFloatingWindow(id) {
+    const element = document.getElementById(id);
+    if (!element) return false;
+    element.dispatchEvent(new CustomEvent('wedaHelperCloseWindow'));
+    return true;
+}
+
+/**
+ * Crée une fenêtre flottante au style harmonisé : barre de titre avec le titre à gauche et une croix de
+ * fermeture à droite (optionnelle), déplaçable par la barre de titre et redimensionnable par les bords.
+ * Son id est unique (une fenêtre déjà ouverte avec le même id est d'abord fermée) et sert aussi de repère pour
+ * mémoriser sa position et sa taille (chrome.storage.local), restaurées à l'ouverture suivante.
+ * @param {object} options
+ * @param {string} options.id - Identifiant unique : id DOM de la fenêtre et repère de sauvegarde de sa géométrie.
+ * @param {string} options.title - Titre affiché dans la barre de titre.
+ * @param {boolean} [options.closable=true] - Affiche la croix de fermeture.
+ * @param {boolean} [options.resizable=true]
+ * @param {number} [options.minWidth=220]
+ * @param {number} [options.minHeight=120]
+ * @param {{right:number,bottom:number}} [options.defaultPosition] - Position par défaut (distance depuis bas/droite) quand rien n'est mémorisé.
+ * @param {{width:number,height:number}} [options.defaultSize] - Taille par défaut ; sinon la fenêtre s'adapte à son contenu.
+ * @param {() => void} [options.onClose] - Appelé à la fermeture (croix ou closeFloatingWindow).
+ * @returns {Promise<{element: HTMLElement, content: HTMLElement, close: () => void, layout: object}>}
+ *   content : conteneur (défilant) où placer le contenu de la fenêtre.
+ */
+async function createFloatingWindow({
+    id,
+    title,
+    closable = true,
+    resizable = true,
+    minWidth = 220,
+    minHeight = 120,
+    defaultPosition = { right: 20, bottom: 20 },
+    defaultSize = null,
+    onClose = () => {}
+}) {
+    if (!id) throw new Error('[floatingPanelLayout] createFloatingWindow : id obligatoire.');
+    closeFloatingWindow(id);
+
+    const element = document.createElement('div');
+    element.id = id;
+    Object.assign(element.style, {
+        position: 'fixed', right: `${defaultPosition.right}px`, bottom: `${defaultPosition.bottom}px`,
+        boxSizing: 'border-box', zIndex: '10000', display: 'flex', flexDirection: 'column',
+        maxWidth: '100vw', maxHeight: '90vh', background: '#fff', border: '1px solid #888', borderRadius: '4px',
+        font: '12px sans-serif', boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
+        // Masquée le temps de restaurer la géométrie mémorisée, pour ne pas la voir "sauter".
+        visibility: 'hidden'
+    });
+    if (defaultSize) {
+        element.style.width = `${defaultSize.width}px`;
+        element.style.height = `${defaultSize.height}px`;
+    }
+
+    const titleBar = document.createElement('div');
+    Object.assign(titleBar.style, {
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flex: '0 0 auto',
+        padding: '6px 8px', background: '#f0f0f0', borderBottom: '1px solid #ccc', borderRadius: '4px 4px 0 0',
+        cursor: 'move', userSelect: 'none'
+    });
+    const titleEl = document.createElement('span');
+    titleEl.textContent = title;
+    titleEl.style.fontWeight = 'bold';
+    titleBar.appendChild(titleEl);
+
+    const content = document.createElement('div');
+    Object.assign(content.style, { flex: '1 1 auto', minHeight: '0', overflow: 'auto', padding: '8px' });
+
+    let layout = null;
+    const close = () => {
+        layout?.destroy();
+        element.remove();
+        onClose();
+    };
+    element.addEventListener('wedaHelperCloseWindow', close);
+
+    if (closable) {
+        const closeButton = document.createElement('button');
+        closeButton.type = 'button';
+        closeButton.textContent = '✕';
+        closeButton.title = 'Fermer';
+        closeButton.setAttribute('aria-label', 'Fermer');
+        Object.assign(closeButton.style, {
+            border: 'none', background: 'transparent', cursor: 'pointer', fontSize: '14px', lineHeight: '1', padding: '2px 4px'
+        });
+        closeButton.addEventListener('click', close);
+        titleBar.appendChild(closeButton);
+    }
+
+    element.append(titleBar, content);
+    document.body.appendChild(element);
+
+    const storageKey = FLOATING_WINDOW_GEOMETRY_KEY_PREFIX + id;
+    layout = attachFloatingPanel(element, {
+        dragHandle: titleBar,
+        resizable,
+        minWidth,
+        minHeight,
+        canStartDrag: event => !event.target.closest('button'),
+        onChange: geometry => chrome.storage.local.set({ [storageKey]: geometry })
+            .catch(error => console.error(`[floatingPanelLayout] Erreur de sauvegarde de la géométrie de "${id}" :`, error))
+    });
+
+    try {
+        const geometry = (await chrome.storage.local.get(storageKey))[storageKey];
+        // La fenêtre a pu être fermée pendant le chargement
+        if (!element.isConnected) return { element, content, close, layout };
+        if (geometry && [geometry.right, geometry.bottom, geometry.width, geometry.height].every(Number.isFinite)
+            && geometry.width > 0 && geometry.height > 0) {
+            layout.applyGeometry(geometry);
+        }
+    } catch (error) {
+        console.error(`[floatingPanelLayout] Erreur de chargement de la géométrie de "${id}" :`, error);
+    }
+    element.style.visibility = '';
+    return { element, content, close, layout };
+}

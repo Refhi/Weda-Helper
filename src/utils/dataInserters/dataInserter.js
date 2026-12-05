@@ -312,25 +312,13 @@ async function insertToCourrier(data, options) {
  * Affiche un panneau permettant de tester rapidement insertData avec n'importe quelle cible.
  * L'insertion se fait dans un onglet dédié, laissé ouvert pour relecture.
  */
-function showDataInserterTestPanel() {
-    const existingPanel = document.getElementById('dataInserterTestPanel');
-    if (existingPanel) {
-        existingPanel.remove();
-        return;
-    }
+async function showDataInserterTestPanel() {
+    const panelId = 'dataInserterTestPanel';
+    if (closeFloatingWindow(panelId)) return;
 
-    const panel = document.createElement('div');
-    panel.id = 'dataInserterTestPanel';
-    panel.style.position = 'fixed';
-    panel.style.bottom = '10px';
-    panel.style.right = '150px';
-    panel.style.zIndex = 1000;
-    panel.style.backgroundColor = 'white';
-    panel.style.border = '1px solid black';
-    panel.style.padding = '10px';
-    panel.style.maxHeight = '90vh';
-    panel.style.overflow = 'auto';
-    panel.style.font = '12px sans-serif';
+    const { content: panel } = await createFloatingWindow({
+        id: panelId, title: 'Test dataInserter', defaultPosition: { right: 150, bottom: 10 }
+    });
 
     panel.innerHTML = `
         <label style="display:block;">target :
@@ -347,14 +335,7 @@ function showDataInserterTestPanel() {
         <label style="display:block;"><input type="checkbox" id="dip-save"> save (enregistre puis ferme l'onglet)</label>
         <hr>
         <button id="dip-run">Insérer</button>
-        <button id="dip-close">Fermer</button>
     `;
-
-    document.body.appendChild(panel);
-
-    panel.querySelector('#dip-close').addEventListener('click', () => {
-        panel.remove();
-    });
 
     panel.querySelector('#dip-run').addEventListener('click', async () => {
         const target = panel.querySelector('#dip-target').value;

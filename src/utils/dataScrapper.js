@@ -2278,25 +2278,19 @@ const DATA_SCRAPPER_DEBUG_CATEGORIES = [
  * Affiche un panneau de test permettant de choisir les catégories à récupérer ainsi que
  * les options de recoverData (fullPage, includeLegacy, debug), puis de lancer la récupération.
  */
-function showDataScrapperTestPanel() {
-    const existingPanel = document.getElementById('dataScrapperTestPanel');
-    if (existingPanel) {
-        existingPanel.remove();
-        return;
-    }
+async function showDataScrapperTestPanel() {
+    const panelId = 'dataScrapperTestPanel';
+    if (closeFloatingWindow(panelId)) return;
 
-    const panel = document.createElement("div");
-    panel.id = 'dataScrapperTestPanel';
-    panel.style.position = "fixed";
-    panel.style.bottom = "10px";
-    panel.style.right = "10px";
-    panel.style.zIndex = 1000;
-    panel.style.backgroundColor = "white";
-    panel.style.border = "1px solid black";
-    panel.style.padding = "10px";
-    panel.style.maxHeight = "90vh";
-    panel.style.overflow = "auto";
-    panel.style.font = "12px sans-serif";
+    const { content: panel } = await createFloatingWindow({
+        id: panelId,
+        title: 'Test dataScrapper',
+        defaultPosition: { right: 10, bottom: 10 },
+        onClose: () => {
+            document.getElementById('dataScrapperIframe')?.remove();
+            document.getElementById('dataScrapperResultPre')?.remove();
+        }
+    });
 
     const optionsHtml = `
         <label style="display:block;"><input type="checkbox" id="dsp-fullPage"> fullPage (inclut automatiquement les journées importées d'un ancien logiciel)</label>
@@ -2331,10 +2325,7 @@ function showDataScrapperTestPanel() {
         <hr>
         <button id="dsp-run">Récupérer</button>
         <button id="dsp-clearCache">Vider le cache (patient courant)</button>
-        <button id="dsp-close">Fermer</button>
     `;
-
-    document.body.appendChild(panel);
 
     panel.querySelector('#dsp-selectAll').addEventListener('change', (e) => {
         panel.querySelectorAll('.dsp-category').forEach(cb => { cb.checked = e.target.checked; });
@@ -2344,12 +2335,6 @@ function showDataScrapperTestPanel() {
         const patientId = getCurrentPatientId();
         clearDataScrapperCache(patientId);
         sendWedaNotif({ message: patientId ? `Cache dataScrapper vidé pour le patient ${patientId}` : "Cache dataScrapper vidé (tous patients, patient courant introuvable)", type: "success" });
-    });
-
-    panel.querySelector('#dsp-close').addEventListener('click', () => {
-        panel.remove();
-        document.getElementById('dataScrapperIframe')?.remove();
-        document.getElementById('dataScrapperResultPre')?.remove();
     });
 
     panel.querySelector('#dsp-run').addEventListener('click', () => {

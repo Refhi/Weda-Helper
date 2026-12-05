@@ -9,7 +9,7 @@
  * Ne peut être appellée que depuis la page antécédents.
  * Pour un appel depuis n'importe quel autre page, passer par l'appel de fonction dans dataInserter.js
  *
- * @requires floatingPanelLayout.js (fenêtre "Test antécédents" déplaçable et redimensionnable)
+ * @requires floatingPanelLayout.js (createFloatingWindow : fenêtre "Test antécédents")
  */
 
 
@@ -1016,37 +1016,15 @@ function lireDonneesFormulaireTest(panneau) {
 /**
  * Fonction test, ajoute un panneau de test permettant de saisir tous les paramètres pertinents d'insertAntecedent
  */
-function afficherPanneauTest() {
-    const existant = document.getElementById('WedaHelperAtcdTestPanel');
-    if (existant) {
-        existant.remove();
-        return;
-    }
+async function afficherPanneauTest() {
+    const idFenetre = 'WedaHelperAtcdTestPanel';
+    // Un second clic sur le bouton ferme la fenêtre
+    if (closeFloatingWindow(idFenetre)) return;
 
-    const panneau = document.createElement('div');
-    panneau.id = 'WedaHelperAtcdTestPanel';
-    panneau.style.position = 'fixed';
-    // Ancré en bas à droite (voir attachFloatingPanel), à gauche des boutons de test ; la fenêtre reste déplaçable et redimensionnable.
-    panneau.style.right = '150px';
-    panneau.style.bottom = '10px';
-    panneau.style.boxSizing = 'border-box';
-    panneau.style.zIndex = 10000;
-    panneau.style.background = '#fff';
-    panneau.style.border = '1px solid #888';
-    panneau.style.borderRadius = '4px';
-    panneau.style.padding = '8px';
-    panneau.style.maxHeight = '90vh';
-    panneau.style.overflowY = 'auto';
-    panneau.style.font = '12px sans-serif';
-    panneau.style.boxShadow = '0 2px 8px rgba(0,0,0,0.3)';
-
-    const titre = document.createElement('div');
-    titre.textContent = 'Test antécédents';
-    titre.style.fontWeight = 'bold';
-    titre.style.marginBottom = '6px';
-    titre.style.cursor = 'move';
-    titre.style.userSelect = 'none';
-    panneau.appendChild(titre);
+    // À gauche des boutons de test par défaut ; position et taille ensuite mémorisées (voir createFloatingWindow).
+    const { content: panneau } = await createFloatingWindow({
+        id: idFenetre, title: 'Test antécédents', defaultPosition: { right: 150, bottom: 10 }
+    });
 
     const ligneMode = document.createElement('div');
     ligneMode.style.display = 'flex';
@@ -1167,9 +1145,6 @@ function afficherPanneauTest() {
         }
     });
     panneau.appendChild(bouton);
-
-    document.body.appendChild(panneau);
-    attachFloatingPanel(panneau, { dragHandle: titre, resizable: true, minWidth: 220, minHeight: 120 });
 }
 
 addTweak("/FolderMedical/AntecedentForm.aspx", "*memoriserOngletsAntecedents", function() {
