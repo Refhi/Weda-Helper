@@ -244,7 +244,7 @@ async function attendreValidationUtilisateur({ attendu, consigne, timeoutMs = 10
         Object.assign(_atcdIframe.style, {
             display: 'block', position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
             width: '700px', height: '500px', maxWidth: '98vw', maxHeight: '98vh',
-            zIndex: '999999', border: 'none', background: 'transparent', boxShadow: '0 0 0 100vmax rgba(0,0,0,0.55)'
+            zIndex: '999999', opacity: '1', pointerEvents: 'auto', border: 'none', background: 'transparent', boxShadow: '0 0 0 100vmax rgba(0,0,0,0.55)'
         });
         _atcdDoc.documentElement.style.background = 'transparent';
         _atcdDoc.body.style.background = 'transparent';
@@ -302,6 +302,15 @@ async function withAntecedentContext(fn, { debug = false, patientId = null } = {
     try {
         const url = await getCurrentPatientPageUrl('/FolderMedical/AntecedentForm.aspx', patientId);
         iframe = await createHiddenIframe(url, debug, 'WedaHelperAntecedentIframe');
+        // Avec display:none la page n'a aucune mise en page : le glisser-déposer maison de Weda (zones d'accueil
+        // .gd-zone-possible) ne fonctionne alors pas. L'iframe garde donc une vraie taille, mais reste invisible.
+        if (!debug) {
+            Object.assign(iframe.style, {
+                display: 'block', position: 'fixed', top: '0', left: '0', width: '96vw', height: '96vh',
+                opacity: '0', pointerEvents: 'none', zIndex: '-1', border: 'none'
+            });
+            iframe.setAttribute('aria-hidden', 'true');
+        }
         const getDoc = () => iframe.contentDocument || iframe.contentWindow?.document;
         await waitForElementInDocument(getDoc, AntecedentFormSelectors.antecedentList.panel, 12000, 100);
         _atcdDoc = getDoc();
@@ -422,7 +431,7 @@ async function _insertAntecedent(data = {}, hooks = {}) {
             console.log("[dataInserterATCD] Panneau de validation des molécules affiché.");
             _atcdDoc.querySelector(AntecedentFormSelectors.searchPanel.resultats.allergiePrincepsValidationButton)?.click();
         })
-        .catch(err => console.error("[dataInserterATCD] Erreur lors de l'attente du panneau de validation des molécules :", err));
+        .catch(() => console.log("[dataInserterATCD] Pas de panneau de validation des molécules (cas normal hors médicament à plusieurs molécules)."));
 
         // Dans le cas d'une allergie, le panneau ne s'ouvre pas automatiquement...
         if (data.searchType === "allergieMolecule" || data.searchType === "allergiePrinceps") {
