@@ -297,11 +297,17 @@
     }
 
     chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-        if (request?.action !== "ameliPreventionStart") return false;
+        if (request?.action !== "ameliPreventionStart" && request?.action !== "ameliPreventionOpenOptions") return false;
         // Cette passerelle n'accepte que les content scripts Weda de cette extension.
         if (sender.id !== chrome.runtime.id || sender.frameId !== 0
             || !sender.tab || !sender.url?.startsWith("https://secure.weda.fr/")) {
             sendResponse({ error: "Suivi prévention refusé : appel hors de Weda." });
+            return false;
+        }
+        if (request.action === "ameliPreventionOpenOptions") {
+            // L'ancre amène directement à l'option (@see options.js) ; c'est la case de la page d'options qui demande l'autorisation
+            chrome.tabs.create({ url: chrome.runtime.getURL("src/ui/options.html#ameliPrevention") });
+            sendResponse({ opened: true });
             return false;
         }
         startRun(request, sender).then(sendResponse);

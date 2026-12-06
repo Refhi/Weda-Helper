@@ -6,7 +6,7 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 
 # [3.6] - 
 ### Page d'accueil patient :
-- [#778](https://github.com/Refhi/Weda-Helper/issues/778) - Nouvelle option « Suivi prévention » : les indicateurs de prévention de l'espace pro ameli (à vérifier / fait / exclu) sont affichés sous les antécédents. La récupération se fait dans un onglet ameli dédié, dont le titre indique l'avancement (« Login Nécessaire » si une connexion est requise). L'option demande l'autorisation d'accéder à espacepro.ameli.fr.
+- [#778](https://github.com/Refhi/Weda-Helper/issues/778) - Nouvelle option « Suivi prévention » : les indicateurs de prévention de l'espace pro ameli (à vérifier / fait / exclu, avec la date du dernier acte) sont affichés sous les antécédents. Quatre modes : désactivé, désactivé avec un encart (par défaut) qui renvoie vers l'option, à la demande (clic sur ↻) ou automatique à l'ouverture du dossier. La récupération se fait dans un onglet ameli dédié, dont le titre indique l'avancement (« Login Nécessaire » si une connexion est requise). Les modes actifs demandent l'autorisation d'accéder à espacepro.ameli.fr.
 - [#778](https://github.com/Refhi/Weda-Helper/issues/778) - Les indicateurs de prévention de l'espacepro peuvent être affichés sur la page d'accueil.
 
 ### Imports de masse

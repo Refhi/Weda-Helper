@@ -4,6 +4,8 @@
  * de l'espace pro ameli (#778). La récupération est faite par le background (@see ameliPreventionHandler.js) dans
  * un onglet ameli dédié ; ce fichier gère la boîte d'information et le lancement de la récupération.
  * Les résultats ne sont gardés que dans le sessionStorage (quelques minutes), jamais dans le stockage local.
+ * L'option ameliPrevention a quatre modes : "off" (rien), "placeholder" (un encart renvoie vers l'option pour l'activer ou
+ * le retirer), "onDemand" (récupération au clic sur ↻) et "auto" (à l'ouverture du dossier).
  *
  * @requires tweaks.js (addTweak)
  * @requires dom-oberver.js (waitForElement)
@@ -11,7 +13,12 @@
  * @requires hoverInfoPanel.js (attachHoverInfo)
  */
 
-addTweak('/FolderMedical/PatientViewForm.aspx', 'ameliPrevention', function () {
+// Toujours exécuté ('*') : le mode "placeholder" affiche un encart, il faut donc lire l'option soi-même
+addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async function () {
+    // Une ancienne valeur booléenne (true) équivalait au mode automatique
+    const storedMode = await getOptionPromise("ameliPrevention");
+    const mode = storedMode === true ? "auto" : ["placeholder", "onDemand", "auto"].includes(storedMode) ? storedMode : "off";
+    if (mode === "off") return;
     const boxId = "WedaHelperAmeliPrevention";
     const atcdPanelSelector = 'div[title="Cliquez ici pour modifier le volet médical du patient"]';
     const cacheKey = "ameliPreventionCache";
@@ -52,6 +59,25 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'ameliPrevention', function () {
             content.appendChild(line);
             return line;
         };
+        const addButton = (text, onClick) => {
+            const button = document.createElement("button");
+            button.type = "button"; // évite tout envoi du formulaire ASP.NET
+            button.textContent = text;
+            button.style.cssText = "margin: 4px 6px 2px 5px; cursor: pointer;";
+            button.addEventListener("click", (event) => { event.preventDefault(); onClick(); });
+            return button;
+        };
+        document.querySelector(`#${boxId} .ameliPreventionRefresh`).style.display = mode === "placeholder" ? "none" : "";
+        if (mode === "placeholder") {
+            const line = addLine("Fonction désactivée : cliquez ici pour l'activer (ou la retirer) dans les options.", { color: "#757575", cursor: "pointer" });
+            line.addEventListener("click", () => chrome.runtime.sendMessage({ action: "ameliPreventionOpenOptions" }));
+            return;
+        }
+        if (!state.data && !state.status && !state.error) {
+            addLine("Suivi prévention non chargé pour ce dossier.", { color: "#757575" });
+            content.appendChild(addButton("Récupérer maintenant", start));
+            return;
+        }
         if (state.error) addLine(state.error, { color: "#c62828" });
         else if (state.status) addLine(state.status, { color: "#757575", fontStyle: "italic" });
         if (!state.data) return;
@@ -109,6 +135,7 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'ameliPrevention', function () {
         title.appendChild(help);
         const refresh = document.createElement("span");
         refresh.textContent = "↻";
+        refresh.className = "ameliPreventionRefresh";
         refresh.style.cursor = "pointer";
         refresh.title = "Weda-Helper - Relancer la récupération sur l'espace pro ameli";
         refresh.addEventListener("click", start);
@@ -145,7 +172,7 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'ameliPrevention', function () {
     if (cached) {
         state = { status: "", error: "", data: cached };
         render();
-    } else {
+    } else if (mode === "auto") {
         start();
     }
 });
