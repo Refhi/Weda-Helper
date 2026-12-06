@@ -88,6 +88,7 @@
         "src/features/alertesDates.js",
         "src/features/content.js",
         "src/features/accueil.js",
+        "src/features/ameliPrevention.js",
         "src/features/consultation.js",
         "src/features/forms.js",
         "src/features/fse.js",

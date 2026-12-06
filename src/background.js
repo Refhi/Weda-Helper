@@ -16,6 +16,7 @@ importScripts(
     'background/tabsHandler.js',
     'background/permissionsHandler.js',
     'background/heidiContextHandler.js',
+    'background/ameliPreventionHandler.js',
     'background/offscreenHandler.js',
     'utils/metrics.js'
 );

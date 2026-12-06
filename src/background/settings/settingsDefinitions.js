@@ -274,6 +274,12 @@ var advancedDefaultSettings = [
             "description": "Charge automatiquement la suite de l'historique du patient quand on arrive en bas de la liste.",
             "longDescription": "Quand l'ascenseur de l'historique atteint le bas, le bouton « Suite... » est cliqué automatiquement, ce qui évite de devoir le faire à la main pour continuer à remonter dans le dossier.",
             "default": true
+        }, {
+            "name": "ameliPrevention",
+            "type": TYPE_BOOL,
+            "description": "Affiche sous les antécédents le suivi prévention de l'espace pro ameli (nécessite d'être connecté à ameli.fr).",
+            "longDescription": "À l'ouverture d'un dossier, Weda-Helper utilise un onglet dédié (ouvert en arrière-plan puis réutilisé) pour saisir le NIR du patient sur https://espacepro.ameli.fr, lire ses indicateurs de prévention et les afficher sous les antécédents. Les étapes sont indiquées dans le titre de cet onglet ; s'il affiche « Login Nécessaire », connectez-vous à l'espace pro puis cliquez sur ↻. Aucune donnée n'est conservée en dehors de la session. Cocher la case demande l'autorisation d'accéder à espacepro.ameli.fr.",
+            "default": false
         }],
         "sections": [{
             "name": "Antécédents",
