@@ -30,6 +30,17 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'ameliPrevention', function () {
         }
     }
 
+    /**
+     * Date (JJ/MM/AAAA) de la dernière réalisation, lue dans le détail de l'indicateur : on préfère une ligne qui parle
+     * de dernier acte/réalisation, sinon la première date du texte.
+     */
+    function findLastDoneDate(details) {
+        const datePattern = /\b\d{2}\/\d{2}\/\d{4}\b/;
+        const lines = (details || "").split("\n");
+        const line = lines.find(text => /dernier|derni[èe]re|r[ée]alis|effectu|fait le/i.test(text) && datePattern.test(text));
+        return (line || details || "").match(datePattern)?.[0] || "";
+    }
+
     function render() {
         const content = document.querySelector(`#${boxId} .ameliPreventionContent`);
         if (!content) return;
@@ -49,7 +60,16 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'ameliPrevention', function () {
         groups.forEach(group => {
             addLine(group, { fontWeight: "bold", color: groupColors[group] || "#000000", marginTop: "3px" });
             state.data.items.filter(item => item.group === group).forEach(item => {
-                const line = addLine("• " + item.title, { paddingLeft: "12px", cursor: item.details ? "help" : "" });
+                const lastDone = findLastDoneDate(item.details);
+                const line = addLine("• " + item.title + (lastDone ? ` — dernier le ${lastDone}` : ""), {
+                    paddingLeft: "12px", cursor: item.details ? "help" : ""
+                });
+                if (item.error) {
+                    const error = document.createElement("span");
+                    error.textContent = ` ⚠ ${item.error}`;
+                    error.style.color = "#c62828";
+                    line.appendChild(error);
+                }
                 if (item.details) attachHoverInfo(line, { content: item.details, placement: "left", showDelay: 200 });
             });
         });
@@ -78,6 +98,15 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'ameliPrevention', function () {
         const title = document.createElement("div");
         title.className = "sm";
         title.textContent = "SUIVI PRÉVENTION (AMELI) ";
+        const help = document.createElement("span");
+        help.textContent = "?";
+        help.style.cssText = "cursor: help; font-weight: bold; margin-right: 6px;";
+        attachHoverInfo(help, {
+            content: "Ces informations sont récupérées par Weda-Helper sur le site de l'Assurance Maladie (espace pro ameli), à partir du NIR du patient. Elles ne proviennent pas de Weda.",
+            placement: "top-right",
+            helpIcon: false
+        });
+        title.appendChild(help);
         const refresh = document.createElement("span");
         refresh.textContent = "↻";
         refresh.style.cursor = "pointer";

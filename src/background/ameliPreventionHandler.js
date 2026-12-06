@@ -65,6 +65,7 @@
         const { sleep, setTitle, waitFor, settle } = window.__wedaHelperTools;
         const findPreventionButton = () => [...document.querySelectorAll("span.amelipro-custom-btn")]
             .find(span => span.textContent.trim() === "Suivi prévention");
+        console.log("[ameliPrevention] étape 1 : attente du champ NIR");
         setTitle(titles.nir);
         await settle();
         const input = await waitFor(() => document.querySelector("#patientLogin-form-nir"), 15000);
@@ -75,6 +76,7 @@
         setValue.call(input, nir);
         input.dispatchEvent(new Event("input", { bubbles: true }));
         input.dispatchEvent(new Event("change", { bubbles: true }));
+        console.log("[ameliPrevention] NIR saisi, validation");
         await sleep(500); // laisse le formulaire prendre en compte la saisie
         for (const type of ["keydown", "keypress", "keyup"]) {
             input.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
@@ -86,6 +88,7 @@
             document.querySelector("#patientLogin-form-nir-btn")?.click();
             button = await waitFor(findPreventionButton, 20000);
         }
+        console.log("[ameliPrevention] bouton Suivi prévention", button ? "apparu" : "absent");
         if (!button) return { error: "patient" };
         await settle(1500); // le patient doit être complètement enregistré avant de quitter la page
         return { ok: true };
@@ -93,103 +96,125 @@
 
     /** Étape 3 : lecture de chaque indicateur en cliquant sur son bouton (v-btn) puis en lisant la carte qui apparaît. */
     async function readIndicators(titles) {
+        try {
+            return await readIndicatorsUnsafe(titles);
+        } catch (error) {
+            console.error("[ameliPrevention] exception pendant la lecture :", error);
+            return { error: "exception : " + (error?.message || error) };
+        }
+
+        async function readIndicatorsUnsafe(titles) {
         const { sleep, setTitle, waitFor, settle } = window.__wedaHelperTools;
         const cardSelector = ".v-card.my-4.pa-4.d-flex.flex-column";
         const entrySelector = ".mr-2.mb-2.d-inline-flex";
         const cleanText = (element) => (element?.innerText || "").replace(/\u00a0/g, " ").replace(/\n{3,}/g, "\n\n").trim();
         const getCards = () => [...document.querySelectorAll(cardSelector)];
-        // Vue re-rend la liste après un clic : on retrouve toujours le bouton à jour plutôt que de garder un noeud périmé
-        const getButton = (index) => document.querySelectorAll(entrySelector)[index]?.querySelector("button.v-btn");
-        // Clic complet (pointeur puis clic) comme une vraie souris
-        const press = (button) => {
-            for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
-                const EventType = type.startsWith("pointer") ? PointerEvent : MouseEvent;
-                button.dispatchEvent(new EventType(type, { bubbles: true, cancelable: true, view: window, button: 0 }));
-            }
+        // Vue re-rend la liste après un clic : on retrouve toujours l'élément à jour plutôt que de garder un noeud périmé
+        const getEntry = (index) => document.querySelectorAll(entrySelector)[index];
+        // Même clic que le test manuel : le bouton interne de l'élément, ou l'élément lui-même s'il n'en a pas
+        const press = (entry, label) => {
+            const button = entry.querySelector("button");
+            console.log(`[ameliPrevention] ${label} : clic sur`, button ? "le bouton interne" : "l'élément (pas de bouton interne)", button || entry);
+            (button || entry).click();
         };
-        // Clique sur le bouton jusqu'à ce qu'une carte nouvelle (ou au texte modifié) apparaisse, puis attend que son texte soit stable
-        const openAndRead = async (index) => {
-            const before = getCards();
-            const beforeTexts = new Map(before.map(card => [card, cleanText(card)]));
-            const hasChanged = () => getCards().find(card => !beforeTexts.has(card) || (cleanText(card) && cleanText(card) !== beforeTexts.get(card)));
-            let card = null;
-            for (let attempt = 0; attempt < 3 && !card; attempt++) {
-                const button = getButton(index);
-                if (!button) break;
-                button.scrollIntoView({ block: "center" });
-                press(button);
-                card = await waitFor(hasChanged, 5000);
+        // Un clic, puis attente (5 s max) d'une carte nouvelle ou modifiée ET peuplée ; on lit ensuite son texte une fois stable.
+        // Renvoie {details} ou {error} si rien ne s'affiche.
+        const openAndRead = async (index, label) => {
+            const beforeTexts = new Map(getCards().map(card => [card, cleanText(card)]));
+            console.log(`[ameliPrevention] ${label} : ${beforeTexts.size} carte(s) avant le clic`);
+            const entry = getEntry(index);
+            if (!entry) return { error: "Indicateur introuvable dans la page." };
+            press(entry, label);
+            const appeared = () => getCards().find(card => cleanText(card)
+                && (!beforeTexts.has(card) || cleanText(card) !== beforeTexts.get(card)));
+            const card = await waitFor(appeared, 5000);
+            if (!card) {
+                console.warn(`[ameliPrevention] ${label} : rien ne s'est affiché en 5 s (${getCards().length} carte(s))`);
+                return { error: "Rien ne s'est affiché après le clic (5 s)." };
             }
-            if (!card) return "";
-            let previous = null;
-            for (let i = 0; i < 20; i++) {
-                const text = cleanText(card);
-                if (text && text === previous) return text;
-                previous = text;
+            console.log(`[ameliPrevention] ${label} : carte apparue et peuplée`);
+            // Le contenu peut encore se compléter : on attend qu'il ne bouge plus (au plus 4 s)
+            let previous = cleanText(card);
+            for (let i = 0; i < 10; i++) {
                 await sleep(400);
+                const text = cleanText(card);
+                if (text === previous) break;
+                previous = text;
             }
-            return previous || "";
+            return { details: previous };
         };
 
         setTitle(titles.load);
+        console.log("[ameliPrevention] étape 3 : attente de la stabilisation de /ispp/");
         await settle(1500, 30000); // l'application Angular charge ses données après le load
+        console.log("[ameliPrevention] page stabilisée, recherche des indicateurs", entrySelector);
         const first = await waitFor(() => document.querySelector(entrySelector), 30000);
-        if (!first) return { error: "empty" };
+        if (!first) {
+            console.warn("[ameliPrevention] aucun indicateur apparu en 30 s");
+            return { error: "empty" };
+        }
         await settle(1500); // laisse finir le peuplement de la liste
         const entries = [...document.querySelectorAll(entrySelector)].map(element => ({
             title: cleanText(element),
             group: cleanText(element.closest("div.mx-8")?.previousElementSibling) || ""
         }));
+        console.log(`[ameliPrevention] ${entries.length} indicateur(s) trouvé(s) :`, entries.map(entry => `${entry.group} / ${entry.title}`));
         const updatedAt = cleanText(document.querySelector("#indicateur-prevention-card-header-right-part p"));
+        console.log("[ameliPrevention] mise à jour :", updatedAt || "(non trouvée)");
         const items = [];
         for (const [index, entry] of entries.entries()) {
-            setTitle(titles.read(index + 1, entries.length));
-            const details = await openAndRead(index);
-            items.push({ ...entry, details });
+            const label = `${index + 1}/${entries.length} « ${entry.title} »`;
+            setTitle(`${titles.read} ${index + 1}/${entries.length} (3/3)`);
+            const { details = "", error } = await openAndRead(index, label);
+            console.log(`[ameliPrevention] ${label} : ${error ? "ERREUR " + error : "lu → " + details.slice(0, 80)}`);
+            items.push({ ...entry, details, ...(error && { error }) });
             // Replie l'indicateur (second clic) avant de passer au suivant
             const openCards = getCards().length;
-            const button = getButton(index);
-            if (button && openCards) {
-                press(button);
-                await waitFor(() => getCards().length < openCards, 3000);
+            const openedEntry = getEntry(index);
+            if (openedEntry && openCards) {
+                press(openedEntry, `${label} repli`);
+                const closed = await waitFor(() => getCards().length < openCards, 3000);
+                console.log(`[ameliPrevention] ${label} : ${closed ? "carte repliée" : "la carte est restée affichée"}`);
             }
             await settle(500);
         }
         return { ok: true, updatedAt, items };
+        }
     }
 
     // ---------- orchestration ----------
 
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-    function waitForTabLoaded(tabId, timeout = 30000) {
-        return new Promise((resolve, reject) => {
-            let seenLoading = false;
-            const finish = (error) => {
-                chrome.tabs.onUpdated.removeListener(listener);
-                clearTimeout(timer);
-                clearTimeout(sameDocumentTimer);
-                error ? reject(error) : resolve();
-            };
-            const listener = (updatedTabId, changeInfo) => {
-                if (updatedTabId !== tabId) return;
-                if (changeInfo.status === "loading") seenLoading = true;
-                if (changeInfo.status === "complete" && seenLoading) finish();
-            };
-            const timer = setTimeout(() => finish(new Error("Chargement de la page ameli trop long.")), timeout);
-            // Navigation sans rechargement : aucun statut "loading" ne sera émis
-            const sameDocumentTimer = setTimeout(async () => {
-                const tab = await chrome.tabs.get(tabId).catch(() => null);
-                if (!seenLoading && tab?.status === "complete") finish();
-            }, 2000);
-            chrome.tabs.onUpdated.addListener(listener);
-        });
-    }
-
-    async function navigate(tabId, url) {
-        const loaded = waitForTabLoaded(tabId);
+    /**
+     * Navigue et attend la fin du chargement en interrogeant l'état de l'onglet (plus fiable que les évènements
+     * onUpdated, qui peuvent manquer lors de redirections). Chaque changement d'état est journalisé.
+     */
+    async function navigate(tabId, url, { strict = false, timeout = 45000 } = {}) {
+        console.log(LOG, "navigation vers", url);
         await chrome.tabs.update(tabId, { url });
-        await loaded;
+        const start = Date.now();
+        let lastState = "";
+        let seenLoading = false;
+        while (Date.now() - start < timeout) {
+            await sleep(300);
+            const tab = await chrome.tabs.get(tabId).catch(() => null);
+            if (!tab) throw new Error("L'onglet ameli a été fermé.");
+            const state = `${tab.status} ${tab.url || tab.pendingUrl || ""}`;
+            if (state !== lastState) {
+                console.log(LOG, "onglet :", state);
+                lastState = state;
+            }
+            if (tab.status === "loading") seenLoading = true;
+            // Sans état "loading" vu, on laisse 1,5 s au navigateur pour démarrer la navigation (évite de lire l'ancienne page)
+            if (tab.status === "complete" && (seenLoading || Date.now() - start > 1500)) {
+                console.log(LOG, "chargement terminé :", tab.url);
+                // Strict : une redirection (ex. page de connexion) est une erreur ; sinon l'étape suivante la détecte
+                if (strict && !tab.url?.startsWith(url)) throw new Error(`Redirection inattendue vers ${tab.url} (connexion perdue ?).`);
+                return;
+            }
+        }
+        throw new Error("Chargement de la page ameli trop long : " + lastState);
     }
 
     /** Réutilise l'onglet ameli mémorisé s'il existe encore, sinon en crée un en arrière-plan. */
@@ -203,6 +228,7 @@
     }
 
     const execute = async (tabId, func, args = []) => {
+        console.log(LOG, "exécution dans l'onglet ameli :", func.name);
         const results = await chrome.scripting.executeScript({ target: { tabId }, func, args, world: "ISOLATED" });
         return results[0]?.result;
     };
@@ -210,6 +236,7 @@
     async function runPrevention(nir, report) {
         const prefix = "Weda-Helper - Prévention : ";
         const tabId = await getTab();
+        console.log(LOG, "onglet ameli", tabId);
 
         report(`Ouverture de l'espace pro ameli (étape 1/3)`);
         await navigate(tabId, START_URL);
@@ -227,17 +254,18 @@
             return { error: "Le bouton « Suivi prévention » n'est pas apparu : NIR non reconnu ou service indisponible." };
         }
 
+        console.log(LOG, "patient identifié, navigation vers", PREVENTION_URL);
         report("Patient trouvé, chargement du suivi prévention (étape 3/3)");
-        await navigate(tabId, PREVENTION_URL);
+        await navigate(tabId, PREVENTION_URL, { strict: true });
         await execute(tabId, installTools, [prefix + "chargement (3/3)"]);
-        const data = await execute(tabId, readIndicators, [{
-            load: prefix + "chargement (3/3)",
-            read: (current, total) => `${prefix}lecture ${current}/${total} (3/3)`
-        }]);
+        // Les arguments d'executeScript sont sérialisés : uniquement des données, jamais de fonctions
+        const data = await execute(tabId, readIndicators, [{ load: prefix + "chargement (3/3)", read: prefix + "lecture" }]);
         if (!data || data.error) {
+            console.warn(LOG, "lecture des indicateurs en échec :", data, "(undefined = exception dans la page, voir sa console)");
             await execute(tabId, installTools, [prefix + "aucun indicateur"]);
             return { error: "Aucun indicateur de prévention n'a pu être lu (session ameli expirée ou page modifiée ?)." };
         }
+        console.log(LOG, "terminé :", data.items.length, "indicateurs");
         await execute(tabId, installTools, [prefix + "terminé"]);
         return { data };
     }
