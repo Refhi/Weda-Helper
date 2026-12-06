@@ -135,9 +135,20 @@ if (isTestVersion) {
 chrome.storage.local.get('advancedDefaultSettings', function (data) {
   if (data.advancedDefaultSettings) {
     generateOptionsHTML(data.advancedDefaultSettings);
-    initHeidiContextPermissions(); // après la génération : la case est créée par les options
+    initOriginPermissions(); // après la génération : la case est créée par les options
+    focusOptionFromHash(); // #nomOption : amène directement à l'option (ex. depuis un encart Weda)
   }
 });
+
+/** Fait défiler jusqu'à l'option désignée par l'ancre de l'URL (#nomOption) et la met en évidence. */
+function focusOptionFromHash() {
+  const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  if (!target) return;
+  target.scrollIntoView({ block: "center" });
+  target.focus();
+  target.style.outline = "3px solid #ff9800";
+  setTimeout(() => { target.style.outline = ""; }, 4000);
+}
 
 function createInput(option) { // gestion des différents types d'input
   // Crée un élément d'entrée en fonction du type d'option
@@ -721,23 +732,32 @@ function generateOptionsHTML(settings) {
   });
 }
 
-/** Permission demandée depuis le clic sur la case, jamais depuis un appel de l'IA. */
-function initHeidiContextPermissions() {
-  const permissions = { permissions: ["scripting"], origins: ["https://scribe.heidihealth.com/*"] };
-  const checkbox = document.getElementById("heidiContextAccess");
-  if (!checkbox) return;
-  checkbox.addEventListener("change", async () => {
-    try {
-      if (checkbox.checked) {
-        // Premier appel asynchrone : Chrome exige un geste utilisateur.
-        checkbox.checked = await chrome.permissions.request(permissions);
-      } else {
-        // Ne pas retirer scripting : cette permission peut servir à d'autres fonctionnalités.
-        await chrome.permissions.remove({ origins: permissions.origins });
+/** Options dont la case demande une autorisation d'accès à un site, depuis le clic sur la case (jamais depuis un appel de l'IA). */
+const originPermissionOptions = {
+  heidiContextAccess: { permissions: ["scripting"], origins: ["https://scribe.heidihealth.com/*"] },
+  ameliPrevention: { permissions: ["scripting"], origins: ["https://espacepro.ameli.fr/*"] }
+};
+
+function initOriginPermissions() {
+  Object.entries(originPermissionOptions).forEach(([optionName, permissions]) => {
+    const input = document.getElementById(optionName);
+    if (!input) return;
+    // Pour une liste, seuls les modes qui utilisent le site ont besoin de l'autorisation
+    const isEnabled = () => input.type === "checkbox" ? input.checked : ["onDemand", "auto"].includes(input.value);
+    const disable = () => { if (input.type === "checkbox") input.checked = false; else input.value = "placeholder"; };
+    input.addEventListener("change", async () => {
+      try {
+        if (isEnabled()) {
+          // Premier appel asynchrone : Chrome exige un geste utilisateur.
+          if (!await chrome.permissions.request(permissions)) disable();
+        } else {
+          // Ne pas retirer scripting : cette permission peut servir à d'autres fonctionnalités.
+          await chrome.permissions.remove({ origins: permissions.origins });
+        }
+      } catch (error) {
+        disable();
       }
-    } catch (error) {
-      checkbox.checked = false;
-    }
+    });
   });
 }
 
