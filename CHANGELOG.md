@@ -5,6 +5,9 @@ Toutes les modifications notables de ce projet sont documentées dans ce fichier
 Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons vers les tickets correspondants.
 
 # [3.6] - 
+### Imports de masse
+- [#810](https://github.com/Refhi/Weda-Helper/issues/810) - fiabilisation du passage initial (certains documents étaient parfois shuntés trop rapidement)
+
 ### Messagerie sécurisée : (hotfix)
 - l’utilisateur peut de nouveau facilement changer le patient automatiquement sélectionné
 

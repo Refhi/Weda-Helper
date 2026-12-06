@@ -193,6 +193,36 @@ addTweak('/FolderMedical/UpLoaderForm.aspx', 'debugModePdfParser', function () {
 
 
 
+// Analyses d'import en cours par token de la boucle (@see importLoop.js) : le watchdog se ré-arme tant qu'une
+// analyse de la ligne courante n'est pas terminée. Clé null : analyse hors boucle.
+const importAnalysesInFlightByToken = new Map();
+
+function countImportAnalysesInFlight(token) {
+    return importAnalysesInFlightByToken.get(token ?? null) || 0;
+}
+
+function countAllImportAnalysesInFlight() {
+    return [...importAnalysesInFlightByToken.values()].reduce((total, count) => total + count, 0);
+}
+
+// hashId des PDF en cours d'analyse dans la page d'import : un même PDF n'est jamais analysé deux fois en parallèle.
+// Le clic sur un patient provoque un postback qui rafraîchit la grille et relance processFoundPdfIframeImport
+// sur le même PDF alors que l'analyse précédente peut ne pas être terminée.
+const importAnalysesByHash = new Set();
+
+/**
+ * Indique si la boucle d'analyse (importLoop.js) est passée à une autre ligne depuis le démarrage de l'analyse
+ * décrite par `source` : l'analyse est alors périmée et ne doit plus toucher au DOM (qui affiche une autre ligne,
+ * voire une autre page) ni faire avancer la boucle. Toujours false hors boucle ou si la boucle a été arrêtée.
+ * @param {{token: number}|null} source - État de la boucle au démarrage de l'analyse.
+ * @returns {boolean}
+ */
+function isImportAnalysisStale(source) {
+    if (!source) return false;
+    const state = typeof getImportLoopState === 'function' ? getImportLoopState() : null;
+    return !!state && state.token !== source.token;
+}
+
 /** A partir de là la procédure suit globalement un enchainement de "roll-over" :
  * - il regarde a chaque étape si les données sont déjà présentes
  * - si elles ne le sont pas, il effectue l'étape demandée, ce qui déclenche un rafraichissement de la page
@@ -211,12 +241,46 @@ addTweak('/FolderMedical/UpLoaderForm.aspx', 'debugModePdfParser', function () {
  * }
  */
 async function processFoundPdfIframeImport(PDFIframeElements) {
-    const done = await analyzeImportIframe(PDFIframeElements);
-    if (done && typeof advanceImportLoop === 'function') advanceImportLoop();
+    // État de la boucle au démarrage de cette analyse (@see isImportAnalysisStale)
+    const loopState = typeof getImportLoopState === 'function' ? getImportLoopState() : null;
+    const source = loopState ? { token: loopState.token, page: loopState.page, index: loopState.index } : null;
+    const label = source ? `page ${source.page}, ligne ${source.index}` : 'hors boucle';
+    const token = source?.token ?? null;
+    const startedAt = Date.now();
+    importAnalysesInFlightByToken.set(token, countImportAnalysesInFlight(token) + 1);
+
+    let result;
+    try {
+        result = await analyzeImportIframe(PDFIframeElements, source);
+    } catch (error) {
+        console.error(`[pdfParser] Import - Erreur pendant l'analyse (${label}), la boucle n'avancera pas avant le watchdog :`, error);
+        throw error;
+    } finally {
+        importAnalysesInFlightByToken.set(token, countImportAnalysesInFlight(token) - 1);
+    }
+    const duration = `${Date.now() - startedAt} ms`;
+    // Une analyse périmée ne fait jamais avancer la boucle : elle l'a déjà fait (watchdog), avancer à nouveau sauterait une ligne.
+    if (result === 'stale' || isImportAnalysisStale(source)) {
+        console.warn(`[pdfParser] Import - Analyse périmée (${label}) abandonnée après ${duration}, pas d'avance de la boucle.`);
+    } else if (result === 'duplicate') {
+        console.log(`[pdfParser] Import - Analyse (${label}) ignorée : ce PDF est déjà en cours d'analyse.`);
+    } else if (result === true) {
+        console.log(`[pdfParser] Import - Analyse terminée (${label}) en ${duration}.`);
+        if (typeof advanceImportLoop === 'function') advanceImportLoop('analysis-done', source);
+    } else {
+        console.log(`[pdfParser] Import - Analyse (${label}) en pause après ${duration} : refresh attendu.`);
+    }
 }
 
-// Renvoie true si le traitement est terminé (false si un refresh de page est attendu)
-async function analyzeImportIframe(PDFIframeElements) {
+/**
+ * Analyse le PDF de la ligne d'import sélectionnée.
+ * @param {Element[]} PDFIframeElements
+ * @param {{token: number}|null} source - État de la boucle au démarrage (@see isImportAnalysisStale).
+ * @returns {Promise<true|false|'stale'|'duplicate'>} true : traitement terminé ; false : un refresh de page est attendu
+ *   (l'analyse sera relancée après le rafraîchissement) ; 'stale' : analyse périmée, abandonnée sans toucher au DOM ;
+ *   'duplicate' : ce PDF est déjà en cours d'analyse.
+ */
+async function analyzeImportIframe(PDFIframeElements, source = null) {
     // ===========================================
     // ÉTAPE 1 : Extraction des données du PDF
     // (pas de modification du DOM ni de refresh)
@@ -224,6 +288,20 @@ async function analyzeImportIframe(PDFIframeElements) {
     const baseData = await extractBasePdfData(PDFIframeElements);
     if (!baseData) return true;
 
+    const { hashId } = baseData;
+    console.log(`[pdfParser] Import - PDF identifié : hashId = ${hashId}, ligne grille ${actualImportActionLine()}`);
+    if (isImportAnalysisStale(source)) return 'stale';
+    if (importAnalysesByHash.has(hashId)) return 'duplicate';
+
+    importAnalysesByHash.add(hashId);
+    try {
+        return await analyzeImportPdfData(baseData, source);
+    } finally {
+        importAnalysesByHash.delete(hashId);
+    }
+}
+
+async function analyzeImportPdfData(baseData, source) {
     const { urlPDF, fullText, hashId, pdfText, messageBody } = baseData;
 
     // Ajout d'un bouton de reset du sessionStorage correspondant
@@ -238,14 +316,14 @@ async function analyzeImportIframe(PDFIframeElements) {
     // Si déjà importé (ou si le commentaire a déjà été rempli par l'IA), on redirige vers le champ de recherche
     const commentFilledByAI = isImportCommentAIGenerated();
     if (extractedData.alreadyImported || commentFilledByAI) {
-        console.log("[pdfParser] Import - Données déjà importées. Redirection vers recherche.");
+        console.log(`[pdfParser] Import - Données déjà importées (${extractedData.alreadyImported ? 'cache' : 'commentaire [IA]'}). Redirection vers recherche.`);
         selectFirstPatientOrSearchField();
         if (commentFilledByAI) {
             // L'analyse du document est sautée, mais pas la vérification des antécédents.
             // alreadyImported est mémorisé pour que l'entrée de cache ne soit pas prise pour une extraction complète.
             extractedData.alreadyImported = true;
             setPdfData(hashId, { alreadyImported: true });
-            await precheckImportAntecedents(extractedData, fullText, urlPDF, messageBody, hashId);
+            await precheckImportAntecedents(extractedData, fullText, urlPDF, messageBody, hashId, source);
         } else {
             attachImportAntecedentsButton(extractedData, hashId);
         }
@@ -254,6 +332,9 @@ async function analyzeImportIframe(PDFIframeElements) {
     
     // Sinon, on extrait les données
     extractedData = await handleDataExtraction(fullText, urlPDF, hashId, { pdfText, messageBody });
+    // L'extraction (surtout l'appel IA) est longue : la boucle a pu passer à une autre ligne entre-temps.
+    // Les données restent en cache (par hashId) mais le DOM affiche maintenant un autre document.
+    if (isImportAnalysisStale(source)) return 'stale';
 
     // ===========================================
     // ÉTAPE 2 : Recherche et sélection du patient
@@ -279,9 +360,9 @@ async function analyzeImportIframe(PDFIframeElements) {
     await setExtractedDataInForm(extractedData, fullText);
     markDataAsImported(hashId, extractedData);
     recordMetrics({ clicks: 9, drags: 9, keyStrokes: 10 });
-    await precheckImportAntecedents(extractedData, fullText, urlPDF, messageBody, hashId);
+    await precheckImportAntecedents(extractedData, fullText, urlPDF, messageBody, hashId, source);
 
-    setTimeout(() => highlightDate(), 200);
+    setTimeout(() => { if (!isImportAnalysisStale(source)) highlightDate(); }, 200);
     return true;
 }
 
@@ -303,7 +384,7 @@ function isImportCommentAIGenerated() {
  * (extractedData.antecedentsDiscordances) et appliquées seulement au clic sur le bouton affiché à côté du lien patient de la ligne.
  * Ne fait rien si aucun patient n'est encore sélectionné ou si l'option est désactivée.
  */
-async function precheckImportAntecedents(extractedData, fullText, urlPDF, messageBody, hashId) {
+async function precheckImportAntecedents(extractedData, fullText, urlPDF, messageBody, hashId, source = null) {
     if (Array.isArray(extractedData.antecedentsDiscordances)) {
         console.log("[pdfParser] Import - Antécédents déjà vérifiés pour", hashId, ": pas de nouvelle demande à l'IA.");
     } else {
@@ -312,6 +393,7 @@ async function precheckImportAntecedents(extractedData, fullText, urlPDF, messag
         extractedData.antecedentsDiscordances = result;
         if (Array.isArray(result)) setPdfData(hashId, { antecedentsDiscordances: result });
     }
+    if (isImportAnalysisStale(source)) return; // le DOM affiche une autre ligne ; le résultat reste en cache
     attachImportAntecedentsButton(extractedData, hashId);
 }
 
@@ -1074,10 +1156,9 @@ async function handleDataExtraction(fullText, urlPDF, hashId, aiSources = {}) {
                 console.log("[pdfParser] Date de naissance ou nom non trouvée. Recherche du datamatrix.");
                 dataMatrixReturn = await extractDatamatrixFromPDF(urlPDF);
                 console.log('[pdfParser] dataMatrixReturn', dataMatrixReturn);
-                if (!dataMatrixReturn) {
-                    console.log("[pdfParser] Datamatrix non trouvé.");
-                    setPdfData(hashId, { alreadyImported: true });
-                }
+                // Aucune écriture dans le cache avant la fin de l'extraction : même minimale ({ alreadyImported: true }),
+                // une entrée serait prise pour une extraction terminée par toute analyse concurrente du même PDF.
+                if (!dataMatrixReturn) console.log("[pdfParser] Datamatrix non trouvé.");
             }
         }
 
