@@ -541,7 +541,7 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'simplifyATCD', function () {
             // On y ajoute des clic droit listeners pour chaque atcd
             atcdElements.forEach(atcdElement => {
                 // Info-bulle affichée après 200 ms de survol
-                attachHoverInfo(atcdElement, { content: "WH : bouton droit pour éditer", showDelay: 200 });
+                attachHoverInfo(atcdElement, { content: "bouton droit pour éditer", showDelay: 200 });
 
                 atcdElement.addEventListener('contextmenu', function (e) {
                     e.preventDefault(); // Empêcher le menu contextuel par défaut

@@ -2,8 +2,8 @@
  * @file hoverInfoPanel.js
  * @description Panneau d'information affiché au survol d'un élément, à la place d'une infobulle native (title) :
  * contenu HTML ou texte, 8 positions possibles autour de l'élément, rémanence réglable (le panneau reste affiché
- * quelques instants après la sortie de la souris, ce qui laisse le temps de l'atteindre), croix de fermeture et
- * icône "copier le message".
+ * quelques instants après la sortie de la souris, ce qui laisse le temps de l'atteindre), croix de fermeture,
+ * icône "copier le message" et icône "?" qui précise que la bulle est ajoutée par Weda-Helper.
  *
  * @exports attachHoverInfo - Branche le panneau sur un élément (seul symbole global du fichier)
  *
@@ -31,16 +31,20 @@
  * @param {number} [options.zIndex=10002] - z-index du panneau, à augmenter au-dessus d'une fenêtre qui en a un plus élevé.
  * @param {object} [options.contentStyle] - Styles CSS (propriétés camelCase) appliqués au contenu, par exemple une police
  *   à chasse fixe et `whiteSpace: 'pre-wrap'` pour un log.
- * @returns {{show: Function, hide: Function, isVisible: Function, update: Function, destroy: Function}}
+ * @param {boolean} [options.helpIcon=true] - Affiche l'icône "?" qui explique que la bulle vient de Weda-Helper (l'explication
+ *   elle-même n'en a pas).
+ * @param {() => void} [options.onHide] - Appelée quand le panneau se ferme.
+ * @returns {{show: Function, hide: Function, isVisible: Function, isPointerInside: Function, update: Function, destroy: Function}}
  *   Un élément n'a qu'un panneau : rappeler attachHoverInfo sur le même élément remplace le précédent.
  */
 function attachHoverInfo(element, {
     content, html = false, placement = 'bottom', hideDelay = 200, showDelay = 0, refreshMs = 0,
-    maxWidth = 'min(420px, 100vw)', zIndex = 10002, contentStyle = {}
+    maxWidth = 'min(420px, 100vw)', zIndex = 10002, contentStyle = {}, helpIcon = true, onHide = () => {}
 } = {}) {
     const PLACEMENTS = ['top', 'top-right', 'right', 'bottom-right', 'bottom', 'bottom-left', 'left', 'top-left'];
     const GAP = 6;
     const OPPOSITE_SIDE = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
+    const HELP_TEXT = "Cette bulle d'information est ajoutée par Weda-Helper : elle ne fait pas partie de Weda.\n📋 copie son contenu, ✕ la ferme.";
 
     if (!PLACEMENTS.includes(placement)) {
         throw new Error(`[hoverInfoPanel] placement inconnu : "${placement}" (attendu : ${PLACEMENTS.join(', ')}).`);
@@ -52,6 +56,7 @@ function attachHoverInfo(element, {
     let showTimer = null;
     let refreshTimer = null;
     let lastValue = null;
+    let helpHandle = null; // explication ouverte depuis l'icône "?" du panneau
 
     const getValue = () => (typeof content === 'function' ? content() : content);
 
@@ -126,22 +131,34 @@ function attachHoverInfo(element, {
         position();
     }
 
+    // Le pointeur est sur l'élément, sur le panneau ou sur l'explication "?" ouverte depuis ce panneau
+    function isPointerInside() {
+        return element.matches(':hover') || !!panel?.matches(':hover') || !!helpHandle?.isPointerInside();
+    }
+
     function hide() {
+        // L'explication d'abord : sa fermeture reprogramme une fermeture de ce panneau, annulée juste après
+        helpHandle?.destroy();
+        helpHandle = null;
         clearTimeout(hideTimer);
         clearTimeout(showTimer);
         clearInterval(refreshTimer);
         window.removeEventListener('scroll', position, true);
         window.removeEventListener('resize', position);
+        const wasVisible = !!panel;
         panel?.remove();
         panel = null;
         contentElement = null;
         lastValue = null;
+        if (wasVisible) onHide();
     }
 
     function scheduleHide() {
         clearTimeout(showTimer);
         clearTimeout(hideTimer);
-        hideTimer = setTimeout(hide, hideDelay);
+        hideTimer = setTimeout(() => {
+            if (!isPointerInside()) hide();
+        }, hideDelay);
     }
 
     function onElementEnter() {
@@ -164,8 +181,8 @@ function attachHoverInfo(element, {
             border: '1px solid #888', borderRadius: '4px', font: '12px sans-serif', boxShadow: '0 2px 8px rgba(0,0,0,0.3)'
         });
         contentElement = document.createElement('div');
-        // Marge à droite : la place des icônes (copier, fermer) en haut à droite
-        Object.assign(contentElement.style, { padding: '8px 50px 8px 8px', whiteSpace: html ? 'normal' : 'pre-line', ...contentStyle });
+        // Marge à droite : la place des icônes (copier, ?, fermer) en haut à droite
+        Object.assign(contentElement.style, { padding: '8px 68px 8px 8px', whiteSpace: html ? 'normal' : 'pre-line', ...contentStyle });
 
         const actions = document.createElement('div');
         Object.assign(actions.style, { position: 'absolute', top: '2px', right: '3px', display: 'flex', gap: '2px' });
@@ -175,7 +192,19 @@ function attachHoverInfo(element, {
                 setTimeout(() => { copyButton.textContent = '📋'; }, 1200);
             }).catch(error => console.warn('[hoverInfoPanel] Copie impossible :', error));
         });
-        actions.append(copyButton, createButton('✕', 'Fermer', hide));
+        actions.append(copyButton);
+        if (helpIcon) {
+            const helpButton = createButton('?', 'À propos de cette bulle', () => {
+                if (helpHandle.isVisible()) helpHandle.hide();
+                else helpHandle.show();
+            });
+            // Fermée, l'explication reprogramme la fermeture de ce panneau si le pointeur l'a quitté
+            helpHandle = attachHoverInfo(helpButton, {
+                content: HELP_TEXT, placement: 'bottom', maxWidth: '260px', zIndex: zIndex + 1, helpIcon: false, onHide: scheduleHide
+            });
+            actions.append(helpButton);
+        }
+        actions.append(createButton('✕', 'Fermer', hide));
         panel.append(contentElement, actions);
 
         panel.addEventListener('mouseenter', () => clearTimeout(hideTimer));
@@ -205,6 +234,7 @@ function attachHoverInfo(element, {
         show,
         hide,
         isVisible: () => !!panel,
+        isPointerInside,
         update,
         destroy: () => {
             hide();
