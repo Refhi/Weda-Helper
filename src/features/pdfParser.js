@@ -219,7 +219,7 @@ const importAnalysesByHash = new Set();
  */
 function isImportAnalysisStale(source) {
     if (!source) return false;
-    const state = typeof getImportLoopState === 'function' ? getImportLoopState() : null;
+    const state = typeof importLoop !== 'undefined' ? importLoop.getState() : null;
     return !!state && state.token !== source.token;
 }
 
@@ -242,7 +242,7 @@ function isImportAnalysisStale(source) {
  */
 async function processFoundPdfIframeImport(PDFIframeElements) {
     // État de la boucle au démarrage de cette analyse (@see isImportAnalysisStale)
-    const loopState = typeof getImportLoopState === 'function' ? getImportLoopState() : null;
+    const loopState = typeof importLoop !== 'undefined' ? importLoop.getState() : null;
     const source = loopState ? { token: loopState.token, page: loopState.page, index: loopState.index } : null;
     const label = source ? `page ${source.page}, ligne ${source.index}` : 'hors boucle';
     const token = source?.token ?? null;
@@ -266,7 +266,7 @@ async function processFoundPdfIframeImport(PDFIframeElements) {
         console.log(`[pdfParser] Import - Analyse (${label}) ignorée : ce PDF est déjà en cours d'analyse.`);
     } else if (result === true) {
         console.log(`[pdfParser] Import - Analyse terminée (${label}) en ${duration}.`);
-        if (typeof advanceImportLoop === 'function') advanceImportLoop('analysis-done', source);
+        if (typeof importLoop !== 'undefined') importLoop.advance('analysis-done', source);
     } else {
         console.log(`[pdfParser] Import - Analyse (${label}) en pause après ${duration} : refresh attendu.`);
     }
