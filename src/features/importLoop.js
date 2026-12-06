@@ -16,7 +16,7 @@ const IMPORT_LOOP_WATCHDOG_MS = 5000;
 // Plafond d'attente d'une même ligne, même si une analyse y est toujours en cours (filet de sécurité contre un blocage)
 const IMPORT_LOOP_MAX_WAIT_MS = 120000;
 
-// Watchdog en cours : { token, deadline, rearms, timerId } (null si aucun), lu par l'infobulle du bouton stop
+// Watchdog en cours : { token, deadline, rearms, timerId } (null si aucun), lu par le panneau d'information du bouton stop
 let importLoopWatchdog = null;
 
 function getImportLoopState() {
@@ -41,7 +41,6 @@ function updateImportLoopUI() {
         clearButton.title = `Weda-Helper : supprime toutes les données extraites (statut « déjà importé », antécédents vérifiés...) pour ré-analyser les imports de zéro. ${cached} dossier(s) en cache.`;
     }
     if (!playButton || !stopButton || !progress) return;
-    updateStopButtonTooltip();
     const state = getImportLoopState();
     playButton.disabled = !!state;
     stopButton.disabled = !state;
@@ -50,21 +49,18 @@ function updateImportLoopUI() {
         : '';
 }
 
-// Infobulle du bouton stop : compteurs du watchdog (délai avant passage forcé, ré-armements) et attente maximale sur la ligne
-const IMPORT_LOOP_STOP_TITLE = "Weda-Helper : arrête l'analyse automatique des imports.";
-
-function updateStopButtonTooltip() {
-    const stopButton = document.getElementById('pdfParserLoopStop');
-    if (!stopButton) return;
-    let title = IMPORT_LOOP_STOP_TITLE;
+// Contenu du panneau d'information du bouton stop : compteurs du watchdog (délai avant passage forcé, ré-armements)
+// et attente maximale sur la ligne
+function getStopHoverContent() {
+    let text = "Weda-Helper : arrête l'analyse automatique des imports.";
     const state = getImportLoopState();
     if (state && importLoopWatchdog && importLoopWatchdog.token === state.token) {
         const remaining = Math.max(0, importLoopWatchdog.deadline - Date.now());
         const waited = Date.now() - importLoopWatchdog.token;
-        title += `\nWatchdog : ${(remaining / 1000).toFixed(1)} s avant passage forcé à la ligne suivante (ré-armé ×${importLoopWatchdog.rearms})`
+        text += `\nWatchdog : ${(remaining / 1000).toFixed(1)} s avant passage forcé à la ligne suivante (ré-armé ×${importLoopWatchdog.rearms})`
             + `\nAttente sur cette ligne : ${Math.round(waited / 1000)} s / ${IMPORT_LOOP_MAX_WAIT_MS / 1000} s maximum`;
     }
-    if (stopButton.title !== title) stopButton.title = title;
+    return text;
 }
 
 function clearImportLoopWatchdog() {
@@ -219,7 +215,7 @@ function addImportLoopButton() {
                     advanceImportLoop('start');
                 }));
             container.appendChild(makeButton('⏹️',
-                IMPORT_LOOP_STOP_TITLE,
+                '', // pas d'infobulle native : le panneau d'information (@see attachHoverInfo) la remplace
                 function () { stopImportLoop("arrêtée manuellement."); }));
             container.appendChild(makeButton('🧹',
                 "Weda-Helper : Vide toutes les données en cache de pré-analyse. Utile pour ré-analyser les imports de zéro, notamment pour les tests ou si vous avez changé les prompts. Est de toute façon vidé à la fermeture du navigateur.",
@@ -237,12 +233,11 @@ function addImportLoopButton() {
             container.children[0].id = 'pdfParserLoopPlay';
             container.children[1].id = 'pdfParserLoopStop';
             container.children[2].id = 'pdfParserLoopClear';
+            attachHoverInfo(container.children[1], { content: getStopHoverContent, placement: 'bottom', refreshMs: 200 });
             grid.parentNode.insertBefore(container, grid);
             updateImportLoopUI();
             // Le cache évolue au fil des analyses (pdfParser.js) : rafraîchissement périodique
             setInterval(updateImportLoopUI, 2000);
-            // L'infobulle du bouton stop se rafraîchit plus souvent pour que le décompte soit lisible
-            setInterval(updateStopButtonTooltip, 200);
         }
     });
 }

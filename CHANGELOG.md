@@ -14,6 +14,9 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 ### Popup :
 - Le kill-switch ne s’active que 5 minutes et peut être réactivé immédiatement via le bouton correspondant.
 
+### Maintenance :
+- La gestion des popups d'information est maintenant centralisée et harmonisée.
+
 # [3.5] - Fix des impressions et diverses améliorations
 ### IA :
 - [#775](https://github.com/Refhi/Weda-Helper/pull/775) - Amélioration de la logique d'identification du patient, priorisation globale de la réponse de l'IA quand le mode "fullIA" est actif.
