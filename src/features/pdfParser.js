@@ -2109,102 +2109,17 @@ async function extractRelevantData(fullText) {
 
 function addLogMessageOnMouseOver(elementSelector, message) {
     const element = document.querySelector(elementSelector);
-    if (element) {
-        let leaveTimeout;
-
-        // Créer la popup
-        const popup = document.createElement('div');
-        popup.id = 'pdfParserLogPopup';
-        popup.innerHTML = `<pre>${message}</pre>`;
-        popup.style.cssText = `
-            position: fixed;
-            background: #333;
-            color: #fff;
-            padding: 10px;
-            border-radius: 5px;
-            font-size: 12px;
-            max-width: 80vw;
-            max-height: 80vh;
-            overflow: auto;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
-            z-index: 10000;
-            display: none;
-            white-space: pre-wrap;
-            word-wrap: break-word;
-            width: fit-content;
-            height: fit-content;
-        `;
-        document.body.appendChild(popup);
-
-        // Gestionnaires d'événements
-        element.addEventListener('mouseenter', (e) => {
-            // Annuler le timeout de disparition si il existe
-            if (leaveTimeout) {
-                clearTimeout(leaveTimeout);
-                leaveTimeout = null;
-            }
-
-            popup.style.display = 'block';
-
-            // Attendre que le navigateur calcule les dimensions
-            requestAnimationFrame(() => {
-                // Positionner la popup près de l'élément
-                const rect = element.getBoundingClientRect();
-                const popupRect = popup.getBoundingClientRect();
-
-                let left = rect.left + 10;
-                let top = rect.bottom + 5;
-
-                // Calculer l'espace disponible sous l'élément
-                const spaceBelow = window.innerHeight - rect.bottom;
-
-                // Ajuster si la popup dépasse de l'écran horizontalement
-                if (left + popupRect.width > window.innerWidth) {
-                    left = window.innerWidth - popupRect.width - 10;
-                }
-
-                top = rect.bottom + 5;
-                popup.style.maxHeight = `${spaceBelow - 40}px`; // 50px de marge
-                popup.style.overflow = 'auto';
-
-                // S'assurer que la popup reste dans les limites de l'écran
-                left = Math.max(10, left);
-                top = Math.max(10, top);
-
-                popup.style.left = `${left}px`;
-                popup.style.top = `${top}px`;
-            });
-        });
-
-        element.addEventListener('mouseleave', () => {
-            popup.style.display = 'none';
-            if (leaveTimeout) {
-                clearTimeout(leaveTimeout);
-                leaveTimeout = null;
-            }
-        });
-
-        // Annuler la disparition si on survole la popup elle-même
-        popup.addEventListener('mouseenter', () => {
-            if (leaveTimeout) {
-                clearTimeout(leaveTimeout);
-                leaveTimeout = null;
-            }
-        });
-
-        popup.addEventListener('mouseleave', () => {
-            popup.style.display = 'none';
-            if (leaveTimeout) {
-                clearTimeout(leaveTimeout);
-                leaveTimeout = null;
-            }
-        });
-
-        console.log(`[pdfParser] Popup de log ajoutée à l'élément : ${elementSelector}`);
-    }
-    else {
+    if (!element) {
         console.warn(`[pdfParser] Élément non trouvé pour l'ajout du log : ${elementSelector}`);
+        return;
     }
+    attachHoverInfo(element, {
+        content: message.trim(),
+        placement: 'bottom',
+        maxWidth: '80vw',
+        contentStyle: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'monospace' }
+    });
+    console.log(`[pdfParser] Popup de log ajoutée à l'élément : ${elementSelector}`);
 }
 
 /**

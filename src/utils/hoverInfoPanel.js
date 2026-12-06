@@ -24,13 +24,22 @@
  *   correspondant de l'élément.
  * @param {number} [options.hideDelay=200] - Rémanence en ms : délai avant la disparition une fois la souris sortie de l'élément
  *   et du panneau.
+ * @param {number} [options.showDelay=0] - Délai en ms avant l'apparition une fois la souris entrée sur l'élément (évite
+ *   un clignotement quand la souris ne fait que passer).
  * @param {number} [options.refreshMs=0] - Si > 0 et `content` est une fonction : période de mise à jour du panneau ouvert.
- * @returns {{show: Function, hide: Function, update: Function, destroy: Function}}
+ * @param {string} [options.maxWidth='min(420px, 100vw)'] - Largeur maximale du panneau (valeur CSS).
+ * @param {number} [options.zIndex=10002] - z-index du panneau, à augmenter au-dessus d'une fenêtre qui en a un plus élevé.
+ * @param {object} [options.contentStyle] - Styles CSS (propriétés camelCase) appliqués au contenu, par exemple une police
+ *   à chasse fixe et `whiteSpace: 'pre-wrap'` pour un log.
+ * @returns {{show: Function, hide: Function, isVisible: Function, update: Function, destroy: Function}}
+ *   Un élément n'a qu'un panneau : rappeler attachHoverInfo sur le même élément remplace le précédent.
  */
-function attachHoverInfo(element, { content, html = false, placement = 'bottom', hideDelay = 200, refreshMs = 0 } = {}) {
+function attachHoverInfo(element, {
+    content, html = false, placement = 'bottom', hideDelay = 200, showDelay = 0, refreshMs = 0,
+    maxWidth = 'min(420px, 100vw)', zIndex = 10002, contentStyle = {}
+} = {}) {
     const PLACEMENTS = ['top', 'top-right', 'right', 'bottom-right', 'bottom', 'bottom-left', 'left', 'top-left'];
     const GAP = 6;
-    const Z_INDEX = 10002; // au-dessus des fenêtres flottantes (createFloatingWindow : 10000)
     const OPPOSITE_SIDE = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
 
     if (!PLACEMENTS.includes(placement)) {
@@ -40,6 +49,7 @@ function attachHoverInfo(element, { content, html = false, placement = 'bottom',
     let panel = null;
     let contentElement = null;
     let hideTimer = null;
+    let showTimer = null;
     let refreshTimer = null;
     let lastValue = null;
 
@@ -105,13 +115,20 @@ function attachHoverInfo(element, { content, html = false, placement = 'bottom',
         const value = getValue() ?? '';
         if (value === lastValue) return;
         lastValue = value;
-        if (html && typeof DOMPurify !== 'undefined') contentElement.innerHTML = DOMPurify.sanitize(value);
-        else contentElement.textContent = value;
+        if (html && typeof DOMPurify !== 'undefined') {
+            // Liens : target autorisé (rel imposé ci-dessous) et schéma chrome-extension: accepté (pages de l'extension)
+            contentElement.innerHTML = DOMPurify.sanitize(value, {
+                ADD_ATTR: ['target'],
+                ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|chrome-extension):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i
+            });
+            contentElement.querySelectorAll('a[target]').forEach(link => { link.rel = 'noopener noreferrer'; });
+        } else contentElement.textContent = value;
         position();
     }
 
     function hide() {
         clearTimeout(hideTimer);
+        clearTimeout(showTimer);
         clearInterval(refreshTimer);
         window.removeEventListener('scroll', position, true);
         window.removeEventListener('resize', position);
@@ -122,8 +139,17 @@ function attachHoverInfo(element, { content, html = false, placement = 'bottom',
     }
 
     function scheduleHide() {
+        clearTimeout(showTimer);
         clearTimeout(hideTimer);
         hideTimer = setTimeout(hide, hideDelay);
+    }
+
+    function onElementEnter() {
+        clearTimeout(hideTimer);
+        if (panel) return;
+        clearTimeout(showTimer);
+        if (showDelay > 0) showTimer = setTimeout(show, showDelay);
+        else show();
     }
 
     function show() {
@@ -133,13 +159,13 @@ function attachHoverInfo(element, { content, html = false, placement = 'bottom',
         panel = document.createElement('div');
         panel.className = 'wedaHelper-hoverInfo';
         Object.assign(panel.style, {
-            position: 'fixed', left: '0', top: '0', zIndex: String(Z_INDEX), boxSizing: 'border-box',
-            maxWidth: 'min(420px, 100vw)', maxHeight: '60vh', overflow: 'auto', background: '#fff', color: '#222',
+            position: 'fixed', left: '0', top: '0', zIndex: String(zIndex), boxSizing: 'border-box',
+            maxWidth, maxHeight: '60vh', overflow: 'auto', background: '#fff', color: '#222',
             border: '1px solid #888', borderRadius: '4px', font: '12px sans-serif', boxShadow: '0 2px 8px rgba(0,0,0,0.3)'
         });
         contentElement = document.createElement('div');
         // Marge à droite : la place des icônes (copier, fermer) en haut à droite
-        Object.assign(contentElement.style, { padding: '8px 50px 8px 8px', whiteSpace: html ? 'normal' : 'pre-line' });
+        Object.assign(contentElement.style, { padding: '8px 50px 8px 8px', whiteSpace: html ? 'normal' : 'pre-line', ...contentStyle });
 
         const actions = document.createElement('div');
         Object.assign(actions.style, { position: 'absolute', top: '2px', right: '3px', display: 'flex', gap: '2px' });
@@ -171,17 +197,22 @@ function attachHoverInfo(element, { content, html = false, placement = 'bottom',
         }
     }
 
-    element.addEventListener('mouseenter', show);
+    element.wedaHoverInfo?.destroy();
+    element.addEventListener('mouseenter', onElementEnter);
     element.addEventListener('mouseleave', scheduleHide);
 
-    return {
+    const handle = {
         show,
         hide,
+        isVisible: () => !!panel,
         update,
         destroy: () => {
             hide();
-            element.removeEventListener('mouseenter', show);
+            element.removeEventListener('mouseenter', onElementEnter);
             element.removeEventListener('mouseleave', scheduleHide);
+            if (element.wedaHoverInfo === handle) delete element.wedaHoverInfo;
         }
     };
+    element.wedaHoverInfo = handle;
+    return handle;
 }

@@ -84,6 +84,13 @@ async function addAIChatClient() {
     const infoPopover = widget.querySelector('#wedaHelper-info-popover');
     const resetButton = widget.querySelector('#wedaHelper-reset-chat');
     const externalWarning = widget.querySelector('#wedaHelper-external-warning');
+    // Avertissement affiché au survol du "!" quand le serveur d'IA est externe (@see attachHoverInfo)
+    attachHoverInfo(externalWarning, {
+        html: true,
+        placement: 'bottom',
+        maxWidth: '300px',
+        content: `⚠️ Les données échangées avec l'assistant (dont d'éventuelles données de patients) sont envoyées à un serveur externe. Il relève de votre responsabilité de vous assurer que ce serveur est agréé pour l'hébergement de données de santé (HDS). <a href="${chrome.runtime.getURL('src/ui/markdownViewer.html?file=docs/IA-distante-wiki.md')}" target="_blank" rel="noopener noreferrer">Obligations légales et mise en place (wiki)</a>`
+    });
     const headerTitle = widget.querySelector('#wedaHelper-header-title');
     const headerModel = widget.querySelector('#wedaHelper-header-model');
     const inputResizeHandle = widget.querySelector('#wedaHelper-input-resize-handle');
@@ -110,8 +117,6 @@ async function addAIChatClient() {
     const shortcutsPanel = widget.querySelector('#wedaHelper-chat-shortcuts');
     const copyMessageButton = widget.querySelector('#wedaHelper-copy-message-btn');
     const toolResultButton = widget.querySelector('#wedaHelper-tool-result-btn');
-    const toolResultPopover = widget.querySelector('#wedaHelper-tool-result-popover');
-    const shortcutTooltip = widget.querySelector('#wedaHelper-shortcut-tooltip');
     const markdownRenderer = typeof markdownit === 'function'
         ? markdownit({ html: false, linkify: true, breaks: true })
         : null;
@@ -537,8 +542,8 @@ async function addAIChatClient() {
     /**
      * Construit les boutons ronds de raccourcis à partir des 10 prompts paramétrés dans les options
      * (@see aiParams.promptShortcuts, réglages "IAassistantPromptShortcut0" à "9"). Un bouton affiche
-     * juste son numéro au repos, le texte complet du prompt en tooltip ; les emplacements vides ne
-     * sont pas affichés.
+     * juste son numéro au repos, le texte complet du prompt dans un panneau d'information au survol
+     * (@see attachHoverInfo) ; les emplacements vides ne sont pas affichés.
      */
     async function renderShortcutButtons() {
         const { promptShortcuts } = await getAiParams();
@@ -550,27 +555,18 @@ async function addAIChatClient() {
             button.textContent = String(index);
             // Recharge le texte au survol plutôt que de fermer sur la valeur capturée au rendu,
             // pour refléter un raccourci modifié entre-temps depuis un autre onglet/les options.
+            let shortcutText = promptText;
+            const shortcutHover = attachHoverInfo(button, { content: () => shortcutText, placement: 'right', maxWidth: '260px' });
             button.addEventListener('mouseenter', async () => {
                 const { promptShortcuts: freshShortcuts } = await getAiParams();
-                shortcutTooltip.textContent = freshShortcuts?.[index] ?? promptText;
-                const buttonRect = button.getBoundingClientRect();
-                shortcutTooltip.style.top = `${buttonRect.top}px`;
-                shortcutTooltip.style.left = `${buttonRect.right + 8}px`;
-                shortcutTooltip.style.display = 'block';
-            });
-            button.addEventListener('mouseleave', () => {
-                shortcutTooltip.style.display = 'none';
+                shortcutText = freshShortcuts?.[index] ?? promptText;
+                shortcutHover.update();
             });
             button.addEventListener('click', () => runPromptShortcut(index));
             shortcutsPanel.appendChild(button);
         });
     }
     renderShortcutButtons();
-
-    // La tooltip peut rester affichée à tort (ex. mouseleave manqué) ; un clic dessus la masque.
-    shortcutTooltip.addEventListener('click', () => {
-        shortcutTooltip.style.display = 'none';
-    });
 
     /**
      * Envoie le prompt configuré pour le raccourci d'index donné (utilisé par les boutons ronds et
@@ -649,41 +645,19 @@ async function addAIChatClient() {
         hideCopyButtonTimeoutId = setTimeout(() => {
             copyMessageButton.style.display = 'none';
             toolResultButton.style.display = 'none';
-            toolResultPopover.style.display = 'none';
             hoveredBubbleForCopy = null;
         }, 200);
     }
 
-    // Popover du résultat d'un appel de fonction, affiché au survol du "?".
-    let hideToolResultPopoverTimeoutId = null;
-    function scheduleHideToolResultPopover() {
-        clearTimeout(hideToolResultPopoverTimeoutId);
-        hideToolResultPopoverTimeoutId = setTimeout(() => { toolResultPopover.style.display = 'none'; }, 200);
-    }
-    toolResultButton.addEventListener('mouseenter', () => {
-        clearTimeout(hideCopyButtonTimeoutId);
-        clearTimeout(hideToolResultPopoverTimeoutId);
-        if (!hoveredBubbleForCopy || hoveredBubbleForCopy.toolResultText === undefined) return;
-        toolResultPopover.textContent = hoveredBubbleForCopy.toolResultText;
-        toolResultPopover.style.display = 'block';
-        const buttonRect = toolResultButton.getBoundingClientRect();
-        const popoverRect = toolResultPopover.getBoundingClientRect();
-        const top = buttonRect.top - popoverRect.height - 4;
-        toolResultPopover.style.top = `${top >= 8 ? top : buttonRect.bottom + 4}px`;
-        toolResultPopover.style.left = `${Math.max(8, buttonRect.right - popoverRect.width)}px`;
+    // Résultat d'un appel de fonction, affiché au survol du "?" (@see attachHoverInfo).
+    attachHoverInfo(toolResultButton, {
+        content: () => hoveredBubbleForCopy?.toolResultText ?? '',
+        placement: 'top-left',
+        maxWidth: 'min(420px, calc(100vw - 16px))',
+        contentStyle: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', font: '11px/1.4 monospace' }
     });
-    toolResultButton.addEventListener('mouseleave', () => {
-        scheduleHideCopyButton();
-        scheduleHideToolResultPopover();
-    });
-    toolResultPopover.addEventListener('mouseenter', () => {
-        clearTimeout(hideCopyButtonTimeoutId);
-        clearTimeout(hideToolResultPopoverTimeoutId);
-    });
-    toolResultPopover.addEventListener('mouseleave', () => {
-        scheduleHideCopyButton();
-        scheduleHideToolResultPopover();
-    });
+    toolResultButton.addEventListener('mouseenter', () => clearTimeout(hideCopyButtonTimeoutId));
+    toolResultButton.addEventListener('mouseleave', scheduleHideCopyButton);
     chatMessages.addEventListener('mouseover', (event) => {
         const bubble = event.target.closest('.message');
         if (!bubble) return;

@@ -540,23 +540,8 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'simplifyATCD', function () {
             );
             // On y ajoute des clic droit listeners pour chaque atcd
             atcdElements.forEach(atcdElement => {
-                // Variable pour stocker le timeout pour l'affichage du tooltip
-                let tooltipTimeout;
-
-                // Ajout d'un mouseover pour afficher une info-bulle après 200ms
-                atcdElement.addEventListener('mouseover', function () {
-                    tooltipTimeout = setTimeout(function () {
-                        showTooltip(atcdElement, "WH:bouton droit pour éditer");
-                    }, 200);
-                });
-
-                // Ajout d'un mouseout pour annuler le timeout et retirer l'info-bulle
-                atcdElement.addEventListener('mouseout', function () {
-                    // Annuler le timeout si l'utilisateur quitte l'élément avant 200ms
-                    clearTimeout(tooltipTimeout);
-                    // On retire l'info-bulle
-                    removeTooltip(atcdElement);
-                });
+                // Info-bulle affichée après 200 ms de survol
+                attachHoverInfo(atcdElement, { content: "WH : bouton droit pour éditer", showDelay: 200 });
 
                 atcdElement.addEventListener('contextmenu', function (e) {
                     e.preventDefault(); // Empêcher le menu contextuel par défaut
@@ -573,37 +558,6 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'simplifyATCD', function () {
         }
     });
 });
-
-function showTooltip(element, message) {
-    // Créer une info-bulle
-    let tooltip = document.createElement('div');
-    tooltip.className = 'tooltip';
-    tooltip.innerText = message;
-    tooltip.style.position = 'absolute';
-    tooltip.style.backgroundColor = '#fff';
-    tooltip.style.border = '1px solid #000';
-    tooltip.style.padding = '5px';
-    tooltip.style.zIndex = '1000';
-    document.body.appendChild(tooltip);
-
-    // Positionner l'info-bulle
-    let rect = element.getBoundingClientRect();
-    tooltip.style.left = rect.left + window.scrollX + 'px';
-    tooltip.style.top = rect.bottom + window.scrollY + 'px';
-
-    // Retirer l'info-bulle au bout de 2 secondes
-    setTimeout(() => {
-        document.body.removeChild(tooltip);
-    }, 2000);
-}
-
-function removeTooltip(element) {
-    // Retirer l'info-bulle si elle existe
-    let tooltip = document.querySelector('.tooltip');
-    if (tooltip) {
-        document.body.removeChild(tooltip);
-    }
-}
 
 // Ensuite on travaille dans la page des atcd.
 addTweak('/FolderMedical/AntecedentForm.aspx', 'simplifyATCD', function () {

@@ -194,26 +194,6 @@ function injectChatWidgetStyles() {
             user-select: none;
         }
         #wedaHelper-external-warning.visible { display: block; }
-        #wedaHelper-external-warning .wedaHelper-external-warning-text {
-            display: none;
-            position: absolute;
-            top: 22px;
-            right: -60px;
-            width: 280px;
-            background: #fff8e1;
-            color: #333;
-            border: 1px solid #f5c518;
-            border-radius: 8px;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
-            padding: 10px 12px;
-            font-size: 12px;
-            font-weight: normal;
-            line-height: 1.4;
-            text-align: left;
-            z-index: 10001;
-        }
-        #wedaHelper-external-warning .wedaHelper-external-warning-text::before { content: ''; position: absolute; top: -10px; left: 0; right: 0; height: 10px; }
-        #wedaHelper-external-warning:hover .wedaHelper-external-warning-text { display: block; }
         #wedaHelper-info-popover {
             display: none;
             position: absolute;
@@ -308,25 +288,6 @@ function injectChatWidgetStyles() {
         }
         #wedaHelper-copy-message-btn:hover,
         #wedaHelper-tool-result-btn:hover { background: #f0f0f0; }
-        #wedaHelper-tool-result-popover {
-            display: none;
-            position: fixed;
-            width: 420px;
-            max-width: calc(100vw - 16px);
-            max-height: 300px;
-            overflow: auto;
-            box-sizing: border-box;
-            padding: 8px 10px;
-            background: #ffffff;
-            color: #333;
-            border: 1px solid #ccc;
-            border-radius: 8px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.25);
-            font: 11px/1.4 monospace;
-            white-space: pre-wrap;
-            word-break: break-word;
-            z-index: 10002;
-        }
         #wedaHelper-chat-messages .message.user {
             background: #10a37f;
             color: white;
@@ -576,20 +537,6 @@ function injectChatWidgetStyles() {
         }
         #wedaHelper-chat-shortcuts button:hover { background: #0d8c6d; }
         #wedaHelper-chat-shortcuts button:disabled { cursor: not-allowed; opacity: 0.6; background: #aaa; }
-        #wedaHelper-shortcut-tooltip {
-            display: none;
-            position: fixed;
-            max-width: 260px;
-            background: #343541;
-            color: white;
-            padding: 8px 10px;
-            border-radius: 8px;
-            font-size: 12px;
-            line-height: 1.4;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.25);
-            z-index: 10002;
-            cursor: pointer;
-        }
     `;
     document.head.appendChild(style);
 }
@@ -609,7 +556,7 @@ function createChatWidgetElement() {
                 <button id="wedaHelper-profile-toggle" type="button" role="switch" title="Basculer entre le serveur/modèle 1 et 2"><span class="knob">1</span></button>
                 <span id="wedaHelper-header-model"></span></div>
                 <div id="wedaHelper-header-actions">
-                    <span id="wedaHelper-external-warning">!<span class="wedaHelper-external-warning-text">⚠️ Les données échangées avec l'assistant (dont d'éventuelles données de patients) sont envoyées à un serveur externe. Il relève de votre responsabilité de vous assurer que ce serveur est agréé pour l'hébergement de données de santé (HDS). <a href="${chrome.runtime.getURL('src/ui/markdownViewer.html?file=docs/IA-distante-wiki.md')}" target="_blank" rel="noopener noreferrer">Obligations légales et mise en place (wiki)</a></span></span>
+                    <span id="wedaHelper-external-warning">!</span>
                     <button id="wedaHelper-reset-chat" type="button" title="Réinitialiser la conversation">↺</button>
                     <button id="wedaHelper-info-chat" type="button" title="Paramètres">⚙️</button>
                     <button id="wedaHelper-close-chat" type="button">&times;</button>
@@ -638,8 +585,6 @@ function createChatWidgetElement() {
         </button>
         <button id="wedaHelper-copy-message-btn" type="button" title="Copier le message">📋</button>
         <button id="wedaHelper-tool-result-btn" type="button">?</button>
-        <div id="wedaHelper-tool-result-popover"></div>
-        <div id="wedaHelper-shortcut-tooltip"></div>
     `;
     return widget;
 }

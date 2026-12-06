@@ -70,25 +70,6 @@ addTweak("*", "unitConverter", async function () {
                 color: #284E98;
                 font-weight: bold;
             }
-            .unit-converter-tooltip {
-                display: none;
-                position: absolute;
-                left: 15px;
-                top: -5px;
-                background: white;
-                color: black;
-                padding: 4px 8px;
-                border-radius: 4px;
-                width: max-content;
-                box-shadow: 0 2px 4px rgba(0,0,0,0.3);
-                z-index: 1000;
-                font-size: 12px;
-                font-weight: normal;
-                white-space: nowrap;
-            }
-            .unit-converter-icon:hover .unit-converter-tooltip {
-                display: block;
-            }
         `;
         document.head.appendChild(styles);
     }
@@ -99,11 +80,7 @@ addTweak("*", "unitConverter", async function () {
         icon.className = "unit-converter-icon";
         icon.textContent = "?";
 
-        const tooltip = document.createElement("span");
-        tooltip.className = "unit-converter-tooltip";
-        tooltip.textContent = tooltipText;
-
-        icon.appendChild(tooltip);
+        attachHoverInfo(icon, { content: tooltipText, placement: 'right' });
         return icon;
     }
 

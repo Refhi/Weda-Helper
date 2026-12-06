@@ -798,68 +798,20 @@ addTweak('/FolderMedical/ConsultationForm.aspx', 'autoScore2', function () {
             cursor: pointer; user-select: none;
         `;
 
-        const tooltip = document.createElement('div');
-        tooltip.style.cssText = `
-            display: none;
-            position: fixed;
-            background: #333; color: #eee;
-            font-size: 12px; line-height: 1.5;
-            padding: 8px 10px; border-radius: 6px;
-            white-space: pre-line; z-index: 20000;
-            min-width: 220px; max-width: 320px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-        `;
-        tooltip.textContent = infoText || 'Aucune information complémentaire';
-
-        const positionFloatingTooltip = (anchorEl, tooltipEl) => {
-            const spacing = 8;
-            const anchorRect = anchorEl.getBoundingClientRect();
-            const tooltipRect = tooltipEl.getBoundingClientRect();
-
-            let left = anchorRect.right + spacing;
-            let top = anchorRect.top - 4;
-
-            if (left + tooltipRect.width > window.innerWidth - spacing) {
-                left = Math.max(spacing, anchorRect.left - tooltipRect.width - spacing);
-            }
-
-            if (top + tooltipRect.height > window.innerHeight - spacing) {
-                top = Math.max(spacing, window.innerHeight - tooltipRect.height - spacing);
-            }
-
-            if (top < spacing) {
-                top = spacing;
-            }
-
-            tooltipEl.style.left = `${left}px`;
-            tooltipEl.style.top = `${top}px`;
-        };
-
-        const showTooltip = () => {
-            if (tooltip.parentNode !== document.body) {
-                document.body.appendChild(tooltip);
-            }
-            tooltip.style.display = 'block';
-            positionFloatingTooltip(infoBtn, tooltip);
-        };
-
-        const hideTooltip = () => {
-            tooltip.style.display = 'none';
-        };
-
-        infoBtn.addEventListener('mouseenter', showTooltip);
-        infoBtn.addEventListener('mouseleave', hideTooltip);
+        // Panneau d'information au survol ; un clic le bascule (ouverture/fermeture)
+        const infoHover = attachHoverInfo(infoBtn, {
+            content: infoText || 'Aucune information complémentaire',
+            placement: 'right',
+            maxWidth: '320px',
+            zIndex: 20000 // au-dessus de la fenêtre de saisie du SCORE2
+        });
         infoBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            if (tooltip.style.display === 'none') {
-                showTooltip();
-            } else {
-                hideTooltip();
-            }
+            if (infoHover.isVisible()) infoHover.hide();
+            else infoHover.show();
         });
 
         infoWrapper.appendChild(infoBtn);
-        infoWrapper.appendChild(tooltip);
 
         // Ajouter le ? à la suite du label
         label.appendChild(infoWrapper);
@@ -933,43 +885,19 @@ addTweak('/FolderMedical/ConsultationForm.aspx', 'autoScore2', function () {
                         cursor: pointer; user-select: none;
                     `;
 
-                    const detailTooltip = document.createElement('div');
-                    detailTooltip.style.cssText = `
-                        display: none; position: fixed;
-                        background: #333; color: #eee;
-                        font-size: 11px; line-height: 1.4;
-                        padding: 6px 8px; border-radius: 6px;
-                        white-space: pre-line; z-index: 20000;
-                        min-width: 200px; max-width: 300px;
-                        box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-                    `;
-                    detailTooltip.textContent = paramConfig.detailValues[value];
-
-                    const showDetailTooltip = () => {
-                        if (detailTooltip.parentNode !== document.body) {
-                            document.body.appendChild(detailTooltip);
-                        }
-                        detailTooltip.style.display = 'block';
-                        positionFloatingTooltip(detailBtn, detailTooltip);
-                    };
-
-                    const hideDetailTooltip = () => {
-                        detailTooltip.style.display = 'none';
-                    };
-
-                    detailBtn.addEventListener('mouseenter', showDetailTooltip);
-                    detailBtn.addEventListener('mouseleave', hideDetailTooltip);
+                    const detailHover = attachHoverInfo(detailBtn, {
+                        content: paramConfig.detailValues[value],
+                        placement: 'right',
+                        maxWidth: '300px',
+                        zIndex: 20000
+                    });
                     detailBtn.addEventListener('click', (e) => {
                         e.preventDefault(); e.stopPropagation();
-                        if (detailTooltip.style.display === 'none') {
-                            showDetailTooltip();
-                        } else {
-                            hideDetailTooltip();
-                        }
+                        if (detailHover.isVisible()) detailHover.hide();
+                        else detailHover.show();
                     });
 
                     detailWrapper.appendChild(detailBtn);
-                    detailWrapper.appendChild(detailTooltip);
                     textSpan.appendChild(detailWrapper);
                 } else {
                     textSpan.textContent = description;

@@ -444,9 +444,7 @@ addTweak(['/FolderMedical/ConsultationForm.aspx', '/FolderMedical/AntecedentForm
         `;
         
         // Texte d'aide (affiché au survol)
-        const helpText = document.createElement('div');
-        helpText.className = 'hashtag-help-text';
-        helpText.innerHTML = `
+        const helpHtml = `
             <strong style="margin-bottom: 8px; display: block; font-size: 13px;">Rappels automatiques avec hashtags</strong>
             
             <div style="margin-bottom: 8px; font-size: 11px;">
@@ -471,32 +469,8 @@ addTweak(['/FolderMedical/ConsultationForm.aspx', '/FolderMedical/AntecedentForm
                 Possible pour les champs de suivi et le commentaire d'antécédent.
             </div>
         `;
-        helpText.style.cssText = `
-            display: none;
-            position: absolute;
-            top: 0;
-            left: -360px;
-            width: 300px;
-            background: white;
-            border: 1px solid #0066cc;
-            border-radius: 6px;
-            padding: 12px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
-            font-family: Arial, sans-serif;
-            font-size: 12px;
-            line-height: 1.5;
-            color: #333;
-            z-index: 10001;
-        `;
-        
-        // Événements de survol
-        helpIcon.addEventListener('mouseenter', () => {
-            helpText.style.display = 'block';
-        });
-        helpIcon.addEventListener('mouseleave', () => {
-            helpText.style.display = 'none';
-        });
-        
+        attachHoverInfo(helpIcon, { content: helpHtml, html: true, placement: 'left', maxWidth: '320px' });
+
         // Menu des suggestions
         const menu = document.createElement('div');
         menu.id = 'hashtag-autocomplete-menu';
@@ -512,7 +486,6 @@ addTweak(['/FolderMedical/ConsultationForm.aspx', '/FolderMedical/AntecedentForm
             font-size: 13px;
         `;
         
-        container.appendChild(helpText);
         container.appendChild(helpIcon);
         container.appendChild(menu);
         document.body.appendChild(container);
