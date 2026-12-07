@@ -13,7 +13,7 @@
     const PREVENTION_URL = "https://espacepro.ameli.fr/ispp/";
     const TAB_ID_KEY = "ameliPreventionTabId";
     const LOG = "[ameliPrevention]";
-    const runningPatients = new Set();
+    const runs = new Map(); // patientKey -> { status, subscribers: Set<tabId Weda> }
     // Fonction de progression de la récupération en cours, par onglet ameli
     const reportsByTab = new Map();
 
@@ -307,9 +307,21 @@
         if (!/^\d{15}$/.test(request.nir || "")) return { error: "INS du patient absent dans Weda (identité non qualifiée) : impossible d'interroger Ameli." };
         if (!request.patientId) return { error: "Identifiant du patient introuvable dans la page Weda." };
         const patientKey = String(request.patientId);
-        if (runningPatients.has(patientKey)) return { error: "Une récupération du suivi prévention est déjà en cours pour ce patient." };
-        runningPatients.add(patientKey);
-        const send = (message) => chrome.tabs.sendMessage(sender.tab.id, { action: "ameliPreventionUpdate", patientId: request.patientId, ...message }, { frameId: 0 }).catch(() => { });
+        // Récupération déjà en cours pour ce patient (lancée depuis un autre onglet) : on s'y abonne au lieu d'en lancer une seconde
+        const existingRun = runs.get(patientKey);
+        if (existingRun) {
+            existingRun.subscribers.add(sender.tab.id);
+            return { started: true, status: existingRun.status };
+        }
+        const run = { status: "", subscribers: new Set([sender.tab.id]) };
+        runs.set(patientKey, run);
+        // Diffuse à tous les onglets Weda abonnés ; la récupération continue même si l'onglet initiateur est fermé
+        const send = (message) => {
+            if (message.status) run.status = message.status;
+            return Promise.all([...run.subscribers].map(tabId =>
+                chrome.tabs.sendMessage(tabId, { action: "ameliPreventionUpdate", patientId: request.patientId, ...message }, { frameId: 0 })
+                    .catch(() => run.subscribers.delete(tabId))));
+        };
         // Un appel d'API toutes les 20 s évite l'arrêt du service worker pendant les longues attentes de page
         const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo(), 20000);
         (async () => {
@@ -328,7 +340,7 @@
                 });
             } finally {
                 clearInterval(keepAlive);
-                runningPatients.delete(patientKey);
+                runs.delete(patientKey);
             }
         })();
         return { started: true };
@@ -354,7 +366,15 @@
             return false;
         }
         if (request.action === "ameliPreventionGetCache") {
-            readCache(String(request.patientId)).then(data => sendResponse({ data }));
+            const key = String(request.patientId);
+            const run = runs.get(key);
+            if (run) {
+                // Récupération en cours : cet onglet reçoit désormais les mêmes mises à jour que l'initiateur
+                run.subscribers.add(sender.tab.id);
+                sendResponse({ running: true, status: run.status });
+                return false;
+            }
+            readCache(key).then(data => sendResponse({ data }));
             return true;
         }
         startRun(request, sender).then(sendResponse);

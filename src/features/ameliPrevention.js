@@ -179,7 +179,10 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
     });
 
     const cached = await chrome.runtime.sendMessage({ action: "ameliPreventionGetCache", patientId }).catch(() => null);
-    if (cached?.data) {
+    if (cached?.running) {
+        state = { status: cached.status || "Récupération en cours…", error: "", data: null };
+        render();
+    } else if (cached?.data) {
         state = { status: "", error: "", data: cached.data };
         render();
     } else if (mode === "auto") {
