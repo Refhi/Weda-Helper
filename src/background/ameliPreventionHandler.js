@@ -16,6 +16,20 @@
     let runInProgress = false;
     let currentReport = null;
 
+    // Rémanence par patient : chrome.storage.session est en mémoire (effacé à la fermeture du navigateur) et partagé entre onglets
+    const CACHE_KEY = "ameliPreventionCache";
+    const CACHE_MAX_AGE = 10 * 60 * 60 * 1000;
+    async function saveCache(patientId, data) {
+        const cache = (await chrome.storage.session.get(CACHE_KEY))[CACHE_KEY] || {};
+        for (const id of Object.keys(cache)) if (Date.now() - cache[id].at > CACHE_MAX_AGE) delete cache[id];
+        cache[patientId] = { at: Date.now(), data };
+        await chrome.storage.session.set({ [CACHE_KEY]: cache });
+    }
+    async function readCache(patientId) {
+        const entry = (await chrome.storage.session.get(CACHE_KEY))[CACHE_KEY]?.[patientId];
+        return entry && Date.now() - entry.at < CACHE_MAX_AGE ? entry.data : null;
+    }
+
     // ---------- fonctions injectées dans l'onglet ameli (autonomes : sérialisées par executeScript) ----------
 
     /**
@@ -276,7 +290,7 @@
         }
         console.log(LOG, "terminé :", data.items.length, "indicateurs");
         await execute(tabId, installTools, [prefix + "terminé"]);
-        return { data };
+        return { data: { ...data, fetchedAt: Date.now() } };
     }
 
     /** Vérifie les prérequis puis lance la récupération sans l'attendre : la suite est envoyée par ameliPreventionUpdate. */
@@ -294,7 +308,9 @@
         currentReport = (status) => send({ status });
         (async () => {
             try {
-                await send(await runPrevention(request.nir, currentReport));
+                const result = await runPrevention(request.nir, currentReport);
+                if (result.data && request.patientId) await saveCache(request.patientId, result.data);
+                await send(result);
             } catch (error) {
                 console.error(LOG, error);
                 const message = String(error?.message || error);
@@ -319,7 +335,7 @@
             if (sender.id === chrome.runtime.id && sender.url?.startsWith(AMELI_ORIGIN.replace(/\*$/, ""))) currentReport?.(request.status);
             return false;
         }
-        if (request?.action !== "ameliPreventionStart" && request?.action !== "ameliPreventionOpenOptions") return false;
+        if (request?.action !== "ameliPreventionStart" && request?.action !== "ameliPreventionOpenOptions" && request?.action !== "ameliPreventionGetCache") return false;
         // Cette passerelle n'accepte que les content scripts Weda de cette extension.
         if (sender.id !== chrome.runtime.id || sender.frameId !== 0
             || !sender.tab || !sender.url?.startsWith("https://secure.weda.fr/")) {
@@ -331,6 +347,10 @@
             chrome.tabs.create({ url: chrome.runtime.getURL("src/ui/options.html#ameliPrevention") });
             sendResponse({ opened: true });
             return false;
+        }
+        if (request.action === "ameliPreventionGetCache") {
+            readCache(String(request.patientId)).then(data => sendResponse({ data }));
+            return true;
         }
         startRun(request, sender).then(sendResponse);
         return true;

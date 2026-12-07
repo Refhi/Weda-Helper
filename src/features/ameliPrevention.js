@@ -21,21 +21,11 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
     if (mode === "off") return;
     const boxId = "WedaHelperAmeliPrevention";
     const atcdPanelSelector = 'div[title="Cliquez ici pour modifier le volet médical du patient"]';
-    const cacheKey = "ameliPreventionCache";
-    const cacheMaxAge = 10 * 60 * 1000;
-    const groupColors = { "À vérifier": "#b8860b", "Fait": "#2e7d32", "Exclu": "#757575" };
     const patientId = getCurrentPatientId();
+    const groupColors = { "À vérifier": "#b8860b", "Fait": "#2e7d32", "Exclu": "#757575" };
     // État affiché : { status, error, data }
     let state = { status: "", error: "", data: null };
 
-    function readCache() {
-        try {
-            const cache = JSON.parse(sessionStorage.getItem(cacheKey));
-            return cache?.patientId === patientId && Date.now() - cache.at < cacheMaxAge ? cache.data : null;
-        } catch (error) {
-            return null;
-        }
-    }
 
     /**
      * Date (JJ/MM/AAAA) de la dernière réalisation, lue dans le détail de l'indicateur : on préfère une ligne qui parle
@@ -81,7 +71,12 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
         if (state.error) addLine(state.error, { color: "#c62828" });
         else if (state.status) addLine(state.status, { color: "#757575", fontStyle: "italic" });
         if (!state.data) return;
-        if (state.data.updatedAt) addLine(state.data.updatedAt, { fontSize: "x-small", color: "#757575" });
+        if (state.data.updatedAt || state.data.fetchedAt) {
+            const fetched = state.data.fetchedAt
+                ? "récupéré par Weda-Helper le " + new Date(state.data.fetchedAt).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }).replace(" ", " à ")
+                : "";
+            addLine([state.data.updatedAt, fetched].filter(Boolean).join(" — "), { fontSize: "x-small", color: "#757575" });
+        }
         if (!state.data.items.length) {
             addLine("Aucun indicateur de prévention pour ce patient à cette date.", { color: "#2e7d32", fontWeight: "bold" });
             return;
@@ -112,7 +107,7 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
             // INS (13 chiffres + clé) affiché dans l'état civil de la page, déjà lu par accueil.js
             const insText = document.querySelector('#ContentPlaceHolder1_EtatCivilUCForm1_insiContainer span.label')?.textContent || "";
             const ins = insText.match(/(\d{13}) ?(\d{2})/)?.slice(1).join("");
-            const response = await chrome.runtime.sendMessage({ action: "ameliPreventionStart", nir: ins });
+            const response = await chrome.runtime.sendMessage({ action: "ameliPreventionStart", nir: ins, patientId });
             if (response?.error) state = { status: "", error: response.error, data: null };
         } catch (error) {
             state = { status: "", error: "Impossible de joindre le service Weda-Helper. Rechargez l'extension et la page Weda.", data: null };
@@ -157,7 +152,6 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
     chrome.runtime.onMessage.addListener((message) => {
         if (message?.action !== "ameliPreventionUpdate") return;
         if (message.data) {
-            sessionStorage.setItem(cacheKey, JSON.stringify({ patientId, at: Date.now(), data: message.data }));
             state = { status: "", error: "", data: message.data };
         } else if (message.error) {
             state = { status: "", error: message.error, data: null };
@@ -174,9 +168,9 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
         callback: (panels) => addBox(panels[0])
     });
 
-    const cached = readCache();
-    if (cached) {
-        state = { status: "", error: "", data: cached };
+    const cached = await chrome.runtime.sendMessage({ action: "ameliPreventionGetCache", patientId }).catch(() => null);
+    if (cached?.data) {
+        state = { status: "", error: "", data: cached.data };
         render();
     } else if (mode === "auto") {
         start();
