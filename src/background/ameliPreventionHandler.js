@@ -20,15 +20,16 @@
     // Rémanence par patient : chrome.storage.session est en mémoire (effacé à la fermeture du navigateur) et partagé entre onglets
     const CACHE_KEY = "ameliPreventionCache";
     const CACHE_MAX_AGE = 10 * 60 * 60 * 1000;
-    async function saveCache(patientId, data) {
+    async function saveCache(patientId, entryData) {
         const cache = (await chrome.storage.session.get(CACHE_KEY))[CACHE_KEY] || {};
         for (const id of Object.keys(cache)) if (Date.now() - cache[id].at > CACHE_MAX_AGE) delete cache[id];
-        cache[patientId] = { at: Date.now(), data };
+        cache[patientId] = { at: Date.now(), ...entryData };
         await chrome.storage.session.set({ [CACHE_KEY]: cache });
     }
+    /** Renvoie {data} si un résultat (y compris « patient non éligible ») est en cache, sinon null. */
     async function readCache(patientId) {
         const entry = (await chrome.storage.session.get(CACHE_KEY))[CACHE_KEY]?.[patientId];
-        return entry && Date.now() - entry.at < CACHE_MAX_AGE ? entry.data : null;
+        return entry?.data && Date.now() - entry.at < CACHE_MAX_AGE ? { data: entry.data } : null;
     }
 
     // ---------- fonctions injectées dans l'onglet ameli (autonomes : sérialisées par executeScript) ----------
@@ -99,10 +100,11 @@
         }
         setTitle(titles.wait);
         // Un Entrée synthétique ne déclenche pas toujours la validation : on clique alors sur le bouton.
+        // Budget total de 20 s pour voir apparaître le bouton, sinon échec.
         let button = await waitFor(findPreventionButton, 5000);
         if (!button) {
             document.querySelector("#patientLogin-form-nir-btn")?.click();
-            button = await waitFor(findPreventionButton, 20000);
+            button = await waitFor(findPreventionButton, 15000);
         }
         console.log("[ameliPrevention] bouton Suivi prévention", button ? "apparu" : "absent");
         if (!button) return { error: "patient" };
@@ -281,7 +283,7 @@
         }
         if (login?.error) {
             await execute(tabId, installTools, [prefix + "patient introuvable"]);
-            return { error: "Le bouton « Suivi prévention » n'est pas apparu : NIR non reconnu ou service indisponible." };
+            return { data: { ineligible: true, items: [], fetchedAt: Date.now() } };
         }
 
         console.log(LOG, "patient identifié, navigation vers", PREVENTION_URL);
@@ -329,7 +331,7 @@
         (async () => {
             try {
                 const result = await runPrevention(request.nir, patientKey, (status) => send({ status }));
-                if (result.data) await saveCache(patientKey, result.data);
+                if (result.data) await saveCache(patientKey, { data: result.data });
                 await send(result);
             } catch (error) {
                 console.error(LOG, error);
@@ -375,7 +377,7 @@
                 sendResponse({ running: true, status: run.status });
                 return false;
             }
-            readCache(key).then(data => sendResponse({ data }));
+            readCache(key).then(cached => sendResponse(cached || {}));
             return true;
         }
         startRun(request, sender).then(sendResponse);

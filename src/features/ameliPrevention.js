@@ -84,6 +84,10 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
                 : "";
             addLine([state.data.updatedAt, fetched].filter(Boolean).join(" — "), { fontSize: "x-small", color: "#757575" });
         }
+        if (state.data.ineligible) {
+            addLine("Patient non éligible", {});
+            return;
+        }
         if (!state.data.items.length) {
             addLine("Aucun indicateur de prévention pour ce patient à cette date.", { color: "#2e7d32", fontWeight: "bold" });
             return;
