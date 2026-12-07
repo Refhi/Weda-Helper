@@ -20,7 +20,8 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
     const mode = storedMode === true ? "auto" : ["placeholder", "onDemand", "auto"].includes(storedMode) ? storedMode : "off";
     if (mode === "off") return;
     const boxId = "WedaHelperAmeliPrevention";
-    const atcdPanelSelector = 'div[title="Cliquez ici pour modifier le volet médical du patient"]';
+    // Le titre diffère selon que le volet médical est déjà renseigné ou vide
+    const atcdPanelSelector = 'div[title="Cliquez ici pour modifier le volet médical du patient"], div[title="Cliquez ici pour renseigner le volet médical du patient"]';
     const patientId = getCurrentPatientId();
     const groupColors = { "À vérifier": "#b8860b", "Fait": "#2e7d32", "Exclu": "#757575" };
     const responsibilityNotes = [
@@ -157,7 +158,9 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
         const content = document.createElement("div");
         content.className = "ameliPreventionContent";
         box.append(header, content);
-        atcdPanel.insertAdjacentElement("afterend", box);
+        // Volet vide : le titre est dans un bloc cliquable (postback vers les antécédents), le widget doit être placé après ce bloc
+        const anchor = atcdPanel.title.includes("renseigner") ? atcdPanel.parentElement : atcdPanel;
+        anchor.insertAdjacentElement("afterend", box);
         render();
     }
 
