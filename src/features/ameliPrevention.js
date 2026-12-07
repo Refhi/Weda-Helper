@@ -23,6 +23,10 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
     const atcdPanelSelector = 'div[title="Cliquez ici pour modifier le volet médical du patient"]';
     const patientId = getCurrentPatientId();
     const groupColors = { "À vérifier": "#b8860b", "Fait": "#2e7d32", "Exclu": "#757575" };
+    const responsibilityNotes = [
+        "Le médecin garde la même responsabilité que s'il utilisait directement l'espace pro ameli : il doit donc avoir l'autorisation du patient pour consulter ces données.",
+        "Les données affichées ne peuvent pas être garanties (notamment si l'affichage change côté ameli) : vous pouvez les vérifier dans l'onglet ameli dédié."
+    ];
     // État affiché : { status, error, data }
     let state = { status: "", error: "", data: null };
 
@@ -60,7 +64,10 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
         document.querySelector(`#${boxId} .ameliPreventionRefresh`).style.display = mode === "placeholder" ? "none" : "";
         if (mode === "placeholder") {
             const line = addLine("Fonction désactivée : cliquez ici pour l'activer (ou la retirer) dans les options.", { color: "#757575", cursor: "pointer" });
-            line.addEventListener("click", () => chrome.runtime.sendMessage({ action: "ameliPreventionOpenOptions" }));
+            line.addEventListener("click", () => {
+                const notice = "Responsabilité d'usage du suivi prévention ameli :\n\n- " + responsibilityNotes.join("\n- ") + "\n\nContinuer vers les options ?";
+                if (confirm(notice)) chrome.runtime.sendMessage({ action: "ameliPreventionOpenOptions" });
+            });
             return;
         }
         if (!state.data && !state.status && !state.error) {
@@ -129,8 +136,9 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
         help.textContent = "?";
         help.style.cssText = "cursor: help; font-weight: bold; margin-right: 6px;";
         attachHoverInfo(help, {
-            content: "Ces informations sont récupérées par Weda-Helper sur le site de l'Assurance Maladie (espace pro ameli), à partir du NIR du patient. Elles ne proviennent pas de Weda.",
+            content: "Ces informations sont récupérées par Weda-Helper sur le site de l'Assurance Maladie (espace pro ameli), à partir de l'INS du patient. Elles ne proviennent pas de Weda.<br><br><b>Responsabilité :</b><br>• " + responsibilityNotes.join("<br>• "),
             placement: "top-right",
+            html: true,
             helpIcon: false
         });
         title.appendChild(help);
