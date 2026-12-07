@@ -141,6 +141,7 @@
             const entry = getEntry(index);
             if (!entry) return { error: "Indicateur introuvable dans la page." };
             press(entry, label);
+            await sleep(800); // laisse Vue ouvrir la carte avant de chercher son contenu
             const appeared = () => getCards().find(card => cleanText(card)
                 && (!beforeTexts.has(card) || cleanText(card) !== beforeTexts.get(card)));
             const card = await waitFor(appeared, 5000);
@@ -149,12 +150,13 @@
                 return { error: "Rien ne s'est affiché après le clic (5 s)." };
             }
             console.log(`[ameliPrevention] ${label} : carte apparue et peuplée`);
-            // Le contenu peut encore se compléter : on attend qu'il ne bouge plus (au plus 4 s)
+            // Le contenu peut encore se compléter : on attend qu'il ne bouge plus sur deux lectures consécutives (au plus 6 s)
             let previous = cleanText(card);
-            for (let i = 0; i < 10; i++) {
+            let stable = 0;
+            for (let i = 0; i < 15 && stable < 2; i++) {
                 await sleep(400);
                 const text = cleanText(card);
-                if (text === previous) break;
+                stable = text === previous ? stable + 1 : 0;
                 previous = text;
             }
             return { details: previous };
@@ -200,7 +202,7 @@
                 const closed = await waitFor(() => getCards().length < openCards, 3000);
                 console.log(`[ameliPrevention] ${label} : ${closed ? "carte repliée" : "la carte est restée affichée"}`);
             }
-            await settle(500);
+            await settle(1200);
         }
         return { ok: true, updatedAt, items };
         }
