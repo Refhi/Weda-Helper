@@ -355,10 +355,9 @@
             return false;
         }
         if (request?.action !== "ameliPreventionStart" && request?.action !== "ameliPreventionOpenOptions" && request?.action !== "ameliPreventionGetCache") return false;
-        // Cette passerelle n'accepte que les content scripts Weda de cette extension.
-        if (sender.id !== chrome.runtime.id || sender.frameId !== 0
-            || !sender.tab || !sender.url?.startsWith("https://secure.weda.fr/")) {
-            sendResponse({ error: "Suivi prévention refusé : appel hors de Weda." });
+        // sender.tab est indispensable : les mises à jour sont renvoyées à l'onglet appelant
+        if (!sender.tab) {
+            sendResponse({ error: "Suivi prévention : appel sans onglet." });
             return false;
         }
         if (request.action === "ameliPreventionOpenOptions") {
