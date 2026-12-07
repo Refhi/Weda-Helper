@@ -159,6 +159,8 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
 
     chrome.runtime.onMessage.addListener((message) => {
         if (message?.action !== "ameliPreventionUpdate") return;
+        // Une récupération lancée pour un autre patient (changement de dossier dans l'onglet) ne doit jamais s'afficher ici
+        if (String(message.patientId) !== String(patientId)) return;
         if (message.data) {
             state = { status: "", error: "", data: message.data };
         } else if (message.error) {

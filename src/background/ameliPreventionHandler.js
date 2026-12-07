@@ -13,8 +13,9 @@
     const PREVENTION_URL = "https://espacepro.ameli.fr/ispp/";
     const TAB_ID_KEY = "ameliPreventionTabId";
     const LOG = "[ameliPrevention]";
-    let runInProgress = false;
-    let currentReport = null;
+    const runningPatients = new Set();
+    // Fonction de progression de la récupération en cours, par onglet ameli
+    const reportsByTab = new Map();
 
     // Rémanence par patient : chrome.storage.session est en mémoire (effacé à la fermeture du navigateur) et partagé entre onglets
     const CACHE_KEY = "ameliPreventionCache";
@@ -240,13 +241,16 @@
         throw new Error("Chargement de la page ameli trop long : " + lastState);
     }
 
-    /** Réutilise l'onglet ameli mémorisé s'il existe encore, sinon en crée un en arrière-plan. */
-    async function getTab() {
-        const stored = (await chrome.storage.session.get(TAB_ID_KEY))[TAB_ID_KEY];
-        const existing = stored !== undefined ? await chrome.tabs.get(stored).catch(() => null) : null;
+    /** Un onglet ameli dédié par patient : réutilise l'onglet mémorisé pour ce patient s'il existe encore, sinon en crée un en arrière-plan. */
+    async function getTab(patientId) {
+        const tabs = (await chrome.storage.session.get(TAB_ID_KEY))[TAB_ID_KEY] || {};
+        const existing = tabs[patientId] !== undefined ? await chrome.tabs.get(tabs[patientId]).catch(() => null) : null;
         if (existing) return existing.id;
         const tab = await chrome.tabs.create({ url: "about:blank", active: false });
-        await chrome.storage.session.set({ [TAB_ID_KEY]: tab.id });
+        // Relecture juste avant l'écriture : plusieurs patients peuvent créer leur onglet en même temps
+        const latest = (await chrome.storage.session.get(TAB_ID_KEY))[TAB_ID_KEY] || {};
+        latest[patientId] = tab.id;
+        await chrome.storage.session.set({ [TAB_ID_KEY]: latest });
         return tab.id;
     }
 
@@ -256,9 +260,10 @@
         return results[0]?.result;
     };
 
-    async function runPrevention(nir, report) {
+    async function runPrevention(nir, patientId, report) {
         const prefix = "Weda-Helper - Prévention : ";
-        const tabId = await getTab();
+        const tabId = await getTab(patientId);
+        reportsByTab.set(tabId, report);
         console.log(LOG, "onglet ameli", tabId);
 
         report(`Ouverture de l'espace pro ameli (étape 1/3)`);
@@ -300,16 +305,17 @@
             return { error: "Activez « Suivi prévention ameli » dans les options de Weda-Helper, puis autorisez l'accès à l'espace pro ameli." };
         }
         if (!/^\d{15}$/.test(request.nir || "")) return { error: "INS du patient absent dans Weda (identité non qualifiée) : impossible d'interroger Ameli." };
-        if (runInProgress) return { error: "Une récupération du suivi prévention est déjà en cours." };
-        runInProgress = true;
-        const send = (message) => chrome.tabs.sendMessage(sender.tab.id, { action: "ameliPreventionUpdate", ...message }, { frameId: 0 }).catch(() => { });
+        if (!request.patientId) return { error: "Identifiant du patient introuvable dans la page Weda." };
+        const patientKey = String(request.patientId);
+        if (runningPatients.has(patientKey)) return { error: "Une récupération du suivi prévention est déjà en cours pour ce patient." };
+        runningPatients.add(patientKey);
+        const send = (message) => chrome.tabs.sendMessage(sender.tab.id, { action: "ameliPreventionUpdate", patientId: request.patientId, ...message }, { frameId: 0 }).catch(() => { });
         // Un appel d'API toutes les 20 s évite l'arrêt du service worker pendant les longues attentes de page
         const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo(), 20000);
-        currentReport = (status) => send({ status });
         (async () => {
             try {
-                const result = await runPrevention(request.nir, currentReport);
-                if (result.data && request.patientId) await saveCache(request.patientId, result.data);
+                const result = await runPrevention(request.nir, patientKey, (status) => send({ status }));
+                if (result.data) await saveCache(patientKey, result.data);
                 await send(result);
             } catch (error) {
                 console.error(LOG, error);
@@ -322,8 +328,7 @@
                 });
             } finally {
                 clearInterval(keepAlive);
-                currentReport = null;
-                runInProgress = false;
+                runningPatients.delete(patientKey);
             }
         })();
         return { started: true };
@@ -332,7 +337,7 @@
     chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         // Progression envoyée par la page ameli (script injecté par cette extension)
         if (request?.action === "ameliPreventionProgress") {
-            if (sender.id === chrome.runtime.id && sender.url?.startsWith(AMELI_ORIGIN.replace(/\*$/, ""))) currentReport?.(request.status);
+            if (sender.id === chrome.runtime.id && sender.url?.startsWith(AMELI_ORIGIN.replace(/\*$/, ""))) reportsByTab.get(sender.tab?.id)?.(request.status);
             return false;
         }
         if (request?.action !== "ameliPreventionStart" && request?.action !== "ameliPreventionOpenOptions" && request?.action !== "ameliPreventionGetCache") return false;
