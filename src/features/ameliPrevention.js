@@ -82,6 +82,10 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
         else if (state.status) addLine(state.status, { color: "#757575", fontStyle: "italic" });
         if (!state.data) return;
         if (state.data.updatedAt) addLine(state.data.updatedAt, { fontSize: "x-small", color: "#757575" });
+        if (!state.data.items.length) {
+            addLine("Aucun indicateur de prévention pour ce patient à cette date.", { color: "#2e7d32", fontWeight: "bold" });
+            return;
+        }
         const groups = [...new Set(state.data.items.map(item => item.group))];
         groups.forEach(group => {
             addLine(group, { fontWeight: "bold", color: groupColors[group] || "#000000", marginTop: "3px" });
@@ -105,8 +109,10 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
         state = { status: "Lancement de la récupération…", error: "", data: null };
         render();
         try {
-            const patient = patientId ? await getPatientInfo(patientId) : null;
-            const response = await chrome.runtime.sendMessage({ action: "ameliPreventionStart", nir: patient?.nir });
+            // INS (13 chiffres + clé) affiché dans l'état civil de la page, déjà lu par accueil.js
+            const insText = document.querySelector('#ContentPlaceHolder1_EtatCivilUCForm1_insiContainer span.label')?.textContent || "";
+            const ins = insText.match(/(\d{13}) ?(\d{2})/)?.slice(1).join("");
+            const response = await chrome.runtime.sendMessage({ action: "ameliPreventionStart", nir: ins });
             if (response?.error) state = { status: "", error: response.error, data: null };
         } catch (error) {
             state = { status: "", error: "Impossible de joindre le service Weda-Helper. Rechargez l'extension et la page Weda.", data: null };

@@ -14,6 +14,7 @@
     const TAB_ID_KEY = "ameliPreventionTabId";
     const LOG = "[ameliPrevention]";
     let runInProgress = false;
+    let currentReport = null;
 
     // ---------- fonctions injectées dans l'onglet ameli (autonomes : sérialisées par executeScript) ----------
 
@@ -148,7 +149,14 @@
         console.log("[ameliPrevention] étape 3 : attente de la stabilisation de /ispp/");
         await settle(1500, 30000); // l'application Angular charge ses données après le load
         console.log("[ameliPrevention] page stabilisée, recherche des indicateurs", entrySelector);
-        const first = await waitFor(() => document.querySelector(entrySelector), 30000);
+        const progress = (status) => chrome.runtime.sendMessage({ action: "ameliPreventionProgress", status }).catch(() => { });
+        const emptyMessage = () => document.querySelector("#indicateur-prevention-card-container .message-absence-indicateurs");
+        const first = await waitFor(() => document.querySelector(entrySelector) || emptyMessage(), 30000);
+        if (first && !document.querySelector(entrySelector)) {
+            console.log("[ameliPrevention] aucun indicateur de prévention à cette date");
+            const updatedAt = cleanText(document.querySelector("#indicateur-prevention-card-header-right-part p"));
+            return { ok: true, updatedAt, items: [], empty: true };
+        }
         if (!first) {
             console.warn("[ameliPrevention] aucun indicateur apparu en 30 s");
             return { error: "empty" };
@@ -165,6 +173,7 @@
         for (const [index, entry] of entries.entries()) {
             const label = `${index + 1}/${entries.length} « ${entry.title} »`;
             setTitle(`${titles.read} ${index + 1}/${entries.length} (3/3)`);
+            progress(`Lecture de l'indicateur ${index + 1}/${entries.length} : ${entry.title}`);
             const { details = "", error } = await openAndRead(index, label);
             console.log(`[ameliPrevention] ${label} : ${error ? "ERREUR " + error : "lu → " + details.slice(0, 80)}`);
             items.push({ ...entry, details, ...(error && { error }) });
@@ -276,15 +285,16 @@
         if (!await chrome.permissions.contains(permissions)) {
             return { error: "Activez « Suivi prévention ameli » dans les options de Weda-Helper, puis autorisez l'accès à l'espace pro ameli." };
         }
-        if (!/^\d{13}$/.test(request.nir || "")) return { error: "NIR du patient absent ou invalide dans Weda." };
+        if (!/^\d{15}$/.test(request.nir || "")) return { error: "INS du patient absent dans Weda (identité non qualifiée) : impossible d'interroger Ameli." };
         if (runInProgress) return { error: "Une récupération du suivi prévention est déjà en cours." };
         runInProgress = true;
         const send = (message) => chrome.tabs.sendMessage(sender.tab.id, { action: "ameliPreventionUpdate", ...message }, { frameId: 0 }).catch(() => { });
         // Un appel d'API toutes les 20 s évite l'arrêt du service worker pendant les longues attentes de page
         const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo(), 20000);
+        currentReport = (status) => send({ status });
         (async () => {
             try {
-                await send(await runPrevention(request.nir, (status) => send({ status })));
+                await send(await runPrevention(request.nir, currentReport));
             } catch (error) {
                 console.error(LOG, error);
                 const message = String(error?.message || error);
@@ -296,6 +306,7 @@
                 });
             } finally {
                 clearInterval(keepAlive);
+                currentReport = null;
                 runInProgress = false;
             }
         })();
@@ -303,6 +314,11 @@
     }
 
     chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+        // Progression envoyée par la page ameli (script injecté par cette extension)
+        if (request?.action === "ameliPreventionProgress") {
+            if (sender.id === chrome.runtime.id && sender.url?.startsWith(AMELI_ORIGIN.replace(/\*$/, ""))) currentReport?.(request.status);
+            return false;
+        }
         if (request?.action !== "ameliPreventionStart" && request?.action !== "ameliPreventionOpenOptions") return false;
         // Cette passerelle n'accepte que les content scripts Weda de cette extension.
         if (sender.id !== chrome.runtime.id || sender.frameId !== 0
