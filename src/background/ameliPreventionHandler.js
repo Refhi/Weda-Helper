@@ -287,7 +287,13 @@
                 await send(await runPrevention(request.nir, (status) => send({ status })));
             } catch (error) {
                 console.error(LOG, error);
-                await send({ error: "Récupération du suivi prévention impossible : " + (error?.message || error) });
+                const message = String(error?.message || error);
+                const notConnected = /Cannot access contents of url|must request permission to access this host|authps-espacepro/i.test(message);
+                await send({
+                    error: notConnected
+                        ? "Récupération du suivi prévention impossible : vous n'êtes pas connecté à Ameli Pro. Connectez-vous à votre espace pro (espacepro.ameli.fr) puis réessayez."
+                        : "Récupération du suivi prévention impossible : " + message
+                });
             } finally {
                 clearInterval(keepAlive);
                 runInProgress = false;
