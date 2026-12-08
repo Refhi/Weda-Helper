@@ -8,6 +8,7 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 ### Page d'accueil patient :
 - [#778](https://github.com/Refhi/Weda-Helper/issues/778) - Le suivi de prévention de l'espacepro ameli peut être consulté directement sous les antécédents du patient. (page d'accueil) : Weda-Helper s'occupe pour vous d'y récupérer les données. merci @buissonminh-maker pour la suggestion !
 - fix d’un bug rare de conflit avec une extension chrome qui empêchait la disparition des popups d'information.
+- L’info-bulle pour informer de l’édition des antécédents par un clic droit s’affiche une seule fois pour tout le panneau antécédents.
 
 ### Imports de masse
 - [#810](https://github.com/Refhi/Weda-Helper/issues/810) - fiabilisation du passage initial (certains documents étaient parfois shuntés trop rapidement)

@@ -538,11 +538,10 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'simplifyATCD', function () {
             const atcdElements = Array.from(atcdPanelElement.children).filter(child =>
                 child.tagName === 'DIV' && !child.classList.contains('sm') && !child.classList.contains('st')
             );
+            // Une seule info-bulle pour tout le volet, affichée au-dessus (et non une par antécédent)
+            attachHoverInfo(atcdPanelElement, { content: "bouton droit sur un antécédent pour l'éditer", placement: 'top', showDelay: 200 });
             // On y ajoute des clic droit listeners pour chaque atcd
             atcdElements.forEach(atcdElement => {
-                // Info-bulle affichée après 200 ms de survol
-                attachHoverInfo(atcdElement, { content: "bouton droit pour éditer", showDelay: 200 });
-
                 atcdElement.addEventListener('contextmenu', function (e) {
                     e.preventDefault(); // Empêcher le menu contextuel par défaut
                     // On récupère l'innerText du span title
