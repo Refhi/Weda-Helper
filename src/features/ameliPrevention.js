@@ -98,7 +98,8 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
             addLine(group, { fontWeight: "bold", color: groupColors[group] || "#000000", marginTop: "3px" });
             state.data.items.filter(item => item.group === group).forEach(item => {
                 const lastDone = findLastDoneDate(item.details);
-                const line = addLine("• " + item.title + (lastDone ? ` — dernier le ${lastDone}` : ""), {
+                const dateLabel = lastDone ? `dernier le ${lastDone}` : "à vérifier";
+                const line = addLine(`• ${item.title} — ${dateLabel}`, {
                     paddingLeft: "12px", cursor: item.details ? "help" : ""
                 });
                 if (item.error) {
