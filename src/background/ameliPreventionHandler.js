@@ -13,6 +13,7 @@
     const PREVENTION_URL = "https://espacepro.ameli.fr/ispp/";
     const TAB_ID_KEY = "ameliPreventionTabId";
     const LOG = "[ameliPrevention]";
+    const LOGIN_TIMEOUT = 5 * 60 * 1000;
     const runs = new Map(); // patientKey -> { status, subscribers: Set<tabId Weda> }
     // Fonction de progression de la récupération en cours, par onglet ameli
     const reportsByTab = new Map();
@@ -281,18 +282,53 @@
         await chrome.tabs.remove(tabId).catch(() => { });
     }
 
-    /** Ferme l'onglet ameli à la fin, sauf si l'utilisateur doit s'y connecter. */
+    /** Ferme l'onglet ameli à la fin (y compris après l'attente d'une connexion, réussie ou non). */
     async function runPrevention(nir, patientId, report) {
         const tabId = await getTab(patientId);
         reportsByTab.set(tabId, report);
         console.log(LOG, "onglet ameli", tabId);
-        let keepOpen = false;
         try {
-            const result = await runPreventionInTab(tabId, nir, report);
-            keepOpen = !!result.error && /Connexion à l'espace pro ameli nécessaire/.test(result.error);
-            return result;
+            return await runPreventionInTab(tabId, nir, report);
         } finally {
-            if (!keepOpen) await closeTab(tabId, patientId);
+            await closeTab(tabId, patientId);
+        }
+    }
+
+    /**
+     * Étape 1 : saisie du NIR. Si la connexion n'est pas établie, l'onglet reste ouvert (titre « 🔑🔒 Login Nécessaire »)
+     * et on le surveille jusqu'au retour sur la page d'accueil ameli (LOGIN_TIMEOUT), puis on reprend la saisie.
+     */
+    async function submitNirWithLogin(tabId, nir, prefix, report) {
+        await navigate(tabId, START_URL);
+        let deadline = 0;
+        for (;;) {
+            let login;
+            try {
+                await execute(tabId, installTools, [prefix + "connexion (1/3)"]);
+                login = await execute(tabId, submitNir, [nir, {
+                    nir: prefix + "saisie du NIR (1/3)",
+                    wait: prefix + "attente du patient (2/3)"
+                }]);
+            } catch (error) {
+                // Page de connexion hors périmètre de l'extension : l'injection échoue tant que l'utilisateur n'est pas connecté
+                if (!await chrome.tabs.get(tabId).catch(() => null)) throw new Error("L'onglet ameli a été fermé.");
+                login = { error: "login" };
+            }
+            if (login?.error !== "login") return login;
+            if (!deadline) {
+                deadline = Date.now() + LOGIN_TIMEOUT;
+                report("Connexion à l'espace pro ameli nécessaire : connectez-vous dans l'onglet « 🔑🔒 Login Nécessaire » (5 min max)");
+            }
+            await execute(tabId, installTools, ["🔑🔒 Login Nécessaire"]).catch(() => { });
+            // Attente du retour sur la page d'accueil ameli
+            for (;;) {
+                if (Date.now() > deadline) return { error: "loginTimeout" };
+                await sleep(1000);
+                const tab = await chrome.tabs.get(tabId).catch(() => null);
+                if (!tab) throw new Error("L'onglet ameli a été fermé.");
+                if (tab.status === "complete" && tab.url?.startsWith(START_URL)) break;
+            }
+            report("Connexion détectée, reprise de la récupération (étape 1/3)");
         }
     }
 
@@ -300,15 +336,9 @@
         const prefix = "Weda-Helper - Prévention : ";
 
         report(`Ouverture de l'espace pro ameli (étape 1/3)`);
-        await navigate(tabId, START_URL);
-        await execute(tabId, installTools, [prefix + "connexion (1/3)"]);
-        const login = await execute(tabId, submitNir, [nir, {
-            nir: prefix + "saisie du NIR (1/3)",
-            wait: prefix + "attente du patient (2/3)"
-        }]);
-        if (login?.error === "login") {
-            await execute(tabId, installTools, ["Login Nécessaire"]);
-            return { error: "Connexion à l'espace pro ameli nécessaire : connectez-vous dans l'onglet « Login Nécessaire » puis réessayez." };
+        const login = await submitNirWithLogin(tabId, nir, prefix, report);
+        if (login?.error === "loginTimeout") {
+            return { error: "Connexion à l'espace pro ameli non effectuée en 5 minutes : réessayez." };
         }
         if (login?.error) {
             await execute(tabId, installTools, [prefix + "patient introuvable"]);
