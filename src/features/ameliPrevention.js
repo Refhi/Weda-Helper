@@ -86,7 +86,7 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
             addLine([state.data.updatedAt, fetched].filter(Boolean).join(" — "), { fontSize: "x-small", color: "#757575" });
         }
         if (state.data.ineligible) {
-            addLine("Patient non éligible", {});
+            addLine("Le bouton « Suivi Prévention » n'a pas été détecté dans l'espace pro. Patient inéligible ou bug chez Ameli.", {});
             return;
         }
         if (!state.data.items.length) {
