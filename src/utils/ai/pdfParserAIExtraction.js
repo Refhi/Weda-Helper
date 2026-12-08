@@ -216,7 +216,8 @@ async function submitAttachmentToAI(fileId, fullText, urlPDF = null, possibleDoc
     // La date de naissance et le nom du patient ne servent pas à renseigner un document : on ne les demande pas.
     const fieldsToAsk = await listFieldsToAsk({}, fullModeEnabled, ['dateOfBirth', 'nameMatches']);
     const chatApi = await prepareChatApi(fullModeEnabled);
-    if (!chatApi) return;
+    // Demande explicite de l'utilisateur et aucun repli possible : on l'informe (erreur affichée par summarizeAttachment).
+    if (!chatApi) throw new Error("Assistant IA indisponible : aucun modèle joignable (vérifiez l'URL et que le serveur est démarré).");
 
     const sendToChatApi = await buildChainLauncher(chatApi, 'renommerPieceJointe', {
         toolName: 'renseignerDocument', fieldsToAsk, fullModeEnabled, fullText, urlPDF, possibleDocumentTypes,
@@ -239,8 +240,8 @@ async function listFieldsToAsk(extractedData, fullModeEnabled, excludedKeys = []
 
 /**
  * Renvoie l'API du chat IA prête à recevoir une demande (génération en cours arrêtée, conversation vierge),
- * ou null si l'assistant est désactivé, sans connexion à un modèle, ou indisponible. En mode complet, échoue vite en lançant une erreur
- * pour que l'appelant puisse le gérer explicitement (annuler la procédure, avertir l'utilisateur).
+ * ou null si l'assistant est désactivé, sans connexion à un modèle, ou indisponible : l'appelant se rabat alors
+ * sur l'analyse classique (regex/datamatrix, puis recherche du patient), sans interrompre la manipulation.
  */
 async function prepareChatApi(fullModeEnabled) {
     // Assistant IA désactivé : le client de chat n'est jamais publié, inutile d'attendre son timeout.
@@ -249,10 +250,10 @@ async function prepareChatApi(fullModeEnabled) {
         return null;
     }
 
-    // Aucun serveur/modèle joignable : inutile d'attendre le chat ni le délai du modèle, on échoue tout de suite.
+    // Aucun serveur/modèle joignable : inutile d'attendre le chat ni le délai du modèle. On renvoie null (même en
+    // mode complet) pour que l'appelant se rabatte sur l'analyse classique (regex/datamatrix) sans interrompre la manip.
     if (!await recheckServerAvailability().catch(() => false)) {
-        console.warn('[pdfParserAIExtraction] Aucune connexion détectée avec un modèle IA : arrêt immédiat de la complétion IA.');
-        if (fullModeEnabled) throw new Error('Aucune connexion avec un modèle IA');
+        console.warn('[pdfParserAIExtraction] Aucune connexion détectée avec un modèle IA : repli sur l\'analyse classique.');
         return null;
     }
 
@@ -262,13 +263,7 @@ async function prepareChatApi(fullModeEnabled) {
         new Promise(resolve => setTimeout(() => resolve(null), waitTimeout))
     ]);
     if (!chatApi) {
-        const msg = fullModeEnabled
-            ? '[pdfParserAIExtraction] Mode complet activé mais client de chat IA indisponible : arrêt rapide de la complétion IA.'
-            : '[pdfParserAIExtraction] Client de chat IA indisponible (désactivé ou non chargé), poursuite sans complétion IA.';
-        console.warn(msg);
-        // En mode complet, échouer rapidement en rejetant pour que l'appelant puisse gérer l'échec
-        // explicitement (par ex. annuler la procédure ou avertir l'utilisateur).
-        if (fullModeEnabled) throw new Error('Client IA indisponible en mode complet');
+        console.warn('[pdfParserAIExtraction] Client de chat IA indisponible (désactivé ou non chargé), repli sur l\'analyse classique.');
         return null;
     }
 
