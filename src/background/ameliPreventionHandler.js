@@ -245,17 +245,28 @@
         throw new Error("Chargement de la page ameli trop long : " + lastState);
     }
 
+    let registryQueue = Promise.resolve();
+    /** Modifie le registre patient -> onglet ameli en série : évite que deux patients simultanés s'écrasent mutuellement. */
+    function updateRegistry(fn) {
+        const result = registryQueue.then(async () => {
+            const tabs = (await chrome.storage.session.get(TAB_ID_KEY))[TAB_ID_KEY] || {};
+            const value = await fn(tabs);
+            await chrome.storage.session.set({ [TAB_ID_KEY]: tabs });
+            return value;
+        });
+        registryQueue = result.catch(() => { });
+        return result;
+    }
+
     /** Un onglet ameli dédié par patient : réutilise l'onglet mémorisé pour ce patient s'il existe encore, sinon en crée un en arrière-plan. */
     async function getTab(patientId) {
-        const tabs = (await chrome.storage.session.get(TAB_ID_KEY))[TAB_ID_KEY] || {};
-        const existing = tabs[patientId] !== undefined ? await chrome.tabs.get(tabs[patientId]).catch(() => null) : null;
-        if (existing) return existing.id;
-        const tab = await chrome.tabs.create({ url: "about:blank", active: false });
-        // Relecture juste avant l'écriture : plusieurs patients peuvent créer leur onglet en même temps
-        const latest = (await chrome.storage.session.get(TAB_ID_KEY))[TAB_ID_KEY] || {};
-        latest[patientId] = tab.id;
-        await chrome.storage.session.set({ [TAB_ID_KEY]: latest });
-        return tab.id;
+        return updateRegistry(async (tabs) => {
+            const existing = tabs[patientId] !== undefined ? await chrome.tabs.get(tabs[patientId]).catch(() => null) : null;
+            if (existing) return existing.id;
+            const tab = await chrome.tabs.create({ url: "about:blank", active: false });
+            tabs[patientId] = tab.id;
+            return tab.id;
+        });
     }
 
     const execute = async (tabId, func, args = []) => {
@@ -264,11 +275,29 @@
         return results[0]?.result;
     };
 
+    async function closeTab(tabId, patientId) {
+        reportsByTab.delete(tabId);
+        await updateRegistry(async (tabs) => { if (tabs[patientId] === tabId) delete tabs[patientId]; });
+        await chrome.tabs.remove(tabId).catch(() => { });
+    }
+
+    /** Ferme l'onglet ameli à la fin, sauf si l'utilisateur doit s'y connecter. */
     async function runPrevention(nir, patientId, report) {
-        const prefix = "Weda-Helper - Prévention : ";
         const tabId = await getTab(patientId);
         reportsByTab.set(tabId, report);
         console.log(LOG, "onglet ameli", tabId);
+        let keepOpen = false;
+        try {
+            const result = await runPreventionInTab(tabId, nir, report);
+            keepOpen = !!result.error && /Connexion à l'espace pro ameli nécessaire/.test(result.error);
+            return result;
+        } finally {
+            if (!keepOpen) await closeTab(tabId, patientId);
+        }
+    }
+
+    async function runPreventionInTab(tabId, nir, report) {
+        const prefix = "Weda-Helper - Prévention : ";
 
         report(`Ouverture de l'espace pro ameli (étape 1/3)`);
         await navigate(tabId, START_URL);
