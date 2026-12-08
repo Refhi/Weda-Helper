@@ -11,6 +11,7 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 
 ### Imports de masse
 - [#810](https://github.com/Refhi/Weda-Helper/issues/810) - fiabilisation du passage initial (certains documents étaient parfois shuntés trop rapidement)
+- Si le modèle d’IA est indisponible, l’échec est désormais instantané, ce qui évite les attentes inutiles.
 
 ### Messagerie sécurisée : (hotfix)
 - l’utilisateur peut de nouveau facilement changer le patient automatiquement sélectionné

@@ -239,13 +239,20 @@ async function listFieldsToAsk(extractedData, fullModeEnabled, excludedKeys = []
 
 /**
  * Renvoie l'API du chat IA prête à recevoir une demande (génération en cours arrêtée, conversation vierge),
- * ou null si l'assistant est désactivé ou indisponible. En mode complet, échoue vite en lançant une erreur
+ * ou null si l'assistant est désactivé, sans connexion à un modèle, ou indisponible. En mode complet, échoue vite en lançant une erreur
  * pour que l'appelant puisse le gérer explicitement (annuler la procédure, avertir l'utilisateur).
  */
 async function prepareChatApi(fullModeEnabled) {
     // Assistant IA désactivé : le client de chat n'est jamais publié, inutile d'attendre son timeout.
     if (!await getOptionPromise('enableIAassistant')) {
         console.warn('[pdfParserAIExtraction] Assistant IA désactivé, poursuite sans complétion IA.');
+        return null;
+    }
+
+    // Aucun serveur/modèle joignable : inutile d'attendre le chat ni le délai du modèle, on échoue tout de suite.
+    if (!await recheckServerAvailability().catch(() => false)) {
+        console.warn('[pdfParserAIExtraction] Aucune connexion détectée avec un modèle IA : arrêt immédiat de la complétion IA.');
+        if (fullModeEnabled) throw new Error('Aucune connexion avec un modèle IA');
         return null;
     }
 
