@@ -157,7 +157,8 @@ function attachHoverInfo(element, {
         clearTimeout(showTimer);
         clearTimeout(hideTimer);
         hideTimer = setTimeout(() => {
-            if (!isPointerInside()) hide();
+            if (isPointerInside()) scheduleHide();
+            else hide();
         }, hideDelay);
     }
 
