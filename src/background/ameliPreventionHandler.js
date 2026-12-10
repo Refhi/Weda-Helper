@@ -10,6 +10,8 @@
 (function () {
     const AMELI_ORIGIN = "https://espacepro.ameli.fr/*";
     const START_URL = "https://espacepro.ameli.fr/page-accueil-ihm/";
+    // Toute page de l'espace pro (hors écran de connexion, sur un autre sous-domaine) : la connexion est réussie
+    const PRO_SPACE_PREFIX = "https://espacepro.ameli.fr/";
     const PREVENTION_URL = "https://espacepro.ameli.fr/ispp/";
     const TAB_ID_KEY = "ameliPreventionTabId";
     const LOG = "[ameliPrevention]";
@@ -219,7 +221,7 @@
      * Navigue et attend la fin du chargement en interrogeant l'état de l'onglet (plus fiable que les évènements
      * onUpdated, qui peuvent manquer lors de redirections). Chaque changement d'état est journalisé.
      */
-    async function navigate(tabId, url, { strict = false, timeout = 45000 } = {}) {
+    async function navigate(tabId, url, { timeout = 45000 } = {}) {
         console.log(LOG, "navigation vers", url);
         await chrome.tabs.update(tabId, { url });
         const start = Date.now();
@@ -238,8 +240,6 @@
             // Sans état "loading" vu, on laisse 1,5 s au navigateur pour démarrer la navigation (évite de lire l'ancienne page)
             if (tab.status === "complete" && (seenLoading || Date.now() - start > 1500)) {
                 console.log(LOG, "chargement terminé :", tab.url);
-                // Strict : une redirection (ex. page de connexion) est une erreur ; sinon l'étape suivante la détecte
-                if (strict && !tab.url?.startsWith(url)) throw new Error(`Redirection inattendue vers ${tab.url} (connexion perdue ?).`);
                 return;
             }
         }
@@ -295,12 +295,32 @@
     }
 
     /**
-     * Étape 1 : saisie du NIR. Si la connexion n'est pas établie, l'onglet reste ouvert (titre « 🔑🔒 Login Nécessaire »)
-     * et on le surveille jusqu'au retour sur la page d'accueil ameli (LOGIN_TIMEOUT), puis on reprend la saisie.
+     * Met la récupération en pause sur la page de connexion (titre « 🔑🔒 Login Nécessaire ») et attend que l'espace pro
+     * soit de nouveau accessible, quelle que soit la page de retour (accueil, /ispp/...) (LOGIN_TIMEOUT).
+     * Renvoie false si le délai est dépassé.
+     */
+    async function waitForLoginReturn(tabId, report) {
+        report("Connexion à l'espace pro ameli nécessaire : connectez-vous dans l'onglet « 🔑🔒 Login Nécessaire » (5 min max)");
+        await execute(tabId, installTools, ["🔑🔒 Login Nécessaire"]).catch(() => { });
+        const deadline = Date.now() + LOGIN_TIMEOUT;
+        while (Date.now() <= deadline) {
+            await sleep(1000);
+            const tab = await chrome.tabs.get(tabId).catch(() => null);
+            if (!tab) throw new Error("L'onglet ameli a été fermé.");
+            if (tab.status === "complete" && tab.url?.startsWith(PRO_SPACE_PREFIX)) {
+                report("Connexion détectée, reprise de la récupération (étape 1/3)");
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Étape 1 : saisie du NIR. Si la connexion n'est pas établie, la récupération est mise en pause (@see waitForLoginReturn)
+     * puis la saisie reprend.
      */
     async function submitNirWithLogin(tabId, nir, prefix, report) {
         await navigate(tabId, START_URL);
-        let deadline = 0;
         for (;;) {
             let login;
             try {
@@ -315,39 +335,36 @@
                 login = { error: "login" };
             }
             if (login?.error !== "login") return login;
-            if (!deadline) {
-                deadline = Date.now() + LOGIN_TIMEOUT;
-                report("Connexion à l'espace pro ameli nécessaire : connectez-vous dans l'onglet « 🔑🔒 Login Nécessaire » (5 min max)");
-            }
-            await execute(tabId, installTools, ["🔑🔒 Login Nécessaire"]).catch(() => { });
-            // Attente du retour sur la page d'accueil ameli
-            for (;;) {
-                if (Date.now() > deadline) return { error: "loginTimeout" };
-                await sleep(1000);
-                const tab = await chrome.tabs.get(tabId).catch(() => null);
-                if (!tab) throw new Error("L'onglet ameli a été fermé.");
-                if (tab.status === "complete" && tab.url?.startsWith(START_URL)) break;
-            }
-            report("Connexion détectée, reprise de la récupération (étape 1/3)");
+            if (!await waitForLoginReturn(tabId, report)) return { error: "loginTimeout" };
+            // Le retour de connexion peut tomber sur une autre page que l'accueil : on repart toujours de l'accueil
+            await navigate(tabId, START_URL);
         }
     }
 
     async function runPreventionInTab(tabId, nir, report) {
         const prefix = "Weda-Helper - Prévention : ";
+        const loginTimeoutError = { error: "Connexion à l'espace pro ameli non effectuée en 5 minutes : réessayez." };
 
-        report(`Ouverture de l'espace pro ameli (étape 1/3)`);
-        const login = await submitNirWithLogin(tabId, nir, prefix, report);
-        if (login?.error === "loginTimeout") {
-            return { error: "Connexion à l'espace pro ameli non effectuée en 5 minutes : réessayez." };
-        }
-        if (login?.error) {
-            await execute(tabId, installTools, [prefix + "patient introuvable"]);
-            return { data: { ineligible: true, items: [], fetchedAt: Date.now() } };
+        for (;;) {
+            report(`Ouverture de l'espace pro ameli (étape 1/3)`);
+            const login = await submitNirWithLogin(tabId, nir, prefix, report);
+            if (login?.error === "loginTimeout") return loginTimeoutError;
+            if (login?.error) {
+                await execute(tabId, installTools, [prefix + "patient introuvable"]);
+                return { data: { ineligible: true, items: [], fetchedAt: Date.now() } };
+            }
+
+            console.log(LOG, "patient identifié, navigation vers", PREVENTION_URL);
+            report("Patient trouvé, chargement du suivi prévention (étape 3/3)");
+            await navigate(tabId, PREVENTION_URL);
+            const tab = await chrome.tabs.get(tabId).catch(() => null);
+            if (!tab) throw new Error("L'onglet ameli a été fermé.");
+            if (tab.url?.startsWith(PREVENTION_URL)) break;
+            // Connexion perdue entre l'étape 1 et l'étape 3 : pause puis reprise depuis l'étape 1
+            console.log(LOG, "redirection vers", tab.url, "(connexion perdue ?)");
+            if (!await waitForLoginReturn(tabId, report)) return loginTimeoutError;
         }
 
-        console.log(LOG, "patient identifié, navigation vers", PREVENTION_URL);
-        report("Patient trouvé, chargement du suivi prévention (étape 3/3)");
-        await navigate(tabId, PREVENTION_URL, { strict: true });
         await execute(tabId, installTools, [prefix + "chargement (3/3)"]);
         // Les arguments d'executeScript sont sérialisés : uniquement des données, jamais de fonctions
         const data = await execute(tabId, readIndicators, [{ load: prefix + "chargement (3/3)", read: prefix + "lecture" }]);
