@@ -517,8 +517,16 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'autoClickSuiteWeda', function (
             icon: 'history',
             duration: 3000
         });
+        // Animation de chargement sur le bouton, arrêtée quand il est remplacé par la suite
+        const animationChargement = boutonSuite.animate(
+            [{ opacity: 1 }, { opacity: 0.4 }, { opacity: 1 }],
+            { duration: 1000, iterations: Infinity }
+        );
         // Le bouton est remplacé une fois la suite chargée (ou timeout de sécurité)
-        observeDiseapearance(boutonSuite).then(() => { boutonEnCours = null; });
+        observeDiseapearance(boutonSuite).then(() => {
+            boutonEnCours = null;
+            animationChargement.cancel();
+        });
         boutonSuite.click();
     }, true);
 });
