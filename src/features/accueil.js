@@ -512,11 +512,7 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'autoClickSuiteWeda', function (
 
         console.log('[autoClickSuiteWeda] bas de l\'historique atteint, clic sur "Suite..."');
         boutonEnCours = boutonSuite;
-        sendWedaNotif({
-            message: "Bas de l'historique atteint : chargement de la suite des documents.",
-            icon: 'history',
-            duration: 3000
-        });
+        const texteInitial = boutonSuite.value;
         // Animation de chargement sur le bouton, arrêtée quand il est remplacé par la suite
         const animationChargement = boutonSuite.animate(
             [{ opacity: 1 }, { opacity: 0.4 }, { opacity: 1 }],
@@ -526,8 +522,15 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'autoClickSuiteWeda', function (
         observeDiseapearance(boutonSuite).then(() => {
             boutonEnCours = null;
             animationChargement.cancel();
+            boutonSuite.value = texteInitial;
+            boutonSuite.disabled = false;
+            boutonSuite.style.filter = '';
         });
         boutonSuite.click();
+        // Désactivé après le clic pour que le postback parte normalement
+        boutonSuite.value = 'Weda-Helper : Chargement en cours automatique';
+        boutonSuite.disabled = true;
+        boutonSuite.style.filter = 'grayscale(100%)';
     }, true);
 });
 
