@@ -24,6 +24,7 @@ const keyCommands = {
     'push_valider': push_valider,
     'push_annuler': push_annuler,
     'print_meds': function () {
+        if (printOrDownloadPopupDocumentIfOpen('print')) return;
         if (window.location.href.includes('/FolderMedical/PatientViewForm.aspx')) {
             startPrintAll();
         } else {
@@ -34,6 +35,7 @@ const keyCommands = {
         handlePrint({ printType: 'print', modelNumber: 1 });
     },
     'download_document': function () {
+        if (downloadPopupDocumentIfOpen()) return;
         handlePrint({ printType: 'download', modelNumber: 0 });
     },
     'download_document_bis': function () {

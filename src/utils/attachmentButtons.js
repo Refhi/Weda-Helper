@@ -138,10 +138,27 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'attachmentPrintDownloadButtons'
 });
 
 /**
- * Télécharge le document affiché dans l'iframe d'aperçu de la popup (pdf embarqué de la visionneuse CDA ou pdf classique)
- * @param {HTMLIFrameElement} frame
+ * Imprime ou télécharge le document affiché si on est dans la fenêtre PopUpViewBinaryForm.
+ * @param {'print'|'download'} printType
+ * @returns {boolean} true si on est dans cette fenêtre (le raccourci est alors traité)
  */
-async function downloadPopupDocument(frame) {
+function printOrDownloadPopupDocumentIfOpen(printType) {
+    if (!window.location.pathname.includes('/FolderMedical/PopUpViewBinaryForm.aspx')) return false;
+    const frame = document.querySelector('#ViewPdfDocumentUCForm1_iFrameViewFile');
+    if (frame) downloadPopupDocument(frame, printType);
+    return true;
+}
+
+function downloadPopupDocumentIfOpen() {
+    return printOrDownloadPopupDocumentIfOpen('download');
+}
+
+/**
+ * Imprime ou télécharge le document affiché dans l'iframe d'aperçu de la popup (pdf embarqué de la visionneuse CDA ou pdf classique)
+ * @param {HTMLIFrameElement} frame
+ * @param {'print'|'download'} [printType='download']
+ */
+async function downloadPopupDocument(frame, printType = 'download') {
     let url = null;
     if ((frame.getAttribute('src') || '').includes('CdaViewerForm.aspx')) {
         try {
@@ -157,7 +174,8 @@ async function downloadPopupDocument(frame) {
         sendWedaNotif({ message: "Impossible de récupérer le document à télécharger.", type: 'fail', icon: 'error' });
         return;
     }
-    await printOrDownloadUrl(url, 'download');
+    const handlingType = deduceHandlingType(printType, await getOptionPromise('RemoveLocalCompanionPrint'));
+    await printOrDownloadUrl(url, handlingType);
 }
 
 // Icône de téléchargement dans la popup d'aperçu d'un document : à côté de l'onglet "Métadonnées" de la
