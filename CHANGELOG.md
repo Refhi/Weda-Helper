@@ -21,6 +21,9 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 ### Popup :
 - Le kill-switch ne s’active que 5 minutes et peut être réactivé immédiatement via le bouton correspondant.
 
+### Ajouts :
+- implémentation d'un "piano" permettant la réalisation de consultations facilement à partir d'une check-liste. Pensé pour mon assistante, mais également détournable à terme pour créer des CR (coloscopies par exemple)
+
 ### Maintenance :
 - La gestion des popups d'information est maintenant centralisée et harmonisée.
 - les panneaux sont également harmonisés, avec une fiabilisation du redimentionnement
