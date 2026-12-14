@@ -51,11 +51,26 @@ function addAttachmentButton(renameButton, { idPrefix, label, title, onClick }) 
         (previousButton?.closest('td') || renameCell).after(newCell);
     }
 
-    const syncStyle = () => { button.style.cssText = renameButton.style.cssText; };
-    syncStyle();
-    const attachmentContainer = renameButton.closest('.pja, .nsi') || renameCell;
-    attachmentContainer.addEventListener('mouseover', syncStyle);
-    attachmentContainer.addEventListener('mouseout', syncStyle);
+    if (stacked) {
+        const syncStyle = () => { button.style.cssText = renameButton.style.cssText; };
+        syncStyle();
+        const attachmentContainer = renameButton.closest('.pja, .nsi') || renameCell;
+        attachmentContainer.addEventListener('mouseover', syncStyle);
+        attachmentContainer.addEventListener('mouseout', syncStyle);
+    } else {
+        // Affichage au survol géré en CSS (la bascule de style de Weda ne suit pas nos boutons de façon fiable)
+        injectHoverStyle();
+    }
+}
+
+function injectHoverStyle() {
+    if (document.getElementById('Weda-Helper-attachment-buttons-style')) return;
+    const style = document.createElement('style');
+    style.id = 'Weda-Helper-attachment-buttons-style';
+    style.textContent = `
+        .bufi [data-attachment-button] { display: none !important; }
+        .bufi:hover [data-attachment-button] { display: block !important; }`;
+    document.head.appendChild(style);
 }
 
 /**
@@ -122,44 +137,68 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'attachmentPrintDownloadButtons'
     });
 });
 
-// Bouton de téléchargement dans la popup d'aperçu d'un document (visionneuse CDA ou pdf classique)
-addTweak('/FolderMedical/PopUpViewBinaryForm.aspx', 'attachmentPrintDownloadButtons', function () {
-    waitForElement({
-        selector: '#ViewPdfDocumentUCForm1_ButtonClose',
-        callback: (closeButtons) => closeButtons.forEach((closeButton) => {
-            if (document.getElementById('Weda-Helper-popup-download')) return;
-            const button = document.createElement('input');
-            button.type = 'button';
-            button.id = 'Weda-Helper-popup-download';
-            button.value = '⬇\uFE0E Télécharger';
-            button.title = 'Weda-Helper - Télécharge le document';
-            button.className = closeButton.className;
-            button.style.cssText = closeButton.style.cssText;
-            button.style.color = 'green';
-            button.addEventListener('click', async (event) => {
-                event.preventDefault();
-                const frame = document.querySelector('#ViewPdfDocumentUCForm1_iFrameViewFile');
-                if (!frame) return;
-                let url = null;
-                if ((frame.getAttribute('src') || '').includes('CdaViewerForm.aspx')) {
-                    try {
-                        const pdfFrame = await waitForCdaPdfFrame(() => frame.contentDocument, 10000);
-                        url = pdfFrame.src;
-                    } catch (e) {
-                        console.warn('[attachmentButtons] pas de pdf dans la visionneuse CDA :', e.message);
-                    }
-                } else {
-                    url = frame.src;
-                }
-                if (!url) {
-                    sendWedaNotif({ message: "Impossible de récupérer le document à télécharger.", type: 'fail', icon: 'error' });
-                    return;
-                }
-                await printOrDownloadUrl(url, 'download');
-            });
-            closeButton.after(button);
-        }),
-        triggerOnInit: true,
-        observerId: 'popupDownloadButton'
-    });
+/**
+ * Télécharge le document affiché dans l'iframe d'aperçu de la popup (pdf embarqué de la visionneuse CDA ou pdf classique)
+ * @param {HTMLIFrameElement} frame
+ */
+async function downloadPopupDocument(frame) {
+    let url = null;
+    if ((frame.getAttribute('src') || '').includes('CdaViewerForm.aspx')) {
+        try {
+            const pdfFrame = await waitForCdaPdfFrame(() => frame.contentDocument, 10000);
+            url = pdfFrame.src;
+        } catch (e) {
+            console.warn('[attachmentButtons] pas de pdf dans la visionneuse CDA :', e.message);
+        }
+    } else {
+        url = frame.src;
+    }
+    if (!url) {
+        sendWedaNotif({ message: "Impossible de récupérer le document à télécharger.", type: 'fail', icon: 'error' });
+        return;
+    }
+    await printOrDownloadUrl(url, 'download');
+}
+
+// Icône de téléchargement dans la popup d'aperçu d'un document : à côté de l'onglet "Métadonnées" de la
+// visionneuse CDA, ou sous la vignette du document pour un pdf classique
+addTweak('/FolderMedical/PopUpViewBinaryForm.aspx', 'attachmentPrintDownloadButtons', async function () {
+    const frame = await waitForElementInDocument(() => document, '#ViewPdfDocumentUCForm1_iFrameViewFile').catch(() => null);
+    if (!frame) return;
+
+    const createButton = (doc) => {
+        const button = doc.createElement('div');
+        button.id = 'Weda-Helper-popup-download';
+        button.textContent = '⬇\uFE0E';
+        button.title = 'Weda-Helper - Télécharge le document';
+        button.style.cssText = 'color: green; cursor: pointer; text-align: center; font-size: 20px; padding: 0 12px; align-self: center;';
+        button.addEventListener('click', (event) => {
+            event.preventDefault();
+            downloadPopupDocument(frame);
+        });
+        return button;
+    };
+
+    if ((frame.getAttribute('src') || '').includes('CdaViewerForm.aspx')) {
+        try {
+            const component = await waitForElementInDocument(() => frame.contentDocument, 'cda-viewer-pdf-component', 15000);
+            if (!frame.contentDocument.getElementById('Weda-Helper-popup-download')) {
+                const button = createButton(frame.contentDocument);
+                button.style.cssText += 'position: fixed; top: 6px; right: 24px; z-index: 1000; background: white; border-radius: 4px;';
+                component.after(button);
+            }
+        } catch (e) {
+            console.warn('[attachmentButtons] visionneuse CDA introuvable :', e.message);
+        }
+    } else {
+        waitForElement({
+            selector: '#UpdatePanelTrombino .trombinoSelected',
+            callback: (thumbnails) => thumbnails.forEach((thumbnail) => {
+                if (!document.getElementById('Weda-Helper-popup-download')) thumbnail.after(createButton(document));
+            }),
+            triggerOnInit: true,
+            observerId: 'popupDownloadButton'
+        });
+    }
 });
+
