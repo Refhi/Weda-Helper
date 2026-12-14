@@ -28,11 +28,15 @@ function pianoSplitLabel(text) {
     return { label, commentaire };
 }
 
-/** "libellé : texte inséré" → { label, template } (null s'il n'y a pas de libellé) */
+/**
+ * "libellé : texte inséré" → { label, template, isDefault } (null s'il n'y a pas de libellé).
+ * Un « * » après le libellé ("Affiché* : {item}") désigne le bouton par défaut du bloc.
+ */
 function pianoParseButton(line) {
     const cut = line.indexOf(":");
-    const label = (cut < 0 ? line : line.slice(0, cut)).trim();
-    return label ? { label, template: cut < 0 ? "" : line.slice(cut + 1).trim() } : null;
+    const raw = (cut < 0 ? line : line.slice(0, cut)).trim();
+    const label = raw.replace(/\s*\*$/, "");
+    return label ? { label, template: cut < 0 ? "" : line.slice(cut + 1).trim(), isDefault: label !== raw } : null;
 }
 
 /**
@@ -164,9 +168,10 @@ function pianoAssignBlock(buttons, spec, block) {
  *   (aucun, en début de texte) ou [-]   → lignes (item)
  *   [#] … [########] ou [# - ###]       → titres de ces niveaux
  *   : ou [:]                            → type_section
+ * Un « * » après le libellé d'un bouton le déclare par défaut pour son bloc ("Affiché* : {item}").
  * Un type sans bloc n'a pas de boutons. Un type décrit par plusieurs blocs prend le dernier.
  * L'ancien format JSON [[libellé, [template]], …] est lu comme un bloc de lignes.
- * @returns {{item: object[], type_section: object[], titre: Object<number, object[]>}}
+ * @returns {{item: object[], type_section: object[], titre: Object<number, object[]>}} (bouton = { label, template, isDefault })
  */
 function parsePianoButtons(text) {
     const buttons = { item: [], type_section: [], titre: {} };
@@ -209,19 +214,15 @@ function renderPianoTemplate(template, label) {
         .replace(/\{:\}/g, ":").replace(/\{,\}/g, ",").trim();
 }
 
-/**
- * Texte d'un titre ou type_section laissé en automatique : celui du premier bouton qui écrit quelque chose
- * (Affiché), ou « libellé : » si ce type n'a pas de boutons. Vide si aucun bouton n'écrit rien.
- */
-function pianoAutoText(entry, buttons) {
-    const list = pianoButtonsFor(buttons, entry);
-    const template = list.length ? list.find(b => b.template)?.template : "{item} :";
+/** Texte écrit par le bouton par défaut d'une ligne ; vide sans bouton par défaut, ou s'il n'écrit rien (ex. Caché). */
+function pianoDefaultText(entry, buttons) {
+    const template = pianoButtonsFor(buttons, entry).find(b => b.isDefault)?.template;
     return template ? renderPianoTemplate(template, entry.label) : "";
 }
 
 // ---------- 3. Lignes dans l'éditeur ----------
 
-const PIANO_AUTO = "auto"; // whState d'un titre / type_section écrit automatiquement (aucun bouton cliqué)
+const PIANO_DEFAULT = "default"; // whState d'un titre / type_section écrit par son bouton par défaut (aucun bouton cliqué)
 
 function pianoFindSlot(doc, key) {
     return doc.body.querySelector(`[data-wh-piano="${key}"]`);
@@ -256,16 +257,17 @@ function pianoWriteSlot(doc, key, text, state, keepText = false) {
 }
 
 /**
- * Un titre ou type_section laissé en automatique existe tant qu'au moins une de ses lignes existe.
- * Un choix explicite prime : Affiché (ligne écrite quoi qu'il arrive) ou Caché (jamais écrite).
+ * Tant qu'aucun bouton n'est cliqué sur un titre ou type_section, son bouton par défaut s'applique : le texte de ce
+ * bouton est écrit dès qu'au moins une de ses lignes existe, et retiré quand il n'y en a plus. Sans bouton par
+ * défaut (ou si celui-ci n'écrit rien), rien n'est écrit. Un clic prime : texte du bouton cliqué, ou rien (Caché).
  */
 function pianoSyncHeading(doc, model, buttons, entry) {
     if (pianoNrChoices.has(entry.key)) return;
     const slot = pianoFindSlot(doc, entry.key);
-    if (slot && slot.dataset.whState !== PIANO_AUTO) return;
+    if (slot && slot.dataset.whState !== PIANO_DEFAULT) return;
     const hasLine = Array.from(model.entries.values())
         .some(e => e.kind === "item" && e.ancestors.includes(entry.key) && pianoFindSlot(doc, e.key));
-    pianoWriteSlot(doc, entry.key, hasLine ? pianoAutoText(entry, buttons) : "", PIANO_AUTO, true);
+    pianoWriteSlot(doc, entry.key, hasLine ? pianoDefaultText(entry, buttons) : "", PIANO_DEFAULT, true);
 }
 
 // ---------- 4. Éditeur ciblé ----------
@@ -304,7 +306,7 @@ const PIANO_FIRST_ITEM_BTN = '.wh-piano-row[data-kind="item"] .wh-piano-btn';
 function getPianoChoice(doc, key) {
     const slot = pianoFindSlot(doc, key);
     if (!slot) return pianoNrChoices.get(key);
-    return slot.dataset.whState === PIANO_AUTO ? undefined : Number(slot.dataset.whState);
+    return slot.dataset.whState === PIANO_DEFAULT ? undefined : Number(slot.dataset.whState);
 }
 
 function applyPianoChoice(model, buttons, entry, index) {
@@ -316,7 +318,7 @@ function applyPianoChoice(model, buttons, entry, index) {
     pianoWriteSlot(doc, entry.key, text, index);
     pianoNrChoices.delete(entry.key);
     if (!cancel && !text) pianoNrChoices.set(entry.key, index);
-    // un titre ou type_section dont le choix est annulé retombe en automatique
+    // un titre ou type_section dont le choix est annulé retombe sur son bouton par défaut
     [...entry.ancestors, entry.key].forEach(key => {
         const heading = model.entries.get(key);
         if (heading.kind !== "item") pianoSyncHeading(doc, model, buttons, heading);
@@ -332,8 +334,11 @@ function refreshPianoPressed(panel, targetLabelEl) {
     panel.querySelectorAll(".wh-piano-row").forEach(row => {
         const choice = getPianoChoice(iframe.contentDocument, Number(row.dataset.key));
         row.querySelectorAll(".wh-piano-btn").forEach(btn => {
-            btn.setAttribute("aria-pressed", String(Number(btn.dataset.index) === choice));
-            btn.style.background = Number(btn.dataset.index) === choice ? "#cfe8ff" : "#fff";
+            const pressed = Number(btn.dataset.index) === choice;
+            // sans clic, le bouton par défaut est simplement mis en évidence (plus discret qu'un bouton enfoncé)
+            const isDefault = choice === undefined && btn.dataset.default === "true";
+            btn.setAttribute("aria-pressed", String(pressed));
+            btn.style.background = pressed ? "#cfe8ff" : isDefault ? "#eef6ff" : "#fff";
         });
     });
 }
@@ -376,7 +381,8 @@ function renderPianoSection(section, buttons) {
             el.className = "wh-piano-btn";
             el.dataset.index = buttonIndex;
             el.textContent = button.label;
-            el.title = `${button.label} (touche ${buttonIndex + 1})`;
+            el.title = `${button.label} (touche ${buttonIndex + 1})${button.isDefault ? ", par défaut" : ""}`;
+            if (button.isDefault) el.dataset.default = "true";
             el.style.cssText = "cursor:pointer;padding:2px 6px;border:1px solid #888;border-radius:3px;";
             row.append(el);
         });

@@ -5,16 +5,18 @@
 // [#] à [########] ou [# - ###] = titres de ces niveaux, [:] = type_section (ligne "xxx :" ou élément de liste avec sous-éléments).
 // Jetons : {item} = libellé de la ligne, {de} = "de " ou "d'" selon la première lettre du libellé,
 // {:} = ":" et {,} = "," (facultatifs, hérités de l'ancien format JSON).
+// Un "*" après le libellé d'un bouton le déclare par défaut pour son bloc : tant qu'aucun bouton n'est cliqué sur un titre ou
+// une type_section, son texte est écrit dès qu'une de ses lignes est renseignée (sans bouton par défaut, rien n'est écrit).
 const pianoButtonsDefault = `Présent : - {item}
 Absent : - pas {de}{item}
 NR :
 
 [# - ########]
-Affiché : {item} :
+Affiché* : {item} :
 Caché :
 
 [:]
-Affiché : {item} :
+Affiché* : {item} :
 Caché :
 `;
 
