@@ -26,6 +26,11 @@ function bindFloatingDragHandle(handleEl, {
 
     function onPointerMove(event) {
         if (event.pointerId !== pointerId) return;
+        // Bouton relâché sans que le pointerup ait été reçu (hors de la page, au-dessus d'un iframe…) : on termine le déplacement
+        if (event.buttons === 0) {
+            finishDrag();
+            return;
+        }
         const deltaX = event.clientX - pointerStartX;
         const deltaY = event.clientY - pointerStartY;
         if (!isDragging && (Math.abs(deltaX) > 4 || Math.abs(deltaY) > 4)) {
@@ -36,20 +41,25 @@ function bindFloatingDragHandle(handleEl, {
     }
 
     function stopTracking() {
+        if (pointerId !== null && handleEl.hasPointerCapture(pointerId)) handleEl.releasePointerCapture(pointerId);
         document.removeEventListener('pointermove', onPointerMove);
         document.removeEventListener('pointerup', onPointerUp);
         document.removeEventListener('pointercancel', onPointerUp);
         pointerId = null;
     }
 
-    function onPointerUp(event) {
-        if (event.pointerId !== pointerId) return;
+    function finishDrag() {
         stopTracking();
         if (isDragging) {
             const currentOffset = getStartRect();
             savePosition(applyPosition(currentOffset.right, currentOffset.bottom));
         }
         isDragging = false;
+    }
+
+    function onPointerUp(event) {
+        if (event.pointerId !== pointerId) return;
+        finishDrag();
     }
 
     function onPointerDown(event) {
@@ -61,6 +71,8 @@ function bindFloatingDragHandle(handleEl, {
         startBottom = offset.bottom;
         suppressClick = false;
         pointerId = event.pointerId;
+        // Les événements suivent la souris même si elle sort de la fenêtre ou passe au-dessus d'un iframe
+        handleEl.setPointerCapture(pointerId);
         document.addEventListener('pointermove', onPointerMove);
         document.addEventListener('pointerup', onPointerUp);
         document.addEventListener('pointercancel', onPointerUp);
@@ -113,6 +125,11 @@ function makeFloatingPanelResizable(element, { minWidth, minHeight, onResizeEnd 
 
     function onResizeMove(event) {
         if (event.pointerId !== pointerId || !startRect) return;
+        // Bouton relâché sans que le pointerup ait été reçu (hors de la page, au-dessus d'un iframe…) : on termine le redimensionnement
+        if (event.buttons === 0) {
+            finishResize();
+            return;
+        }
         const deltaX = event.clientX - startX;
         const deltaY = event.clientY - startY;
         const effectiveMinWidth = Math.min(minWidth, getViewportWidth());
@@ -143,6 +160,7 @@ function makeFloatingPanelResizable(element, { minWidth, minHeight, onResizeEnd 
 
     function stopResize() {
         if (pointerId === null) return;
+        if (element.hasPointerCapture(pointerId)) element.releasePointerCapture(pointerId);
         pointerId = null;
         startRect = null;
         direction = '';
@@ -154,11 +172,15 @@ function makeFloatingPanelResizable(element, { minWidth, minHeight, onResizeEnd 
         element.style.cursor = '';
     }
 
-    function onResizeUp(event) {
-        if (event.pointerId !== pointerId) return;
+    function finishResize() {
         const finalRect = element.getBoundingClientRect();
         stopResize();
         onResizeEnd(finalRect);
+    }
+
+    function onResizeUp(event) {
+        if (event.pointerId !== pointerId) return;
+        finishResize();
     }
 
     function onPointerMove(event) {
@@ -175,6 +197,8 @@ function makeFloatingPanelResizable(element, { minWidth, minHeight, onResizeEnd 
         event.stopPropagation();
         direction = nextDirection;
         pointerId = event.pointerId;
+        // Les événements suivent la souris même si elle sort de la fenêtre, pour que le pointerup ne soit pas perdu
+        element.setPointerCapture(pointerId);
         startX = event.clientX;
         startY = event.clientY;
         startRect = element.getBoundingClientRect();

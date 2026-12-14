@@ -23,6 +23,7 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 
 ### Maintenance :
 - La gestion des popups d'information est maintenant centralisée et harmonisée.
+- les panneaux sont également harmonisés, avec une fiabilisation du redimentionnement
 
 # [3.5] - Fix des impressions et diverses améliorations
 ### IA :

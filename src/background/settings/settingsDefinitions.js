@@ -592,6 +592,25 @@ var advancedDefaultSettings = [
             "longDescription": "Le dev principal de Weda-Helper a ajouté ce linter pour améliorer la mise en forme des consultations. En détail : il vérifie les espaces autour des tirets et des ':', et applique une majuscule sur les titres finissant par ':'. Cela supprime aussi les espaces et saut de ligne superflus.",
             "default": false
         }, {
+           "name": "consultationPiano",
+           "type": TYPE_BOOL,
+           "description": "Ajoute un bouton « Piano » à côté du linter pour composer une observation en cliquant sur Présent / Absent / NR.",
+           "longDescription": "Le piano affiche, section par section, les lignes de la source ci-dessous avec un bouton par choix. Chaque clic écrit (ou remplace, ou efface) uniquement la ligne correspondante dans la zone de texte de la consultation (au niveau du curseur pour un nouveau bloc, sinon dans le bloc déjà écrit) : vous pouvez modifier le texte à la main sans perturber l'outil. Clavier : la ligne active est surlignée (cliquez sur une ligne pour y placer le clavier), flèches pour naviguer, 1/2/3 pour choisir puis passer à la ligne suivante, Échap pour fermer. Ctrl+K fonctionne aussi.",
+           "default": false,
+           "subOptions": [{
+               "name": "consultationPianoSource",
+               "type": TYPE_LARGETEXT,
+               "description": "Texte source du piano (markdown).",
+               "longDescription": "Les titres « # » à « ######## » structurent le texte (le niveau le plus haut utilisé donne les sections du menu). Une ligne finissant par « : » ou un élément de liste qui a des sous-éléments = une sous-section. Chaque élément de liste sans enfant = une ligne de boutons. Le texte entre parenthèses devient une info-bulle et n'est pas écrit dans la consultation. Pour donner à une ligne (titre, sous-section ou élément) ses propres boutons, qui remplacent ceux de l'option suivante, ajoutez-les en fin de ligne entre crochets, séparés par « | », avec la même syntaxe que l'option suivante. Ex. : « - Fièvre [Oui : - {item} | Non : - pas {de}{item} | NR :] » ou « Signes fonctionnels : [Oui : {item} :] » (crochets après le « : » final). Les titres et sous-sections sont écrits dans la consultation selon leurs boutons (voir l'option suivante).",
+               "default": pianoSourceDefault
+           }, {
+               "name": "consultationPianoButtons",
+               "type": TYPE_LARGETEXT,
+               "description": "Boutons du piano (un bloc par type de ligne).",
+               "longDescription": "Une ligne par bouton, au format « libellé du bouton : texte inséré ». Dans le texte, {item} est remplacé par le libellé de la ligne et {de} par « de » ou « d' ». Sans texte (ex. « NR : »), le bouton n'écrit rien. Les boutons sont regroupés en blocs, chacun introduit par un en-tête : aucun en début de texte (ou « [-] ») pour les lignes ; « [#] » à « [########] », ou une plage « [# - ###] », pour les titres de ces niveaux (le nombre de # donne le niveau, les crochets sont facultatifs, et le bloc le plus précis l'emporte quel que soit l'ordre) ; « [:] » pour les sous-sections. Un « * » après le libellé d'un bouton le déclare par défaut pour son bloc (ex. « Affiché* : {item} : »). Pour un titre ou une sous-section, tant qu'aucun bouton n'est cliqué, le bouton par défaut s'applique : son texte est écrit dès qu'une de ses lignes est renseignée. Sans bouton par défaut, rien n'est écrit tant que vous ne cliquez pas sur un bouton qui écrit du texte. Un bouton sans texte (ex. « Caché : ») empêche l'apparition. Un type sans bloc n'a pas de boutons. L'ancien format JSON est toujours lu.",
+               "default": pianoButtonsDefault
+           }]
+        }, {
             "name": "autoScore2",
             "type": TYPE_BOOL,
             "description": "Affiche un bouton pour calculer le SCORE2 depuis la page de consultation.",

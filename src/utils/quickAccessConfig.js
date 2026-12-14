@@ -507,6 +507,12 @@ function returnQuickAccessConfig() {
             subItems: function (element) {
                 return generateInternalSubItems(element);
             }
+        },
+        'piano_observation': { // panneau du piano (consultationPiano.js)
+            selector: '#WHPianoPanel',
+            subItems: function (element) {
+                return generateInternalSubItems(element);
+            }
         }
     }
 
