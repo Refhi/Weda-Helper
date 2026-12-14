@@ -501,8 +501,13 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'autoClickSuiteWeda', function (
     // L'évènement scroll ne "bubble" pas : on l'écoute en phase de capture sur le document
     // pour survivre à un éventuel remplacement du conteneur par un postback.
     document.addEventListener('scroll', function (event) {
-        const scrollContainer = event.target;
-        if (!(scrollContainer instanceof Element) || !scrollContainer.matches(scrollSelector)) return;
+        let scrollContainer = event.target;
+        // Ascenseur sur la page complète : la cible est le document
+        if (scrollContainer === document) {
+            scrollContainer = document.scrollingElement || document.documentElement;
+        } else if (!(scrollContainer instanceof Element) || !scrollContainer.matches(scrollSelector)) {
+            return;
+        }
 
         const auBas = scrollContainer.scrollTop + scrollContainer.clientHeight >= scrollContainer.scrollHeight - marge;
         if (!auBas) return;
