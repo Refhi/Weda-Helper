@@ -153,11 +153,37 @@ addTweak('/FolderMedical/PopUpViewBinaryForm.aspx', '*dataScrapperFileHandlerUrl
 
     const pdfFrame = await waitForElementInDocument(() => document, '#ViewPdfDocumentUCForm1_iFrameViewFile').catch(() => null);
     const relativeSrc = pdfFrame?.getAttribute('src');
-    const url = relativeSrc ? new URL(relativeSrc, window.location.href).href : null;
+    let url = relativeSrc ? new URL(relativeSrc, window.location.href).href : null;
+    // Visionneuse CDA : l'URL de l'iframe est une page html, on récupère le pdf (ou le texte) qu'elle affiche
+    if (url && relativeSrc.includes('CdaViewerForm.aspx')) {
+        url = await extractCdaContentUrl(() => pdfFrame.contentDocument);
+    }
 
     window.opener.postMessage({ type: DATA_SCRAPPER_ATTACHMENT_URL_MESSAGE, url }, window.location.origin);
     window.close();
 });
+
+/**
+ * Extrait le contenu affiché par la visionneuse CDA : pdf embarqué (data URL) ou texte du document
+ * structuré (@see buildTextContentUrl).
+ * @param {() => Document|null|undefined} docGetter - Document de la visionneuse CDA
+ * @returns {Promise<string|null>}
+ */
+async function extractCdaContentUrl(docGetter) {
+    try {
+        const component = await waitForElementInDocument(docGetter, 'cda-viewer-pdf-component, cda-viewer-unsafe-component');
+        const content = component.tagName.toLowerCase() === 'cda-viewer-pdf-component'
+            ? await waitForCdaPdfFrame(docGetter)
+            : await waitForElementInDocument(() => component.shadowRoot, '.cda-content');
+        if (content.tagName === 'IFRAME') return await toDataUrl(content.src);
+        const header = docGetter().querySelector('.cda-header')?.innerText?.trim();
+        const body = (content.innerText || content.textContent || '').trim();
+        return body ? buildTextContentUrl(header ? `${header}\n\n${body}` : body) : null;
+    } catch (e) {
+        console.warn('[dataScrapperFileHandler] Contenu de la visionneuse CDA introuvable :', e);
+        return null;
+    }
+}
 
 /**
  * Variante de la popup pour la visionneuse CDA (CdaViewerForm.aspx, composants Angular à shadow DOM) :
@@ -170,23 +196,7 @@ addTweak('/Cda/CdaViewerForm.aspx', '*dataScrapperFileHandlerCdaRecovery', async
     if (!window.opener || !pendingFileId || pendingFileId !== currentFileId) return;
     console.log(`[dataScrapperFileHandler] CdaViewerForm détectée pour une demande en cours (id=${currentFileId}), extraction du contenu`);
 
-    let url = null;
-    try {
-        const component = await waitForElementInDocument(() => document, 'cda-viewer-pdf-component, cda-viewer-unsafe-component');
-        const content = component.tagName.toLowerCase() === 'cda-viewer-pdf-component'
-            ? await waitForCdaPdfFrame(() => document)
-            : await waitForElementInDocument(() => component.shadowRoot, '.cda-content');
-        if (content.tagName === 'IFRAME') {
-            url = await toDataUrl(content.src);
-        } else {
-            const header = document.querySelector('.cda-header')?.innerText?.trim();
-            const body = (content.innerText || content.textContent || '').trim();
-            url = body ? buildTextContentUrl(header ? `${header}\n\n${body}` : body) : null;
-        }
-    } catch (e) {
-        console.warn('[dataScrapperFileHandler] Contenu de la visionneuse CDA introuvable :', e);
-    }
-
+    const url = await extractCdaContentUrl(() => document);
     window.opener.postMessage({ type: DATA_SCRAPPER_ATTACHMENT_URL_MESSAGE, url }, window.location.origin);
     window.close();
 });

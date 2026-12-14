@@ -121,3 +121,45 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'attachmentPrintDownloadButtons'
         observerId: 'attachmentPrintDownloadButtons'
     });
 });
+
+// Bouton de téléchargement dans la popup d'aperçu d'un document (visionneuse CDA ou pdf classique)
+addTweak('/FolderMedical/PopUpViewBinaryForm.aspx', 'attachmentPrintDownloadButtons', function () {
+    waitForElement({
+        selector: '#ViewPdfDocumentUCForm1_ButtonClose',
+        callback: (closeButtons) => closeButtons.forEach((closeButton) => {
+            if (document.getElementById('Weda-Helper-popup-download')) return;
+            const button = document.createElement('input');
+            button.type = 'button';
+            button.id = 'Weda-Helper-popup-download';
+            button.value = '⬇\uFE0E Télécharger';
+            button.title = 'Weda-Helper - Télécharge le document';
+            button.className = closeButton.className;
+            button.style.cssText = closeButton.style.cssText;
+            button.style.color = 'green';
+            button.addEventListener('click', async (event) => {
+                event.preventDefault();
+                const frame = document.querySelector('#ViewPdfDocumentUCForm1_iFrameViewFile');
+                if (!frame) return;
+                let url = null;
+                if ((frame.getAttribute('src') || '').includes('CdaViewerForm.aspx')) {
+                    try {
+                        const pdfFrame = await waitForCdaPdfFrame(() => frame.contentDocument, 10000);
+                        url = pdfFrame.src;
+                    } catch (e) {
+                        console.warn('[attachmentButtons] pas de pdf dans la visionneuse CDA :', e.message);
+                    }
+                } else {
+                    url = frame.src;
+                }
+                if (!url) {
+                    sendWedaNotif({ message: "Impossible de récupérer le document à télécharger.", type: 'fail', icon: 'error' });
+                    return;
+                }
+                await printOrDownloadUrl(url, 'download');
+            });
+            closeButton.after(button);
+        }),
+        triggerOnInit: true,
+        observerId: 'popupDownloadButton'
+    });
+});

@@ -268,20 +268,60 @@ function loadUrlAndShowPrintDialog(iframe, url) {
  * Force le téléchargement direct d'un fichier à partir d'une URL.
  *
  * @param {string} url - L'URL du fichier à télécharger.
+ * @param {string} [fileName=''] - Nom du fichier (indispensable pour une URL data:, sans nom propre)
  */
-function triggerDirectDownload(url) {
+function triggerDirectDownload(url, fileName = '') {
     // On va contourner les restrictions de téléchargement en créant un élément 'a' caché
     // Ce dernier, quand cliqué, va déclencher le téléchargement du fichier via son attribut 'download'
     // Cela permet de télécharger le fichier sans modifier le manifest
     var link = document.createElement('a');
     link.href = url;
-    link.download = ''; // Pour forcer le téléchargement
+    link.download = fileName; // Pour forcer le téléchargement
     link.style.display = 'none';
     document.body.appendChild(link);
     link.click(); // Cela déclenche le téléchargement
     document.body.removeChild(link); // Suppression de l'élément 'a' après le téléchargement
 }
 
+
+/**
+ * Déduit un nom de fichier pour une URL data: : titre du pdf (/Title de ses métadonnées) ou "document".
+ * @param {string} url - URL data: (pdf en base64 ou texte brut)
+ * @returns {string}
+ */
+function getDataUrlFileName(url) {
+    if (url.startsWith('data:text/')) return 'document.txt';
+    let title = '';
+    try {
+        const base64 = url.slice(url.indexOf(',') + 1);
+        const raw = atob(decodeURIComponent(base64));
+        const match = raw.match(/\/Title\s*(\((?:\\.|[^\\)])*\)|<[0-9A-Fa-f\s]*>)/);
+        if (match) {
+            let value = match[1];
+            if (value.startsWith('<')) {
+                value = value.replace(/[<>\s]/g, '').replace(/../g, (h) => String.fromCharCode(parseInt(h, 16)));
+            } else {
+                value = value.slice(1, -1).replace(/\\([nrtbf]|[0-7]{1,3}|[\s\S])/g, (_, c) => {
+                    if (/^[0-7]+$/.test(c)) return String.fromCharCode(parseInt(c, 8));
+                    return { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' }[c] || c;
+                });
+            }
+            // UTF-16BE avec BOM, sinon PDFDocEncoding (assimilé à latin1)
+            if (value.startsWith('\xFE\xFF')) {
+                let decoded = '';
+                for (let i = 2; i + 1 < value.length; i += 2) {
+                    decoded += String.fromCharCode((value.charCodeAt(i) << 8) | value.charCodeAt(i + 1));
+                }
+                value = decoded;
+            }
+            title = value;
+        }
+    } catch (error) {
+        console.warn('[getDataUrlFileName] titre du pdf illisible :', error);
+    }
+    title = title.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim();
+    return `${title || 'document'}.pdf`;
+}
 
 /**
  * Imprime, envoie au Companion ou télécharge directement le document situé à une URL.
@@ -306,7 +346,7 @@ async function printOrDownloadUrl(url, handlingType) {
         if (!blob) return false;
         sendToCompanion('print', blob);
     } else if (handlingType === 'download') {
-        triggerDirectDownload(url);
+        triggerDirectDownload(url, url.startsWith('data:') ? getDataUrlFileName(url) : '');
     }
     return true;
 }
