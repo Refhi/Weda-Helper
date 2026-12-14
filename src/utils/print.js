@@ -324,14 +324,44 @@ function getDataUrlFileName(url) {
 }
 
 /**
+ * Préfixe le nom du fichier par "NOM Prénom DDN - date du document - ". Le patient est celui de la page
+ * courante, ou de la fenêtre ouvrante pour la popup de visualisation (qui n'a pas PatDk dans son URL).
+ * La date du document est celle fournie, sinon celle affichée par la popup (#LabelEvenementDate), sinon celle du jour.
+ * @param {string} currentName - Nom actuel du fichier (@see getDataUrlFileName)
+ * @param {string} [documentDate] - Date du document (AAAA-MM-JJ)
+ * @returns {Promise<string>}
+ */
+async function buildDownloadFileName(currentName, documentDate) {
+    let patientId = getCurrentPatientId();
+    if (!patientId) {
+        try {
+            patientId = window.opener?.location.search.match(/PatDk=(\d+)/)?.[1] || null;
+        } catch (e) { /* opener inaccessible */ }
+    }
+    const info = patientId ? await getPatientInfo(patientId) : null;
+    if (!info) return currentName;
+
+    const pad = (n) => String(n).padStart(2, '0');
+    const popupDate = document.querySelector('#LabelEvenementDate')?.textContent.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    const today = new Date();
+    const dateText = documentDate
+        || (popupDate && `${popupDate[3]}-${popupDate[2]}-${popupDate[1]}`)
+        || `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+    const birthDate = (info.dateOfBirth?.date || '').replace(/\//g, '-');
+    const patient = [info.lastName, info.firstNames, birthDate].filter(Boolean).join(' ');
+    return `${patient} - ${dateText} - ${currentName}`.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
  * Imprime, envoie au Companion ou télécharge directement le document situé à une URL.
  * Utilisé pour les courbes et les pièces jointes (@see attachmentButtons.js).
  *
  * @param {string} url - URL du document (même origine que Weda, ou data:/blob: dans le cas d'un pdf embarqué).
  * @param {string} handlingType - Type de traitement ('print', 'companion', 'download')
+ * @param {string} [documentDate] - Date du document (AAAA-MM-JJ) utilisée dans le nom du fichier téléchargé
  * @returns {Promise<boolean>} - False si le document n'a pas pu être récupéré
  */
-async function printOrDownloadUrl(url, handlingType) {
+async function printOrDownloadUrl(url, handlingType, documentDate) {
     if (handlingType === 'print') {
         // L'impression via iframe n'accepte que l'origine de Weda : un data: est converti en blob: (même origine)
         let printableUrl = url;
@@ -346,7 +376,8 @@ async function printOrDownloadUrl(url, handlingType) {
         if (!blob) return false;
         sendToCompanion('print', blob);
     } else if (handlingType === 'download') {
-        triggerDirectDownload(url, url.startsWith('data:') ? getDataUrlFileName(url) : '');
+        const fileName = url.startsWith('data:') ? await buildDownloadFileName(getDataUrlFileName(url), documentDate) : '';
+        triggerDirectDownload(url, fileName);
     }
     return true;
 }

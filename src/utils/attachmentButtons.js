@@ -86,6 +86,20 @@ async function getAttachmentPdfUrl(fileId) {
 }
 
 /**
+ * Date (AAAA-MM-JJ) d'une pièce jointe de l'historique, lue dans les ticks .NET du 3e argument de
+ * l'appel Fil(...) de son bloc au survol.
+ * @param {string} fileId
+ * @returns {string|undefined}
+ */
+function getAttachmentDate(fileId) {
+    const block = document.getElementById(`DLPJ${fileId}`)?.closest('.bufi');
+    const ticks = block?.getAttribute('onmouseover')?.match(/Fil\('\d+','\d+','(\d+)'/)?.[1];
+    if (!ticks) return undefined;
+    const date = new Date(Number((BigInt(ticks) - 621355968000000000n) / 10000n));
+    return isNaN(date) ? undefined : date.toISOString().slice(0, 10);
+}
+
+/**
  * Imprime ou télécharge une pièce jointe, avec les mêmes réglages que le reste de Weda-Helper
  * (@see handlePrint : impression navigateur ou via le Companion selon RemoveLocalCompanionPrint).
  * Appelée directement depuis un clic (@see getAttachmentPdfUrl).
@@ -103,7 +117,7 @@ async function printOrDownloadAttachment(fileId, printType) {
     // Le Companion n'imprime que des pdf : un document texte (visionneuse CDA) passe par le navigateur
     if (handlingType === 'companion' && isTextContentUrl(url)) handlingType = 'print';
 
-    const success = await printOrDownloadUrl(url, handlingType);
+    const success = await printOrDownloadUrl(url, handlingType, getAttachmentDate(fileId));
     if (!success) sendWedaNotif({ message: "Le document n'a pas pu être récupéré.", type: 'fail', icon: 'error' });
 }
 
