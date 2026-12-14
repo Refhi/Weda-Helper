@@ -595,7 +595,7 @@ var advancedDefaultSettings = [
            "name": "consultationPiano",
            "type": TYPE_BOOL,
            "description": "Ajoute un bouton « Piano » à côté du linter pour composer une observation en cliquant sur Présent / Absent / NR.",
-           "longDescription": "Le piano affiche, section par section, les lignes de la source ci-dessous avec un bouton par choix. Chaque clic écrit (ou remplace, ou efface) uniquement la ligne correspondante dans la zone de texte de la consultation : vous pouvez modifier le texte à la main sans perturber l'outil. Clavier : flèches pour naviguer, 1/2/3 pour choisir puis passer à la ligne suivante, Échap pour fermer. Ctrl+K fonctionne aussi.",
+           "longDescription": "Le piano affiche, section par section, les lignes de la source ci-dessous avec un bouton par choix. Chaque clic écrit (ou remplace, ou efface) uniquement la ligne correspondante dans la zone de texte de la consultation : vous pouvez modifier le texte à la main sans perturber l'outil. Clavier : la ligne active est surlignée (cliquez sur une ligne pour y placer le clavier), flèches pour naviguer, 1/2/3 pour choisir puis passer à la ligne suivante, Échap pour fermer. Ctrl+K fonctionne aussi.",
            "default": false,
            "subOptions": [{
                "name": "consultationPianoSource",

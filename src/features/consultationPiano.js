@@ -436,6 +436,36 @@ function handlePianoKey(event, panel, closePanel) {
     }
 }
 
+/**
+ * Rend visible où va le clavier : la ligne qui contient le bouton focalisé est surlignée, et le bouton cerclé.
+ * Le repère disparaît dès que le panneau perd le focus (clic dans l'éditeur, par exemple).
+ * @returns {{column: number}} colonne du dernier bouton focalisé, pour y revenir quand on clique sur une ligne
+ */
+function trackPianoFocus(panel) {
+    const state = { column: 0 };
+    let markedButton = null;
+    let markedRow = null;
+    const clear = () => {
+        if (markedButton) markedButton.style.outline = "";
+        if (markedRow) markedRow.style.cssText = markedRow.dataset.baseStyle;
+        markedButton = markedRow = null;
+    };
+    panel.addEventListener("focusin", event => {
+        clear();
+        if (!event.target.matches("button")) return;
+        markedButton = event.target;
+        markedButton.style.outline = "2px solid #1a73e8";
+        markedRow = markedButton.closest(".wh-piano-row");
+        if (!markedRow) return;
+        markedRow.dataset.baseStyle = markedRow.style.cssText;
+        markedRow.style.background = "#fff4c2";
+        markedRow.style.boxShadow = "inset 3px 0 0 #1a73e8";
+        state.column = Number(markedButton.dataset.index);
+    });
+    panel.addEventListener("focusout", clear);
+    return state;
+}
+
 function closePianoPanel() {
     closeFloatingWindow(PIANO_PANEL_ID);
 }
@@ -529,9 +559,16 @@ async function openPianoPanel() {
 
     const refresh = () => refreshPianoPressed(panel, targetLabel);
     element.addEventListener("keydown", event => handlePianoKey(event, panel, closePianoPanel));
+    const focusState = trackPianoFocus(panel);
     panel.addEventListener("click", event => {
         const btn = event.target.closest(".wh-piano-btn");
-        if (!btn) return;
+        if (!btn) {
+            // un clic sur une ligne (son libellé, par exemple) y place le clavier, sur la même colonne qu'avant
+            const row = event.target.closest(".wh-piano-row");
+            if (row?.querySelector(".wh-piano-btn")) pianoFocusButton(row, focusState.column);
+            return;
+        }
+        btn.focus({ preventScroll: true }); // certains navigateurs ne focalisent pas un bouton cliqué
         applyPianoChoice(model, buttons, model.entries.get(Number(btn.closest(".wh-piano-row").dataset.key)), Number(btn.dataset.index));
         refresh();
     });
