@@ -1,17 +1,27 @@
 // Valeurs par défaut du piano de consultation (cf. src/features/consultationPiano.js)
 
-// Format TYPE_JSON : [libellé du bouton, [template inséré dans la consultation]] (liste vide = rien n'est écrit).
+// Format TYPE_LARGETEXT : une ligne "libellé du bouton : texte inséré" par bouton (texte vide = rien n'est écrit).
+// Les boutons sont regroupés en blocs, chacun introduit par un en-tête : aucun (début du texte) ou [-] = lignes,
+// [#] à [########] ou [# - ###] = titres de ces niveaux, [:] = type_section (ligne "xxx :" ou élément de liste avec sous-éléments).
 // Jetons : {item} = libellé de la ligne, {de} = "de " ou "d'" selon la première lettre du libellé,
-// {:} = ":" et {,} = "," (caractères réservés par l'éditeur d'options).
-const pianoButtonsDefault = JSON.stringify([
-    ["Présent", ["- {item}"]],
-    ["Absent", ["- pas {de}{item}"]],
-    ["NR", []]
-]);
+// {:} = ":" et {,} = "," (facultatifs, hérités de l'ancien format JSON).
+const pianoButtonsDefault = `Présent : - {item}
+Absent : - pas {de}{item}
+NR :
 
-// Source markdown : "#" = section (menu déroulant), liste imbriquée ou ligne finissant par ":" = sous-titre,
+[# - ########]
+Affiché : {item} :
+Caché :
+
+[:]
+Affiché : {item} :
+Caché :
+`;
+
+// Source markdown : "#" à "########" = titres (le niveau le plus haut utilisé donne les sections du menu),
+// ligne finissant par ":" ou élément de liste avec sous-éléments = type_section,
 // chaque item de liste sans enfant = une ligne de boutons. Le texte entre parenthèses ou après " : " devient une info-bulle.
-const pianoSourceDefault = `### Appareil ORL
+const pianoSourceDefault = `# Appareil ORL
 
 - Signes fonctionnels :
   - Toux
@@ -24,7 +34,7 @@ const pianoSourceDefault = `### Appareil ORL
   - Dysosmie
   - Trismus (ne pas pouvoir ouvrir la bouche à cause des douleurs)
 
-### Appareil pulmonaire
+# Appareil pulmonaire
 
 - Signes fonctionnels :
   - Crachats / expectoration
@@ -36,7 +46,7 @@ const pianoSourceDefault = `### Appareil ORL
   - Désaturation
   - Tirage thoraco-abdominal
 
-### Appareil cardiovasculaire
+# Appareil cardiovasculaire
 
 - Signes fonctionnels :
   - Palpitations
@@ -49,7 +59,7 @@ const pianoSourceDefault = `### Appareil ORL
   - Trouble de la parole
   - Faiblesse d'un bras ou d'une jambe
 
-### Hyperthermie
+# Hyperthermie
 
 - Standard :
   - Frissons (trembler franchement sans pouvoir se retenir)
@@ -71,7 +81,7 @@ const pianoSourceDefault = `### Appareil ORL
   - Cris plaintifs, geignards
   - Troubles du tonus/de la coloration
 
-### Gynécologie
+# Gynécologie
 
 - Odeur
 - Aspect jaunâtre/verdâtre
@@ -81,14 +91,14 @@ const pianoSourceDefault = `### Appareil ORL
 - Hématurie
 - Douleurs du bas-ventre
 
-### Cutané
+# Cutané
 
 - Rougeur / plaque
 - Gonflement
 - Suintement
 - Éruption cutanée (boutons)
 
-### Urologie
+# Urologie
 
 - Tolérance :
   - Dysurie (difficulté à uriner, poussée, jet diminué)
@@ -105,7 +115,7 @@ const pianoSourceDefault = `### Appareil ORL
   - Odeur
   - Démangeaisons
 
-### Certificats médicaux
+# Certificats médicaux
 
 - Antécédents familiaux (infarctus, mort subite, AVC)
 - Palpitations

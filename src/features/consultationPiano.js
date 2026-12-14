@@ -1,8 +1,9 @@
 /**
  * @file consultationPiano.js
  * @description Piano d'observation : compose une observation en cliquant sur des boutons (Présent / Absent / NR…)
- * devant chaque ligne d'un texte source markdown (option consultationPianoSource).
- * Les boutons sont définis par l'option consultationPianoButtons (JSON).
+ * devant chaque ligne d'un texte source markdown (option consultationPianoSource), et des boutons plus discrets
+ * (Affiché / Caché…) devant ses titres (# à ########) et ses type_section (lignes « xxx : »).
+ * Les boutons de chaque type de ligne sont décrits par l'option consultationPianoButtons (un bloc par type).
  *
  * Principe : chaque ligne écrite dans l'éditeur est un <div data-wh-piano="clé"> indépendant.
  * L'éditeur est la seule source de vérité : l'utilisateur peut retoucher le texte, ajouter ses propres lignes
@@ -12,7 +13,7 @@
  * @requires consultation.js (getEditorIframeNumber), floatingPanelLayout.js (createFloatingWindow, closeFloatingWindow)
  */
 
-// ---------- 1. Source markdown -> modèle ----------
+// ---------- 1. Source markdown et boutons -> modèle ----------
 
 /**
  * Découpe "Libellé (info-bulle)" ou "Libellé : info-bulle" en { label, commentaire }.
@@ -29,14 +30,14 @@ function pianoSplitLabel(text) {
 
 /**
  * Chaque ligne du texte source devient un jeton. Les lignes sans type reconnu sont ignorées.
- * Ex. : "# Symptômes"            → { type: "titre", text: "Symptômes" }
+ * Ex. : "## Symptômes"           → { type: "titre", level: 2, text: "Symptômes" }
  *       "Signes fonctionnels :"  → { type: "type_section", text: "Signes fonctionnels :" }
  *       "  - Thoracique"         → { type: "item", indent: 2, text: "Thoracique" }
  */
 function pianoTokenize(markdown) {
     return markdown.split(/\r?\n/).map(raw => {
-        const titre = raw.match(/^#+\s*(.+?)\s*$/);
-        if (titre) return { type: "titre", text: titre[1] };
+        const titre = raw.match(/^(#{1,8})(?!#)\s*(.+?)\s*$/);
+        if (titre) return { type: "titre", level: titre[1].length, text: titre[2] };
         const item = raw.match(/^(\s*)[-*]\s+(.+?)\s*$/);
         if (item) return { type: "item", indent: item[1].length, text: item[2] };
         const typeSection = raw.trim();
@@ -46,7 +47,10 @@ function pianoTokenize(markdown) {
 
 /**
  * @returns {{sections: {titre: string, entries: object[]}[], entries: Map<number, object>}}
- * entry = { key, kind: "head" | "item", label, commentaire, head (clé du sous-titre parent ou null) }
+ * entry = { key, kind: "titre" | "type_section" | "item", level (titres seulement), label, commentaire,
+ *           ancestors (clés des titres et type_section englobants, du plus haut au plus bas) }
+ * section = un titre du plus haut niveau présent dans le source. entries = ses lignes dans l'ordre du texte,
+ * son propre titre en premier, titres de niveau inférieur et type_section compris.
  * Ex. : le texte suivant
  *   # Symptômes
  *   Signes fonctionnels :
@@ -55,54 +59,120 @@ function pianoTokenize(markdown) {
  *   - Douleurs
  *     - Thoracique
  *     - Abdominale
+ *   ## Examen
+ *   - Fièvre
  * donne une section "Symptômes" avec :
- *   1 head "Signes fonctionnels" (head null)
- *   2 item "Toux" (head 1)
- *   3 item "Fièvre" commentaire "> 38°" (head 1)
- *   4 head "Douleurs" (head 1), car il a des sous-éléments
- *   5 item "Thoracique" (head 4)
- *   6 item "Abdominale" (head 4)
+ *   1 titre "Symptômes" (niveau 1)
+ *   2 type_section "Signes fonctionnels" (ancestors [1])
+ *   3 item "Toux" (ancestors [1, 2])
+ *   4 item "Fièvre" commentaire "> 38°" (ancestors [1, 2])
+ *   5 type_section "Douleurs" (ancestors [1, 2]), car il a des sous-éléments
+ *   6 item "Thoracique" (ancestors [1, 2, 5])
+ *   7 item "Abdominale" (ancestors [1, 2, 5])
+ *   8 titre "Examen" (niveau 2, ancestors [1])
+ *   9 item "Fièvre" (ancestors [1, 8])
  */
 function parsePianoSource(markdown) {
     const sections = [];
     const entries = new Map();
+    const tokens = pianoTokenize(markdown);
+    const topLevel = Math.min(...tokens.filter(t => t.type === "titre").map(t => t.level));
     let section = null;
-    let typeSectionHead = null; // sous-titre introduit par une ligne "xxx :" hors liste
-    let stack = []; // sous-titres issus de l'imbrication de la liste : { indent, key }
+    let titres = []; // titres englobants : { level, key }
+    let typeSection = null; // type_section introduit par une ligne "xxx :" hors liste
+    let stack = []; // type_section issus de l'imbrication de la liste : { indent, key }
 
-    function addEntry(kind, text, head) {
-        const entry = { key: entries.size + 1, kind, head, ...pianoSplitLabel(text) };
+    function addEntry(kind, text, ancestors, level) {
+        const entry = { key: entries.size + 1, kind, level, ancestors, ...pianoSplitLabel(text) };
         entries.set(entry.key, entry);
         section.entries.push(entry);
         return entry;
     }
+    const currentAncestors = () => [...titres.map(t => t.key), ...(typeSection ? [typeSection] : []), ...stack.map(s => s.key)];
 
-    const tokens = pianoTokenize(markdown);
     tokens.forEach((token, i) => {
         if (token.type === "titre") {
-            section = { titre: token.text, entries: [] };
-            sections.push(section);
-            typeSectionHead = null;
+            if (token.level === topLevel) {
+                section = { titre: pianoSplitLabel(token.text).label, entries: [] };
+                sections.push(section);
+                titres = [];
+            } else if (!section) {
+                return;
+            }
+            typeSection = null;
             stack = [];
+            while (titres.length && titres[titres.length - 1].level >= token.level) titres.pop();
+            titres.push({ level: token.level, key: addEntry("titre", token.text, currentAncestors(), token.level).key });
         } else if (!section) {
             return;
         } else if (token.type === "type_section") {
-            typeSectionHead = addEntry("head", token.text, null).key;
+            typeSection = null;
             stack = [];
+            typeSection = addEntry("type_section", token.text, currentAncestors()).key;
         } else {
-            // ferme les sous-titres de même niveau ou plus profonds que cet élément
+            // ferme les type_section de même niveau ou plus profonds que cet élément
             while (stack.length && stack[stack.length - 1].indent >= token.indent) stack.pop();
-            const head = stack.length ? stack[stack.length - 1].key : typeSectionHead;
+            const ancestors = currentAncestors();
             const next = tokens[i + 1];
-            // un élément suivi d'éléments plus indentés devient un sous-titre (non cliquable)
+            // un élément suivi d'éléments plus indentés devient un type_section (sans ligne de boutons « item »)
             if (next && next.type === "item" && next.indent > token.indent) {
-                stack.push({ indent: token.indent, key: addEntry("head", token.text, head).key });
+                stack.push({ indent: token.indent, key: addEntry("type_section", token.text, ancestors).key });
             } else {
-                addEntry("item", token.text, head);
+                addEntry("item", token.text, ancestors);
             }
         }
     });
     return { sections, entries };
+}
+
+/** Attribue `block` au type de ligne désigné par l'en-tête `spec` (texte entre crochets, ou ":"). */
+function pianoAssignBlock(buttons, spec, block) {
+    if (spec === ":") {
+        buttons.type_section = block;
+    } else if (/^[-*]$/.test(spec)) {
+        buttons.item = block;
+    } else {
+        const range = spec.match(/^(#{1,8})(?:\s*-\s*(#{1,8}))?$/);
+        if (!range) throw new Error(`en-tête de bloc inconnu : [${spec}]`);
+        for (let level = range[1].length; level <= (range[2] || range[1]).length; level++) buttons.titre[level] = block;
+    }
+}
+
+/**
+ * Texte de l'option consultationPianoButtons → boutons de chaque type de ligne ({ label, template }).
+ * Une ligne "libellé : texte inséré" = un bouton. Les boutons sont regroupés en blocs, chacun introduit par un en-tête :
+ *   (aucun, en début de texte) ou [-]   → lignes (item)
+ *   [#] … [########] ou [# - ###]       → titres de ces niveaux
+ *   : ou [:]                            → type_section
+ * Un type sans bloc n'a pas de boutons. Un type décrit par plusieurs blocs prend le dernier.
+ * L'ancien format JSON [[libellé, [template]], …] est lu comme un bloc de lignes.
+ * @returns {{item: object[], type_section: object[], titre: Object<number, object[]>}}
+ */
+function parsePianoButtons(text) {
+    const buttons = { item: [], type_section: [], titre: {} };
+    if (/^\s*\[\s*\[|^\s*\[\s*\]\s*$/.test(text)) {
+        JSON.parse(text).forEach(([label, templates]) => buttons.item.push({ label, template: templates[0] || "" }));
+        return buttons;
+    }
+    let block = buttons.item;
+    text.split(/\r?\n/).forEach(raw => {
+        const line = raw.trim();
+        if (!line) return;
+        const header = line === ":" ? [line, ":"] : line.match(/^\[(.*)\]$/);
+        if (header) {
+            block = [];
+            pianoAssignBlock(buttons, header[1].trim(), block);
+            return;
+        }
+        const cut = line.indexOf(":");
+        const label = (cut < 0 ? line : line.slice(0, cut)).trim();
+        if (label) block.push({ label, template: cut < 0 ? "" : line.slice(cut + 1).trim() });
+    });
+    return buttons;
+}
+
+function pianoButtonsFor(buttons, entry) {
+    return (entry.kind === "titre" ? buttons.titre[entry.level] : buttons[entry.kind]) || [];
 }
 
 // ---------- 2. Texte produit ----------
@@ -119,11 +189,19 @@ function renderPianoTemplate(template, label) {
         .replace(/\{:\}/g, ":").replace(/\{,\}/g, ",").trim();
 }
 
-function pianoHeadText(entry) {
-    return `${pianoLowerFirst(entry.label)} :`;
+/**
+ * Texte d'un titre ou type_section laissé en automatique : celui du premier bouton qui écrit quelque chose
+ * (Affiché), ou « libellé : » si ce type n'a pas de boutons. Vide si aucun bouton n'écrit rien.
+ */
+function pianoAutoText(entry, buttons) {
+    const list = pianoButtonsFor(buttons, entry);
+    const template = list.length ? list.find(b => b.template)?.template : "{item} :";
+    return template ? renderPianoTemplate(template, entry.label) : "";
 }
 
 // ---------- 3. Lignes dans l'éditeur ----------
+
+const PIANO_AUTO = "auto"; // whState d'un titre / type_section écrit automatiquement (aucun bouton cliqué)
 
 function pianoFindSlot(doc, key) {
     return doc.body.querySelector(`[data-wh-piano="${key}"]`);
@@ -157,12 +235,17 @@ function pianoWriteSlot(doc, key, text, state, keepText = false) {
     slot.textContent = text;
 }
 
-/** Le sous-titre n'existe que si au moins une de ses lignes existe */
-function pianoSyncHead(doc, model, headKey) {
-    if (headKey === null) return;
+/**
+ * Un titre ou type_section laissé en automatique existe tant qu'au moins une de ses lignes existe.
+ * Un choix explicite prime : Affiché (ligne écrite quoi qu'il arrive) ou Caché (jamais écrite).
+ */
+function pianoSyncHeading(doc, model, buttons, entry) {
+    if (pianoNrChoices.has(entry.key)) return;
+    const slot = pianoFindSlot(doc, entry.key);
+    if (slot && slot.dataset.whState !== PIANO_AUTO) return;
     const hasLine = Array.from(model.entries.values())
-        .some(e => e.kind === "item" && e.head === headKey && pianoFindSlot(doc, e.key));
-    pianoWriteSlot(doc, headKey, hasLine ? pianoHeadText(model.entries.get(headKey)) : "", 0, true);
+        .some(e => e.kind === "item" && e.ancestors.includes(entry.key) && pianoFindSlot(doc, e.key));
+    pianoWriteSlot(doc, entry.key, hasLine ? pianoAutoText(entry, buttons) : "", PIANO_AUTO, true);
 }
 
 // ---------- 4. Éditeur ciblé ----------
@@ -195,11 +278,13 @@ function watchPianoEditors(onChange) {
 // ---------- 5. Panneau ----------
 
 const PIANO_PANEL_ID = "WHPianoPanel";
-const pianoNrChoices = new Map(); // choix sans texte (ex. NR) : rien dans l'éditeur pour s'en souvenir
+const pianoNrChoices = new Map(); // choix sans texte (ex. NR, Caché) : rien dans l'éditeur pour s'en souvenir
+const PIANO_FIRST_ITEM_BTN = '.wh-piano-row[data-kind="item"] .wh-piano-btn';
 
 function getPianoChoice(doc, key) {
     const slot = pianoFindSlot(doc, key);
-    return slot ? Number(slot.dataset.whState) : pianoNrChoices.get(key);
+    if (!slot) return pianoNrChoices.get(key);
+    return slot.dataset.whState === PIANO_AUTO ? undefined : Number(slot.dataset.whState);
 }
 
 function applyPianoChoice(model, buttons, entry, index) {
@@ -207,11 +292,15 @@ function applyPianoChoice(model, buttons, entry, index) {
     if (!iframe) return;
     const doc = iframe.contentDocument;
     const cancel = getPianoChoice(doc, entry.key) === index;
-    const text = cancel ? "" : renderPianoTemplate(buttons[index].template, entry.label);
+    const text = cancel ? "" : renderPianoTemplate(pianoButtonsFor(buttons, entry)[index].template, entry.label);
     pianoWriteSlot(doc, entry.key, text, index);
     pianoNrChoices.delete(entry.key);
     if (!cancel && !text) pianoNrChoices.set(entry.key, index);
-    pianoSyncHead(doc, model, entry.head);
+    // un titre ou type_section dont le choix est annulé retombe en automatique
+    [...entry.ancestors, entry.key].forEach(key => {
+        const heading = model.entries.get(key);
+        if (heading.kind !== "item") pianoSyncHeading(doc, model, buttons, heading);
+    });
     recordMetrics({ clicks: 1, drags: 1 });
 }
 
@@ -229,45 +318,51 @@ function refreshPianoPressed(panel, targetLabelEl) {
     });
 }
 
+function pianoRowStyle(entry, topLevel) {
+    const base = "display:flex;align-items:center;gap:4px;";
+    if (entry.kind === "item") return base + "margin:2px 0;";
+    if (entry.kind === "type_section") return base + "font-weight:bold;margin:8px 0 2px;";
+    if (entry.level === topLevel) return base + "font-weight:bold;margin:10px 0 4px;padding-bottom:2px;border-bottom:1px solid #ccc;";
+    return base + `font-weight:bold;margin:8px 0 2px;padding-left:${(entry.level - topLevel) * 6}px;`;
+}
+
 function renderPianoSection(section, buttons) {
     const sectionEl = document.createElement("section");
-    const titre = document.createElement("h4");
-    titre.textContent = section.titre;
-    titre.style.cssText = "margin:10px 0 4px;padding-bottom:2px;border-bottom:1px solid #ccc;";
-    sectionEl.append(titre);
-    const body = sectionEl;
-    const itemsByHead = new Set(section.entries.filter(e => e.kind === "item").map(e => e.head));
-    section.entries.forEach(entry => {
-        if (entry.kind === "head") {
-            if (!itemsByHead.has(entry.key)) return;
-            const head = document.createElement("div");
-            head.textContent = entry.label;
-            head.style.cssText = "font-weight:bold;margin:8px 0 2px;";
-            body.append(head);
-            return;
-        }
+    const topLevel = section.entries[0].level;
+    // titres et type_section n'ayant aucune ligne en dessous ne sont pas affichés (sauf le titre de la section)
+    const withItems = new Set(section.entries.filter(e => e.kind === "item").flatMap(e => e.ancestors));
+    section.entries.forEach((entry, index) => {
+        const isItem = entry.kind === "item";
+        if (!isItem && index > 0 && !withItems.has(entry.key)) return;
         const row = document.createElement("div");
         row.className = "wh-piano-row";
         row.dataset.key = entry.key;
+        row.dataset.kind = entry.kind;
         row.setAttribute("role", "group");
         row.setAttribute("aria-label", entry.label);
-        row.style.cssText = "display:flex;align-items:center;gap:4px;margin:2px 0;";
+        row.style.cssText = pianoRowStyle(entry, topLevel);
         const label = document.createElement("span");
         label.textContent = entry.label;
         label.title = entry.commentaire;
         label.style.cssText = "flex:1;";
+        if (entry.kind === "titre") {
+            label.setAttribute("role", "heading");
+            label.setAttribute("aria-level", entry.level);
+        }
         row.append(label);
-        buttons.forEach((button, index) => {
+        pianoButtonsFor(buttons, entry).forEach((button, buttonIndex) => {
             const el = document.createElement("button");
             el.type = "button";
             el.className = "wh-piano-btn";
-            el.dataset.index = index;
+            el.dataset.index = buttonIndex;
             el.textContent = button.label;
-            el.title = `${button.label} (touche ${index + 1})`;
-            el.style.cssText = "cursor:pointer;padding:2px 6px;border:1px solid #888;border-radius:3px;";
+            el.title = `${button.label} (touche ${buttonIndex + 1})`;
+            el.style.cssText = isItem
+                ? "cursor:pointer;padding:2px 6px;border:1px solid #888;border-radius:3px;"
+                : "cursor:pointer;padding:0 5px;border:1px solid #bbb;border-radius:3px;font-size:11px;font-weight:normal;color:#444;";
             row.append(el);
         });
-        body.append(row);
+        sectionEl.append(row);
     });
     return sectionEl;
 }
@@ -278,7 +373,7 @@ function pianoFocusButton(row, column) {
     (buttons[column] || buttons[buttons.length - 1]).focus();
 }
 
-function handlePianoKey(event, panel, model, buttons, closePanel) {
+function handlePianoKey(event, panel, closePanel) {
     if (event.ctrlKey || event.altKey || event.metaKey) return; // laisse passer Ctrl+K et les raccourcis Weda-Helper
     if (event.key === "Escape") {
         event.preventDefault();
@@ -294,8 +389,9 @@ function handlePianoKey(event, panel, model, buttons, closePanel) {
     }
     const btn = event.target.closest(".wh-piano-btn");
     if (!btn) return;
-    const rows = Array.from(panel.querySelectorAll(".wh-piano-row"));
+    const rows = Array.from(panel.querySelectorAll(".wh-piano-row")).filter(r => r.querySelector(".wh-piano-btn"));
     const row = btn.closest(".wh-piano-row");
+    const rowButtons = row.querySelectorAll(".wh-piano-btn");
     const column = Number(btn.dataset.index);
     const rowIndex = rows.indexOf(row);
     const digit = Number(event.key);
@@ -308,10 +404,11 @@ function handlePianoKey(event, panel, model, buttons, closePanel) {
     if (moves[event.key]) {
         event.preventDefault();
         moves[event.key]();
-    } else if (digit >= 1 && digit <= buttons.length) {
+    } else if (digit >= 1 && digit <= rowButtons.length) {
         event.preventDefault();
-        row.querySelectorAll(".wh-piano-btn")[digit - 1].click();
-        pianoFocusButton(rows[rowIndex + 1] || row, digit - 1);
+        rowButtons[digit - 1].click();
+        // les titres et type_section se règlent à la souris ou aux flèches : le raccourci passe à la ligne suivante
+        pianoFocusButton(rows.slice(rowIndex + 1).find(r => r.dataset.kind === "item") || row, digit - 1);
     }
 }
 
@@ -328,10 +425,8 @@ async function openPianoPanel() {
     let model, buttons;
     try {
         model = parsePianoSource(await getOptionPromise("consultationPianoSource"));
-        // format TYPE_JSON : [[libellé, [template]], ...]
-        buttons = JSON.parse(await getOptionPromise("consultationPianoButtons"))
-            .map(([label, templates]) => ({ label, template: templates[0] || "" }));
-        if (!buttons.length) throw new Error("liste de boutons vide");
+        buttons = parsePianoButtons(await getOptionPromise("consultationPianoButtons"));
+        if (!buttons.item.length) throw new Error("aucun bouton pour les lignes (bloc sans en-tête au début de la liste)");
     } catch (e) {
         console.warn("[consultationPiano] Options invalides :", e);
         alert("Piano : options invalides (voir les options de Weda-Helper).\n" + e.message);
@@ -392,7 +487,7 @@ async function openPianoPanel() {
             highlightNav(index);
             const top = body.scrollTop + sectionEl.getBoundingClientRect().top - body.getBoundingClientRect().top;
             body.scrollTo({ top, behavior: "smooth" });
-            sectionEl.querySelector(".wh-piano-btn")?.focus({ preventScroll: true });
+            sectionEl.querySelector(PIANO_FIRST_ITEM_BTN)?.focus({ preventScroll: true });
         });
         navButtons.push(navButton);
         nav.append(navButton);
@@ -409,7 +504,7 @@ async function openPianoPanel() {
     panel.append(targetLabel, layout);
 
     const refresh = () => refreshPianoPressed(panel, targetLabel);
-    element.addEventListener("keydown", event => handlePianoKey(event, panel, model, buttons, closePianoPanel));
+    element.addEventListener("keydown", event => handlePianoKey(event, panel, closePianoPanel));
     panel.addEventListener("click", event => {
         const btn = event.target.closest(".wh-piano-btn");
         if (!btn) return;
@@ -420,7 +515,7 @@ async function openPianoPanel() {
     watchPianoEditors(refresh);
     refresh();
     updateNavFromScroll();
-    panel.querySelector(".wh-piano-btn")?.focus();
+    panel.querySelector(PIANO_FIRST_ITEM_BTN)?.focus();
 }
 
 function togglePianoPanel() {

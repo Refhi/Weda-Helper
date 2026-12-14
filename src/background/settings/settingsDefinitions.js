@@ -601,13 +601,13 @@ var advancedDefaultSettings = [
                "name": "consultationPianoSource",
                "type": TYPE_LARGETEXT,
                "description": "Texte source du piano (markdown).",
-               "longDescription": "Un titre « # » = une section. Une liste imbriquée (ou une ligne finissant par « : » suivie d'une liste) = un sous-titre, écrit dans la consultation seulement si au moins une de ses lignes est renseignée. Chaque item sans enfant = une ligne de boutons. Le texte entre parenthèses devient une info-bulle et n'est pas écrit dans la consultation.",
+               "longDescription": "Les titres « # » à « ######## » structurent le texte (le niveau le plus haut utilisé donne les sections du menu). Une ligne finissant par « : » ou un élément de liste qui a des sous-éléments = une sous-section. Chaque élément de liste sans enfant = une ligne de boutons. Le texte entre parenthèses devient une info-bulle et n'est pas écrit dans la consultation. Les titres et sous-sections sont écrits dans la consultation dès qu'une de leurs lignes est renseignée, sauf si vous cliquez sur leurs propres boutons (voir l'option suivante).",
                "default": pianoSourceDefault
            }, {
                "name": "consultationPianoButtons",
-               "type": TYPE_JSON,
-               "description": "Boutons du piano.",
-               "longDescription": "Une ligne par bouton, au format « libellé du bouton : texte inséré ». Dans le texte, {item} est remplacé par le libellé de la ligne et {de} par « de » ou « d' ». Sans texte (ex. « NR : »), le bouton n'écrit rien. Les caractères « : » et « , » étant réservés, écrivez {:} et {,} dans le texte. Exemple de bouton supplémentaire : « ? : {item} {:} ? ».",
+               "type": TYPE_LARGETEXT,
+               "description": "Boutons du piano (un bloc par type de ligne).",
+               "longDescription": "Une ligne par bouton, au format « libellé du bouton : texte inséré ». Dans le texte, {item} est remplacé par le libellé de la ligne et {de} par « de » ou « d' ». Sans texte (ex. « NR : »), le bouton n'écrit rien. Les boutons sont regroupés en blocs, chacun introduit par un en-tête : aucun en début de texte (ou « [-] ») pour les lignes ; « [#] » à « [########] », ou une plage « [# - ###] », pour les titres de ces niveaux ; « [:] » pour les sous-sections. Pour un titre ou une sous-section, un bouton sans texte (ex. « Caché : ») l'empêche d'apparaître. Sans clic, il apparaît dès qu'une de ses lignes est renseignée. Un type sans bloc n'a pas de boutons. L'ancien format JSON est toujours lu.",
                "default": pianoButtonsDefault
            }]
         }, {
