@@ -149,27 +149,39 @@ function parsePianoSource(markdown) {
     return { sections, entries };
 }
 
-/** Attribue `block` au type de ligne désigné par l'en-tête `spec` (texte entre crochets, ou ":"). */
-function pianoAssignBlock(buttons, spec, block) {
+/**
+ * Attribue `block` au type de ligne désigné par l'en-tête `spec`. Pour les titres, un bloc plus précis (moins de niveaux)
+ * l'emporte sur un bloc plus large quel que soit l'ordre ; à précision égale, le dernier l'emporte.
+ * `widths` mémorise, par niveau de titre, le nombre de niveaux du bloc retenu.
+ */
+function pianoAssignBlock(buttons, widths, spec, block) {
     if (spec === ":") {
         buttons.type_section = block;
     } else if (/^[-*]$/.test(spec)) {
         buttons.item = block;
     } else {
         const range = spec.match(/^(#{1,8})(?:\s*-\s*(#{1,8}))?$/);
-        if (!range) throw new Error(`en-tête de bloc inconnu : [${spec}]`);
-        for (let level = range[1].length; level <= (range[2] || range[1]).length; level++) buttons.titre[level] = block;
+        if (!range) throw new Error(`en-tête de bloc inconnu : ${spec}`);
+        const from = range[1].length;
+        const to = (range[2] || range[1]).length;
+        for (let level = from; level <= to; level++) {
+            if (widths[level] !== undefined && widths[level] < to - from + 1) continue;
+            buttons.titre[level] = block;
+            widths[level] = to - from + 1;
+        }
     }
 }
 
 /**
  * Texte de l'option consultationPianoButtons → boutons de chaque type de ligne ({ label, template }).
- * Une ligne "libellé : texte inséré" = un bouton. Les boutons sont regroupés en blocs, chacun introduit par un en-tête :
+ * Une ligne "libellé : texte inséré" = un bouton. Les boutons sont regroupés en blocs, chacun introduit par un en-tête
+ * (les crochets sont facultatifs) :
  *   (aucun, en début de texte) ou [-]   → lignes (item)
- *   [#] … [########] ou [# - ###]       → titres de ces niveaux
+ *   ## ou [##], # - ### ou [# - ###]    → titres de ces niveaux (le nombre de # donne le niveau)
  *   : ou [:]                            → type_section
  * Un « * » après le libellé d'un bouton le déclare par défaut pour son bloc ("Affiché* : {item}").
- * Un type sans bloc n'a pas de boutons. Un type décrit par plusieurs blocs prend le dernier.
+ * Un type sans bloc n'a pas de boutons. Pour les titres, le bloc le plus précis l'emporte (## avant # - ########,
+ * quel que soit l'ordre) ; sinon le dernier bloc.
  * L'ancien format JSON [[libellé, [template]], …] est lu comme un bloc de lignes.
  * @returns {{item: object[], type_section: object[], titre: Object<number, object[]>}} (bouton = { label, template, isDefault })
  */
@@ -179,14 +191,16 @@ function parsePianoButtons(text) {
         JSON.parse(text).forEach(([label, templates]) => buttons.item.push({ label, template: templates[0] || "" }));
         return buttons;
     }
+    const widths = {};
     let block = buttons.item;
     text.split(/\r?\n/).forEach(raw => {
         const line = raw.trim();
         if (!line) return;
-        const header = line === ":" ? [line, ":"] : line.match(/^\[(.*)\]$/);
+        const bare = /^(:|[-*]|#{1,8}(\s*-\s*#{1,8})?)$/.test(line);
+        const header = bare ? [line, line] : line.match(/^\[(.*)\]$/);
         if (header) {
             block = [];
-            pianoAssignBlock(buttons, header[1].trim(), block);
+            pianoAssignBlock(buttons, widths, header[1].trim(), block);
             return;
         }
         const button = pianoParseButton(line);
@@ -228,20 +242,68 @@ function pianoFindSlot(doc, key) {
     return doc.body.querySelector(`[data-wh-piano="${key}"]`);
 }
 
-function pianoInsertSlot(doc, slot, key) {
-    const slots = Array.from(doc.body.querySelectorAll("[data-wh-piano]"));
-    const next = slots.find(s => Number(s.dataset.whPiano) > key);
-    if (next) next.before(slot);
-    else if (slots.length) slots[slots.length - 1].after(slot);
-    else doc.body.append(slot);
-    // Le <br> seul laissé en début de champ par l'éditeur n'a plus lieu d'être une fois une ligne ajoutée
-    const leading = Array.from(doc.body.childNodes).find(n => n.nodeType !== Node.TEXT_NODE || n.textContent.trim());
-    if (leading?.nodeName === "BR") leading.remove();
+const PIANO_BLOCK_TAGS = /^(DIV|P|H[1-6]|UL|OL|TABLE|BLOCKQUOTE|PRE)$/;
+
+function pianoSlotKey(slot) {
+    return Number(slot.dataset.whPiano);
 }
 
-/** Crée ou remplace la ligne `key` ; un texte vide la supprime. keepText : ne pas écraser une ligne existante. */
-function pianoWriteSlot(doc, key, text, state, keepText = false) {
-    let slot = pianoFindSlot(doc, key);
+/**
+ * Insère `slot` au niveau du curseur de l'éditeur : après la ligne qui le contient, et après le bloc du piano qui
+ * suit éventuellement cette ligne (sans le couper). Sans curseur dans l'éditeur, à la fin.
+ */
+function pianoInsertAtCaret(doc, slot) {
+    const body = doc.body;
+    const selection = doc.getSelection();
+    const range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
+    if (!range || !body.contains(range.startContainer)) {
+        body.append(slot);
+        return;
+    }
+    if (range.startContainer === body) {
+        body.insertBefore(slot, body.childNodes[range.startOffset] || null);
+        return;
+    }
+    let end = range.startContainer;
+    while (end.parentNode !== body) end = end.parentNode;
+    // texte courant : la ligne se termine au prochain <br> (ou au prochain bloc)
+    if (!PIANO_BLOCK_TAGS.test(end.nodeName)) {
+        while (end.nextSibling && end.nodeName !== "BR" && !PIANO_BLOCK_TAGS.test(end.nextSibling.nodeName)) end = end.nextSibling;
+    }
+    while (end.nextSibling?.dataset?.whPiano !== undefined) end = end.nextSibling;
+    end.after(slot);
+}
+
+/**
+ * Place la nouvelle ligne de `entry` dans l'éditeur :
+ * - un titre ou type_section : juste avant sa première ligne déjà écrite ;
+ * - une ligne dont un titre ou type_section englobant est déjà écrit : dans son bloc, selon l'ordre du source ;
+ * - sinon (nouveau bloc) : au niveau du curseur.
+ */
+function pianoInsertSlot(doc, model, entry, slot) {
+    const slots = Array.from(doc.body.querySelectorAll("[data-wh-piano]"));
+    const hasAncestor = (s, key) => model.entries.get(pianoSlotKey(s))?.ancestors.includes(key);
+    const firstChild = entry.kind === "item" ? null : slots.find(s => hasAncestor(s, entry.key));
+    const parentSlot = [...entry.ancestors].reverse().map(key => pianoFindSlot(doc, key)).find(Boolean);
+    if (firstChild) {
+        firstChild.before(slot);
+    } else if (parentSlot) {
+        const group = slots.filter(s => hasAncestor(s, pianoSlotKey(parentSlot)));
+        const next = group.find(s => pianoSlotKey(s) > entry.key);
+        if (next) next.before(slot);
+        else (group[group.length - 1] || parentSlot).after(slot);
+    } else {
+        pianoInsertAtCaret(doc, slot);
+    }
+    // Le <br> seul laissé dans un champ vide par l'éditeur n'a plus lieu d'être une fois une ligne ajoutée
+    const others = Array.from(doc.body.childNodes).filter(n =>
+        n.dataset?.whPiano === undefined && (n.nodeType !== Node.TEXT_NODE || n.textContent.trim()));
+    if (others.length === 1 && others[0].nodeName === "BR") others[0].remove();
+}
+
+/** Crée ou remplace la ligne de `entry` ; un texte vide la supprime. keepText : ne pas écraser une ligne existante. */
+function pianoWriteSlot(doc, model, entry, text, state, keepText = false) {
+    let slot = pianoFindSlot(doc, entry.key);
     if (!text) {
         if (slot) slot.remove();
         return;
@@ -249,8 +311,8 @@ function pianoWriteSlot(doc, key, text, state, keepText = false) {
     if (slot && keepText) return;
     if (!slot) {
         slot = doc.createElement("div");
-        slot.dataset.whPiano = key;
-        pianoInsertSlot(doc, slot, key);
+        slot.dataset.whPiano = entry.key;
+        pianoInsertSlot(doc, model, entry, slot);
     }
     slot.dataset.whState = state;
     slot.textContent = text;
@@ -266,8 +328,8 @@ function pianoSyncHeading(doc, model, buttons, entry) {
     const slot = pianoFindSlot(doc, entry.key);
     if (slot && slot.dataset.whState !== PIANO_DEFAULT) return;
     const hasLine = Array.from(model.entries.values())
-        .some(e => e.kind === "item" && e.ancestors.includes(entry.key) && pianoFindSlot(doc, e.key));
-    pianoWriteSlot(doc, entry.key, hasLine ? pianoDefaultText(entry, buttons) : "", PIANO_DEFAULT, true);
+        .some(e => e.ancestors.includes(entry.key) && pianoFindSlot(doc, e.key));
+    pianoWriteSlot(doc, model, entry, hasLine ? pianoDefaultText(entry, buttons) : "", PIANO_DEFAULT, true);
 }
 
 // ---------- 4. Éditeur ciblé ----------
@@ -315,11 +377,12 @@ function applyPianoChoice(model, buttons, entry, index) {
     const doc = iframe.contentDocument;
     const cancel = getPianoChoice(doc, entry.key) === index;
     const text = cancel ? "" : renderPianoTemplate(pianoButtonsFor(buttons, entry)[index].template, entry.label);
-    pianoWriteSlot(doc, entry.key, text, index);
+    pianoWriteSlot(doc, model, entry, text, index);
     pianoNrChoices.delete(entry.key);
     if (!cancel && !text) pianoNrChoices.set(entry.key, index);
-    // un titre ou type_section dont le choix est annulé retombe sur son bouton par défaut
-    [...entry.ancestors, entry.key].forEach(key => {
+    // un titre ou type_section dont le choix est annulé retombe sur son bouton par défaut ; du plus bas au plus haut,
+    // car un titre existe tant qu'une ligne (ou un sous-titre) existe en dessous
+    [entry.key, ...[...entry.ancestors].reverse()].forEach(key => {
         const heading = model.entries.get(key);
         if (heading.kind !== "item") pianoSyncHeading(doc, model, buttons, heading);
     });
@@ -354,15 +417,12 @@ function pianoRowStyle(entry, topLevel) {
 function renderPianoSection(section, buttons) {
     const sectionEl = document.createElement("section");
     const topLevel = section.entries[0].level;
-    // titres et type_section n'ayant aucune ligne en dessous ne sont pas affichés (sauf le titre de la section)
-    const withItems = new Set(section.entries.filter(e => e.kind === "item").flatMap(e => e.ancestors));
-    section.entries.forEach((entry, index) => {
-        const isItem = entry.kind === "item";
-        if (!isItem && index > 0 && !withItems.has(entry.key)) return;
+    section.entries.forEach(entry => {
         const row = document.createElement("div");
         row.className = "wh-piano-row";
         row.dataset.key = entry.key;
         row.dataset.kind = entry.kind;
+        if (entry.level) row.dataset.level = entry.level;
         row.setAttribute("role", "group");
         row.setAttribute("aria-label", entry.label);
         row.style.cssText = pianoRowStyle(entry, topLevel);
@@ -431,8 +491,10 @@ function handlePianoKey(event, panel, closePanel) {
     } else if (digit >= 1 && digit <= rowButtons.length) {
         event.preventDefault();
         rowButtons[digit - 1].click();
-        // les titres et type_section se règlent à la souris ou aux flèches : le raccourci passe à la ligne suivante
-        pianoFocusButton(rows.slice(rowIndex + 1).find(r => r.dataset.kind === "item") || row, digit - 1);
+        // le raccourci passe à la ligne suivante de même nature (ligne, type_section ou titre du même niveau) :
+        // les titres et type_section se règlent donc à la souris ou aux flèches depuis une ligne
+        const sameKind = r => r.dataset.kind === row.dataset.kind && r.dataset.level === row.dataset.level;
+        pianoFocusButton(rows.slice(rowIndex + 1).find(sameKind) || row, digit - 1);
     }
 }
 

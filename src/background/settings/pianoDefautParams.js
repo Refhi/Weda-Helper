@@ -25,7 +25,10 @@ Caché :
 // chaque item de liste sans enfant = une ligne de boutons. Le texte entre parenthèses ou après " : " devient une info-bulle.
 // Des boutons propres à une ligne (qui remplacent ceux de son type) se placent en fin de ligne, entre crochets, séparés par « | » :
 // "- Fièvre [Oui : - {item} | Non : - pas {de}{item} | NR :]"
-const pianoSourceDefault = `# Appareil ORL
+const pianoSourceDefault = `
+
+
+# Appareil ORL
 
 Signes fonctionnels :
 - Toux
