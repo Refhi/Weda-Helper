@@ -28,27 +28,47 @@ function pianoSplitLabel(text) {
     return { label, commentaire };
 }
 
+/** "libellé : texte inséré" → { label, template } (null s'il n'y a pas de libellé) */
+function pianoParseButton(line) {
+    const cut = line.indexOf(":");
+    const label = (cut < 0 ? line : line.slice(0, cut)).trim();
+    return label ? { label, template: cut < 0 ? "" : line.slice(cut + 1).trim() } : null;
+}
+
+/**
+ * Sépare les boutons personnalisés placés en fin de ligne, entre crochets et séparés par « | ».
+ * Ex. : "Fièvre [Oui : - {item} | Non : - pas {de}{item}]"
+ *       → { text: "Fièvre", buttons: [{ label: "Oui", template: "- {item}" }, { label: "Non", template: "- pas {de}{item}" }] }
+ * buttons vaut null sans crochets (ou s'ils sont vides) : la ligne garde alors les boutons de son type.
+ */
+function pianoExtractButtons(text) {
+    const match = text.match(/^(.*?)\s*\[([^\]]*)\]$/);
+    if (!match) return { text, buttons: null };
+    const buttons = match[2].split("|").map(part => pianoParseButton(part.trim())).filter(Boolean);
+    return { text: match[1], buttons: buttons.length ? buttons : null };
+}
+
 /**
  * Chaque ligne du texte source devient un jeton. Les lignes sans type reconnu sont ignorées.
- * Ex. : "## Symptômes"           → { type: "titre", level: 2, text: "Symptômes" }
- *       "Signes fonctionnels :"  → { type: "type_section", text: "Signes fonctionnels :" }
- *       "  - Thoracique"         → { type: "item", indent: 2, text: "Thoracique" }
+ * Ex. : "## Symptômes"           → { type: "titre", level: 2, text: "Symptômes", buttons: null }
+ *       "Signes fonctionnels :"  → { type: "type_section", text: "Signes fonctionnels :", buttons: null }
+ *       "  - Thoracique"         → { type: "item", indent: 2, text: "Thoracique", buttons: null }
  */
 function pianoTokenize(markdown) {
     return markdown.split(/\r?\n/).map(raw => {
         const titre = raw.match(/^(#{1,8})(?!#)\s*(.+?)\s*$/);
-        if (titre) return { type: "titre", level: titre[1].length, text: titre[2] };
+        if (titre) return { type: "titre", level: titre[1].length, ...pianoExtractButtons(titre[2]) };
         const item = raw.match(/^(\s*)[-*]\s+(.+?)\s*$/);
-        if (item) return { type: "item", indent: item[1].length, text: item[2] };
-        const typeSection = raw.trim();
-        return /:$/.test(typeSection) ? { type: "type_section", text: typeSection } : null;
+        if (item) return { type: "item", indent: item[1].length, ...pianoExtractButtons(item[2]) };
+        const typeSection = pianoExtractButtons(raw.trim());
+        return /:$/.test(typeSection.text) ? { type: "type_section", ...typeSection } : null;
     }).filter(Boolean);
 }
 
 /**
  * @returns {{sections: {titre: string, entries: object[]}[], entries: Map<number, object>}}
  * entry = { key, kind: "titre" | "type_section" | "item", level (titres seulement), label, commentaire,
- *           ancestors (clés des titres et type_section englobants, du plus haut au plus bas) }
+ *           buttons (boutons personnalisés de la ligne, ou null), ancestors (clés des titres et type_section englobants, du plus haut au plus bas) }
  * section = un titre du plus haut niveau présent dans le source. entries = ses lignes dans l'ordre du texte,
  * son propre titre en premier, titres de niveau inférieur et type_section compris.
  * Ex. : le texte suivant
@@ -82,8 +102,8 @@ function parsePianoSource(markdown) {
     let typeSection = null; // type_section introduit par une ligne "xxx :" hors liste
     let stack = []; // type_section issus de l'imbrication de la liste : { indent, key }
 
-    function addEntry(kind, text, ancestors, level) {
-        const entry = { key: entries.size + 1, kind, level, ancestors, ...pianoSplitLabel(text) };
+    function addEntry(kind, token, ancestors, level) {
+        const entry = { key: entries.size + 1, kind, level, ancestors, buttons: token.buttons, ...pianoSplitLabel(token.text) };
         entries.set(entry.key, entry);
         section.entries.push(entry);
         return entry;
@@ -102,13 +122,13 @@ function parsePianoSource(markdown) {
             typeSection = null;
             stack = [];
             while (titres.length && titres[titres.length - 1].level >= token.level) titres.pop();
-            titres.push({ level: token.level, key: addEntry("titre", token.text, currentAncestors(), token.level).key });
+            titres.push({ level: token.level, key: addEntry("titre", token, currentAncestors(), token.level).key });
         } else if (!section) {
             return;
         } else if (token.type === "type_section") {
             typeSection = null;
             stack = [];
-            typeSection = addEntry("type_section", token.text, currentAncestors()).key;
+            typeSection = addEntry("type_section", token, currentAncestors()).key;
         } else {
             // ferme les type_section de même niveau ou plus profonds que cet élément
             while (stack.length && stack[stack.length - 1].indent >= token.indent) stack.pop();
@@ -116,9 +136,9 @@ function parsePianoSource(markdown) {
             const next = tokens[i + 1];
             // un élément suivi d'éléments plus indentés devient un type_section (sans ligne de boutons « item »)
             if (next && next.type === "item" && next.indent > token.indent) {
-                stack.push({ indent: token.indent, key: addEntry("type_section", token.text, ancestors).key });
+                stack.push({ indent: token.indent, key: addEntry("type_section", token, ancestors).key });
             } else {
-                addEntry("item", token.text, ancestors);
+                addEntry("item", token, ancestors);
             }
         }
     });
@@ -164,15 +184,15 @@ function parsePianoButtons(text) {
             pianoAssignBlock(buttons, header[1].trim(), block);
             return;
         }
-        const cut = line.indexOf(":");
-        const label = (cut < 0 ? line : line.slice(0, cut)).trim();
-        if (label) block.push({ label, template: cut < 0 ? "" : line.slice(cut + 1).trim() });
+        const button = pianoParseButton(line);
+        if (button) block.push(button);
     });
     return buttons;
 }
 
+/** Boutons d'une ligne : ceux qu'elle définit elle-même dans le source, sinon ceux de son type */
 function pianoButtonsFor(buttons, entry) {
-    return (entry.kind === "titre" ? buttons.titre[entry.level] : buttons[entry.kind]) || [];
+    return entry.buttons || (entry.kind === "titre" ? buttons.titre[entry.level] : buttons[entry.kind]) || [];
 }
 
 // ---------- 2. Texte produit ----------
@@ -357,9 +377,7 @@ function renderPianoSection(section, buttons) {
             el.dataset.index = buttonIndex;
             el.textContent = button.label;
             el.title = `${button.label} (touche ${buttonIndex + 1})`;
-            el.style.cssText = isItem
-                ? "cursor:pointer;padding:2px 6px;border:1px solid #888;border-radius:3px;"
-                : "cursor:pointer;padding:0 5px;border:1px solid #bbb;border-radius:3px;font-size:11px;font-weight:normal;color:#444;";
+            el.style.cssText = "cursor:pointer;padding:2px 6px;border:1px solid #888;border-radius:3px;";
             row.append(el);
         });
         sectionEl.append(row);
