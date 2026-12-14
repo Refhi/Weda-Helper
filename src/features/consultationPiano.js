@@ -11,6 +11,7 @@
  *
  * @requires tweaks.js (addTweak), dom-oberver.js (waitForElement), storage.js (getOptionPromise)
  * @requires consultation.js (getEditorIframeNumber), floatingPanelLayout.js (createFloatingWindow, closeFloatingWindow)
+ * @requires hoverInfoPanel.js (attachHoverInfo)
  */
 
 // ---------- 1. Source markdown et boutons -> modèle ----------
@@ -29,14 +30,14 @@ function pianoSplitLabel(text) {
 }
 
 /**
- * "libellé : texte inséré" → { label, template, isDefault } (null s'il n'y a pas de libellé).
+ * "libellé : texte inséré" → { label, template, isDefault, raw } (null s'il n'y a pas de libellé ; raw = la ligne telle qu'écrite).
  * Un « * » après le libellé ("Affiché* : {item}") désigne le bouton par défaut du bloc.
  */
 function pianoParseButton(line) {
     const cut = line.indexOf(":");
-    const raw = (cut < 0 ? line : line.slice(0, cut)).trim();
-    const label = raw.replace(/\s*\*$/, "");
-    return label ? { label, template: cut < 0 ? "" : line.slice(cut + 1).trim(), isDefault: label !== raw } : null;
+    const rawLabel = (cut < 0 ? line : line.slice(0, cut)).trim();
+    const label = rawLabel.replace(/\s*\*$/, "");
+    return label ? { label, template: cut < 0 ? "" : line.slice(cut + 1).trim(), isDefault: label !== rawLabel, raw: line } : null;
 }
 
 /**
@@ -61,18 +62,19 @@ function pianoExtractButtons(text) {
 function pianoTokenize(markdown) {
     return markdown.split(/\r?\n/).map(raw => {
         const titre = raw.match(/^(#{1,8})(?!#)\s*(.+?)\s*$/);
-        if (titre) return { type: "titre", level: titre[1].length, ...pianoExtractButtons(titre[2]) };
+        const source = raw.trim();
+        if (titre) return { type: "titre", level: titre[1].length, source, ...pianoExtractButtons(titre[2]) };
         const item = raw.match(/^(\s*)[-*]\s+(.+?)\s*$/);
-        if (item) return { type: "item", indent: item[1].length, ...pianoExtractButtons(item[2]) };
-        const typeSection = pianoExtractButtons(raw.trim());
-        return /:$/.test(typeSection.text) ? { type: "type_section", ...typeSection } : null;
+        if (item) return { type: "item", indent: item[1].length, source, ...pianoExtractButtons(item[2]) };
+        const typeSection = pianoExtractButtons(source);
+        return /:$/.test(typeSection.text) ? { type: "type_section", source, ...typeSection } : null;
     }).filter(Boolean);
 }
 
 /**
  * @returns {{sections: {titre: string, entries: object[]}[], entries: Map<number, object>}}
  * entry = { key, kind: "titre" | "type_section" | "item", level (titres seulement), label, commentaire,
- *           buttons (boutons personnalisés de la ligne, ou null), ancestors (clés des titres et type_section englobants, du plus haut au plus bas) }
+ *           source (la ligne telle qu'écrite dans le texte source), buttons (boutons personnalisés de la ligne, ou null), ancestors (clés des titres et type_section englobants, du plus haut au plus bas) }
  * section = un titre du plus haut niveau présent dans le source. entries = ses lignes dans l'ordre du texte,
  * son propre titre en premier, titres de niveau inférieur et type_section compris.
  * Ex. : le texte suivant
@@ -107,7 +109,7 @@ function parsePianoSource(markdown) {
     let stack = []; // type_section issus de l'imbrication de la liste : { indent, key }
 
     function addEntry(kind, token, ancestors, level) {
-        const entry = { key: entries.size + 1, kind, level, ancestors, buttons: token.buttons, ...pianoSplitLabel(token.text) };
+        const entry = { key: entries.size + 1, kind, level, ancestors, source: token.source, buttons: token.buttons, ...pianoSplitLabel(token.text) };
         entries.set(entry.key, entry);
         section.entries.push(entry);
         return entry;
@@ -183,16 +185,20 @@ function pianoAssignBlock(buttons, widths, spec, block) {
  * Un type sans bloc n'a pas de boutons. Pour les titres, le bloc le plus précis l'emporte (## avant # - ########,
  * quel que soit l'ordre) ; sinon le dernier bloc.
  * L'ancien format JSON [[libellé, [template]], …] est lu comme un bloc de lignes.
- * @returns {{item: object[], type_section: object[], titre: Object<number, object[]>}} (bouton = { label, template, isDefault })
+ * @returns {{item: object[], type_section: object[], titre: Object<number, object[]>}}
+ *   (bouton = { label, template, isDefault, raw (ligne telle qu'écrite), header (en-tête de son bloc, tel qu'écrit) })
  */
 function parsePianoButtons(text) {
     const buttons = { item: [], type_section: [], titre: {} };
     if (/^\s*\[\s*\[|^\s*\[\s*\]\s*$/.test(text)) {
-        JSON.parse(text).forEach(([label, templates]) => buttons.item.push({ label, template: templates[0] || "" }));
+        JSON.parse(text).forEach(([label, templates]) => buttons.item.push({
+            label, template: templates[0] || "", isDefault: false, header: "", raw: `${label} : ${templates[0] || ""}`
+        }));
         return buttons;
     }
     const widths = {};
     let block = buttons.item;
+    let blockHeader = ""; // en-tête du bloc en cours, tel qu'écrit ("" pour le bloc des lignes, au début du texte)
     text.split(/\r?\n/).forEach(raw => {
         const line = raw.trim();
         if (!line) return;
@@ -200,11 +206,12 @@ function parsePianoButtons(text) {
         const header = bare ? [line, line] : line.match(/^\[(.*)\]$/);
         if (header) {
             block = [];
+            blockHeader = line;
             pianoAssignBlock(buttons, widths, header[1].trim(), block);
             return;
         }
         const button = pianoParseButton(line);
-        if (button) block.push(button);
+        if (button) block.push({ ...button, header: blockHeader });
     });
     return buttons;
 }
@@ -406,6 +413,73 @@ function refreshPianoPressed(panel, targetLabelEl) {
     });
 }
 
+// ---------- Infobulles au survol ----------
+
+/** Survol d'une ligne : ce qui la définit dans les options (sa ligne du texte source et le bloc de boutons qui s'y applique) */
+function describePianoEntry(entry, buttons) {
+    const list = pianoButtonsFor(buttons, entry);
+    const lines = ["Texte source :", entry.source];
+    if (entry.buttons) {
+        lines.push("Boutons : définis sur cette ligne.");
+    } else if (list.length) {
+        lines.push(`Boutons du piano (bloc ${list[0].header || "des lignes, sans en-tête"}) :`, ...list.map(b => `• ${b.raw}`));
+    } else {
+        lines.push("Boutons du piano : aucun bloc défini pour ce type de ligne.");
+    }
+    lines.push("", "Cliquez pour sélectionner cette ligne");
+    return lines.join("\n");
+}
+
+/** Survol d'un bouton : le texte qui sera noté dans l'observation */
+function describePianoButton(entry, button) {
+    const text = button.template && renderPianoTemplate(button.template, entry.label);
+    return text ? `Note « ${text} » dans le texte` : "Ne note rien dans le texte";
+}
+
+const PIANO_HIDE_TOOLTIPS_KEY = "WHPianoHideTooltips";
+let pianoTooltipsHidden = localStorage.getItem(PIANO_HIDE_TOOLTIPS_KEY) === "true";
+
+function attachPianoHover(element, content) {
+    attachHoverInfo(element, {
+        content: () => (pianoTooltipsHidden ? "" : content()),
+        placement: "left", showDelay: 1000, refreshMs: 500
+    });
+}
+
+/** Interrupteur coulissant « Masquer les infos-bulles » (choix conservé d'une page à l'autre) */
+function createPianoTooltipSwitch(panel) {
+    const wrapper = document.createElement("div");
+    wrapper.style.cssText = "display:flex;align-items:center;gap:6px;font-size:11px;";
+    const text = document.createElement("span");
+    text.textContent = "Masquer les infos-bulles";
+    text.style.cursor = "pointer";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.setAttribute("role", "switch");
+    toggle.setAttribute("aria-label", "Masquer les infos-bulles");
+    toggle.style.cssText = "position:relative;flex:0 0 auto;width:28px;height:16px;padding:0;border:1px solid #888;border-radius:8px;cursor:pointer;";
+    const knob = document.createElement("span");
+    knob.style.cssText = "position:absolute;top:1px;left:1px;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 0 2px rgba(0,0,0,0.5);transition:transform 0.15s;";
+    toggle.append(knob);
+    const sync = () => {
+        toggle.setAttribute("aria-checked", String(pianoTooltipsHidden));
+        toggle.style.background = pianoTooltipsHidden ? "#1a73e8" : "#ccc";
+        knob.style.transform = pianoTooltipsHidden ? "translateX(12px)" : "none";
+    };
+    const flip = () => {
+        pianoTooltipsHidden = !pianoTooltipsHidden;
+        localStorage.setItem(PIANO_HIDE_TOOLTIPS_KEY, String(pianoTooltipsHidden));
+        // ferme les bulles déjà ouvertes
+        panel.querySelectorAll(".wh-piano-row span, .wh-piano-btn").forEach(el => el.wedaHoverInfo?.hide());
+        sync();
+    };
+    toggle.addEventListener("click", flip);
+    text.addEventListener("click", flip);
+    sync();
+    wrapper.append(text, toggle);
+    return wrapper;
+}
+
 function pianoRowStyle(entry, topLevel) {
     const base = "display:flex;align-items:center;gap:4px;";
     if (entry.kind === "item") return base + "margin:2px 0;";
@@ -428,12 +502,12 @@ function renderPianoSection(section, buttons) {
         row.style.cssText = pianoRowStyle(entry, topLevel);
         const label = document.createElement("span");
         label.textContent = entry.label;
-        label.title = entry.commentaire;
         label.style.cssText = "flex:1;";
         if (entry.kind === "titre") {
             label.setAttribute("role", "heading");
             label.setAttribute("aria-level", entry.level);
         }
+        attachPianoHover(label, () => describePianoEntry(entry, buttons));
         row.append(label);
         pianoButtonsFor(buttons, entry).forEach((button, buttonIndex) => {
             const el = document.createElement("button");
@@ -441,7 +515,7 @@ function renderPianoSection(section, buttons) {
             el.className = "wh-piano-btn";
             el.dataset.index = buttonIndex;
             el.textContent = button.label;
-            el.title = `${button.label} (touche ${buttonIndex + 1})${button.isDefault ? ", par défaut" : ""}`;
+            attachPianoHover(el, () => describePianoButton(entry, button));
             if (button.isDefault) el.dataset.default = "true";
             el.style.cssText = "cursor:pointer;padding:2px 6px;border:1px solid #888;border-radius:3px;";
             row.append(el);
@@ -566,7 +640,7 @@ async function openPianoPanel() {
 
     const targetLabel = document.createElement("div");
     targetLabel.title = "Zone de texte alimentée (la dernière zone où vous avez cliqué)";
-    targetLabel.style.cssText = "font-weight:bold;margin-bottom:6px;";
+    targetLabel.style.cssText = "font-weight:bold;";
 
     const nav = document.createElement("nav");
     nav.setAttribute("aria-label", "Sections du piano");
@@ -617,7 +691,10 @@ async function openPianoPanel() {
     layout.style.cssText = "display:flex;flex:1;min-height:0;height:100%;";
     layout.append(nav, body);
     panel.style.cssText += "display:flex;flex-direction:column;overflow:hidden;";
-    panel.append(targetLabel, layout);
+    const header = document.createElement("div");
+    header.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;";
+    header.append(targetLabel, createPianoTooltipSwitch(panel));
+    panel.append(header, layout);
 
     const refresh = () => refreshPianoPressed(panel, targetLabel);
     element.addEventListener("keydown", event => handlePianoKey(event, panel, closePianoPanel));
