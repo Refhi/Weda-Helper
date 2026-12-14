@@ -90,6 +90,7 @@
         "src/features/accueil.js",
         "src/features/ameliPrevention.js",
         "src/features/consultation.js",
+        "src/features/consultationPiano.js",
         "src/features/forms.js",
         "src/features/fse.js",
         "src/features/fse_history.js",

@@ -592,6 +592,25 @@ var advancedDefaultSettings = [
             "longDescription": "Le dev principal de Weda-Helper a ajouté ce linter pour améliorer la mise en forme des consultations. En détail : il vérifie les espaces autour des tirets et des ':', et applique une majuscule sur les titres finissant par ':'. Cela supprime aussi les espaces et saut de ligne superflus.",
             "default": false
         }, {
+           "name": "consultationPiano",
+           "type": TYPE_BOOL,
+           "description": "Ajoute un bouton « Piano » à côté du linter pour composer une observation en cliquant sur Présent / Absent / NR.",
+           "longDescription": "Le piano affiche, section par section, les lignes de la source ci-dessous avec un bouton par choix. Chaque clic écrit (ou remplace, ou efface) uniquement la ligne correspondante dans la zone de texte de la consultation : vous pouvez modifier le texte à la main sans perturber l'outil. Clavier : flèches pour naviguer, 1/2/3 pour choisir puis passer à la ligne suivante, Échap pour fermer. Ctrl+K fonctionne aussi.",
+           "default": false,
+           "subOptions": [{
+               "name": "consultationPianoSource",
+               "type": TYPE_LARGETEXT,
+               "description": "Texte source du piano (markdown).",
+               "longDescription": "Un titre « # » = une section. Une liste imbriquée (ou une ligne finissant par « : » suivie d'une liste) = un sous-titre, écrit dans la consultation seulement si au moins une de ses lignes est renseignée. Chaque item sans enfant = une ligne de boutons. Le texte entre parenthèses devient une info-bulle et n'est pas écrit dans la consultation.",
+               "default": pianoSourceDefault
+           }, {
+               "name": "consultationPianoButtons",
+               "type": TYPE_JSON,
+               "description": "Boutons du piano.",
+               "longDescription": "Une ligne par bouton, au format « libellé du bouton : texte inséré ». Dans le texte, {item} est remplacé par le libellé de la ligne et {de} par « de » ou « d' ». Sans texte (ex. « NR : »), le bouton n'écrit rien. Les caractères « : » et « , » étant réservés, écrivez {:} et {,} dans le texte. Exemple de bouton supplémentaire : « ? : {item} {:} ? ».",
+               "default": pianoButtonsDefault
+           }]
+        }, {
             "name": "autoScore2",
             "type": TYPE_BOOL,
             "description": "Affiche un bouton pour calculer le SCORE2 depuis la page de consultation.",

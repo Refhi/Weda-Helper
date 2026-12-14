@@ -1,0 +1,116 @@
+// Valeurs par défaut du piano de consultation (cf. src/features/consultationPiano.js)
+
+// Format TYPE_JSON : [libellé du bouton, [template inséré dans la consultation]] (liste vide = rien n'est écrit).
+// Jetons : {item} = libellé de la ligne, {de} = "de " ou "d'" selon la première lettre du libellé,
+// {:} = ":" et {,} = "," (caractères réservés par l'éditeur d'options).
+const pianoButtonsDefault = JSON.stringify([
+    ["Présent", ["- {item}"]],
+    ["Absent", ["- pas {de}{item}"]],
+    ["NR", []]
+]);
+
+// Source markdown : "#" = section (menu déroulant), liste imbriquée ou ligne finissant par ":" = sous-titre,
+// chaque item de liste sans enfant = une ligne de boutons. Le texte entre parenthèses ou après " : " devient une info-bulle.
+const pianoSourceDefault = `### Appareil ORL
+
+- Signes fonctionnels :
+  - Toux
+  - Rhinite
+  - Douleurs oreilles
+  - Douleurs gorge/sinus
+  - Larmoiement
+- Tolérance :
+  - Dysgueusie
+  - Dysosmie
+  - Trismus (ne pas pouvoir ouvrir la bouche à cause des douleurs)
+
+### Appareil pulmonaire
+
+- Signes fonctionnels :
+  - Crachats / expectoration
+  - Sifflement
+- Tolérance :
+  - Dyspnée, orthopnée (respire plus fort/vite au moindre effort ou à la parole)
+  - Douleurs thoraciques
+  - Hémoptysie (crachat avec sang)
+  - Désaturation
+  - Tirage thoraco-abdominal
+
+### Appareil cardiovasculaire
+
+- Signes fonctionnels :
+  - Palpitations
+  - Crampes de mollets
+  - Malaises
+  - Prise de poids anormale
+- Tolérance :
+  - Douleurs thoraciques (pouvant irradier mâchoire/bras)
+  - Dyspnée
+  - Trouble de la parole
+  - Faiblesse d'un bras ou d'une jambe
+
+### Hyperthermie
+
+- Standard :
+  - Frissons (trembler franchement sans pouvoir se retenir)
+  - Marbrures
+  - T > 38,5°C
+  - Hallucinations
+  - Trouble de conscience
+- Gravité adulte :
+  - AEG
+  - Dyspnée
+  - Confusion
+  - Tachycardie
+  - Troubles digestifs
+- Gravité enfant :
+  - Somnolence
+  - Comportement altéré
+  - Alimentation < 1/3
+  - Faciès vultueux ou pâle, gris, cyanose péribuccale
+  - Cris plaintifs, geignards
+  - Troubles du tonus/de la coloration
+
+### Gynécologie
+
+- Odeur
+- Aspect jaunâtre/verdâtre
+- Démangeaisons
+- Brûlures mictionnelles
+- Fièvre
+- Hématurie
+- Douleurs du bas-ventre
+
+### Cutané
+
+- Rougeur / plaque
+- Gonflement
+- Suintement
+- Éruption cutanée (boutons)
+
+### Urologie
+
+- Tolérance :
+  - Dysurie (difficulté à uriner, poussée, jet diminué)
+  - Pollakiurie (fréquence augmentée, faible volume)
+  - Polyurie (plus de 3 L/jour)
+  - Anurie
+  - Oligurie (diurèse < 500 mL/24 h)
+  - Impériosité
+  - Rétention d'urine
+- Signes fonctionnels :
+  - Brûlures mictionnelles
+  - Hématurie
+  - Pyurie
+  - Odeur
+  - Démangeaisons
+
+### Certificats médicaux
+
+- Antécédents familiaux (infarctus, mort subite, AVC)
+- Palpitations
+- Douleurs thoraciques
+- Essoufflement inapproprié
+- Malaises
+- Activité physique habituellement sans problème
+`;
