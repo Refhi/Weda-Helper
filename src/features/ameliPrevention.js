@@ -117,9 +117,8 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
         state = { status: "Lancement de la récupération…", error: "", data: null };
         render();
         try {
-            // INS (13 chiffres + clé) affiché dans l'état civil de la page, déjà lu par accueil.js
-            const insText = document.querySelector('#ContentPlaceHolder1_EtatCivilUCForm1_insiContainer span.label')?.textContent || "";
-            const ins = insText.match(/(\d{13}) ?(\d{2})/)?.slice(1).join("");
+            const patientInfo = await getPatientInfo(patientId);
+            const ins = patientInfo?.nir && patientInfo?.nirCle ? `${patientInfo.nir}${patientInfo.nirCle}` : "";
             const response = await chrome.runtime.sendMessage({ action: "ameliPreventionStart", nir: ins, patientId });
             if (response?.error) state = { status: "", error: response.error, data: null };
         } catch (error) {
