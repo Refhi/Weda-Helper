@@ -15,36 +15,59 @@
 // ---------- 1. Source markdown -> modèle ----------
 
 /**
- * Découpe "Libellé (info-bulle)" ou "Libellé : info-bulle" en { label, hint }.
+ * Découpe "Libellé (info-bulle)" ou "Libellé : info-bulle" en { label, commentaire }.
  * Seul le libellé est écrit dans la consultation.
+ * Ex. : "Fièvre (> 38°)" → { label: "Fièvre", commentaire: "> 38°" }
+ *       "Toux : sèche"   → { label: "Toux", commentaire: "sèche" }
  */
 function pianoSplitLabel(text) {
     const cut = text.search(/\s*\(|\s:\s/);
     const label = (cut < 0 ? text : text.slice(0, cut)).replace(/[\s?:]+$/, "");
-    const hint = cut < 0 ? "" : text.slice(cut).replace(/^\s*[(:]\s*|\)\s*$/g, "");
-    return { label, hint };
+    const commentaire = cut < 0 ? "" : text.slice(cut).replace(/^\s*[(:]\s*|\)\s*$/g, "");
+    return { label, commentaire };
 }
 
+/**
+ * Chaque ligne du texte source devient un jeton. Les lignes sans type reconnu sont ignorées.
+ * Ex. : "# Symptômes"            → { type: "titre", text: "Symptômes" }
+ *       "Signes fonctionnels :"  → { type: "type_section", text: "Signes fonctionnels :" }
+ *       "  - Thoracique"         → { type: "item", indent: 2, text: "Thoracique" }
+ */
 function pianoTokenize(markdown) {
     return markdown.split(/\r?\n/).map(raw => {
-        const title = raw.match(/^#+\s*(.+?)\s*$/);
-        if (title) return { type: "title", text: title[1] };
+        const titre = raw.match(/^#+\s*(.+?)\s*$/);
+        if (titre) return { type: "titre", text: titre[1] };
         const item = raw.match(/^(\s*)[-*]\s+(.+?)\s*$/);
         if (item) return { type: "item", indent: item[1].length, text: item[2] };
-        const label = raw.trim();
-        return /:$/.test(label) ? { type: "label", text: label } : null;
+        const typeSection = raw.trim();
+        return /:$/.test(typeSection) ? { type: "type_section", text: typeSection } : null;
     }).filter(Boolean);
 }
 
 /**
- * @returns {{sections: {title: string, entries: object[]}[], entries: Map<number, object>}}
- * entry = { key, kind: "head" | "item", label, hint, head (clé du sous-titre parent ou null) }
+ * @returns {{sections: {titre: string, entries: object[]}[], entries: Map<number, object>}}
+ * entry = { key, kind: "head" | "item", label, commentaire, head (clé du sous-titre parent ou null) }
+ * Ex. : le texte suivant
+ *   # Symptômes
+ *   Signes fonctionnels :
+ *   - Toux
+ *   - Fièvre (> 38°)
+ *   - Douleurs
+ *     - Thoracique
+ *     - Abdominale
+ * donne une section "Symptômes" avec :
+ *   1 head "Signes fonctionnels" (head null)
+ *   2 item "Toux" (head 1)
+ *   3 item "Fièvre" commentaire "> 38°" (head 1)
+ *   4 head "Douleurs" (head 1), car il a des sous-éléments
+ *   5 item "Thoracique" (head 4)
+ *   6 item "Abdominale" (head 4)
  */
 function parsePianoSource(markdown) {
     const sections = [];
     const entries = new Map();
     let section = null;
-    let labelHead = null; // sous-titre introduit par une ligne "xxx :" hors liste
+    let typeSectionHead = null; // sous-titre introduit par une ligne "xxx :" hors liste
     let stack = []; // sous-titres issus de l'imbrication de la liste : { indent, key }
 
     function addEntry(kind, text, head) {
@@ -56,20 +79,22 @@ function parsePianoSource(markdown) {
 
     const tokens = pianoTokenize(markdown);
     tokens.forEach((token, i) => {
-        if (token.type === "title") {
-            section = { title: token.text, entries: [] };
+        if (token.type === "titre") {
+            section = { titre: token.text, entries: [] };
             sections.push(section);
-            labelHead = null;
+            typeSectionHead = null;
             stack = [];
         } else if (!section) {
             return;
-        } else if (token.type === "label") {
-            labelHead = addEntry("head", token.text, null).key;
+        } else if (token.type === "type_section") {
+            typeSectionHead = addEntry("head", token.text, null).key;
             stack = [];
         } else {
+            // ferme les sous-titres de même niveau ou plus profonds que cet élément
             while (stack.length && stack[stack.length - 1].indent >= token.indent) stack.pop();
-            const head = stack.length ? stack[stack.length - 1].key : labelHead;
+            const head = stack.length ? stack[stack.length - 1].key : typeSectionHead;
             const next = tokens[i + 1];
+            // un élément suivi d'éléments plus indentés devient un sous-titre (non cliquable)
             if (next && next.type === "item" && next.indent > token.indent) {
                 stack.push({ indent: token.indent, key: addEntry("head", token.text, head).key });
             } else {
@@ -110,6 +135,9 @@ function pianoInsertSlot(doc, slot, key) {
     if (next) next.before(slot);
     else if (slots.length) slots[slots.length - 1].after(slot);
     else doc.body.append(slot);
+    // Le <br> seul laissé en début de champ par l'éditeur n'a plus lieu d'être une fois une ligne ajoutée
+    const leading = Array.from(doc.body.childNodes).find(n => n.nodeType !== Node.TEXT_NODE || n.textContent.trim());
+    if (leading?.nodeName === "BR") leading.remove();
 }
 
 /** Crée ou remplace la ligne `key` ; un texte vide la supprime. keepText : ne pas écraser une ligne existante. */
@@ -203,10 +231,10 @@ function refreshPianoPressed(panel, targetLabelEl) {
 
 function renderPianoSection(section, buttons) {
     const sectionEl = document.createElement("section");
-    const title = document.createElement("h4");
-    title.textContent = section.title;
-    title.style.cssText = "margin:10px 0 4px;padding-bottom:2px;border-bottom:1px solid #ccc;";
-    sectionEl.append(title);
+    const titre = document.createElement("h4");
+    titre.textContent = section.titre;
+    titre.style.cssText = "margin:10px 0 4px;padding-bottom:2px;border-bottom:1px solid #ccc;";
+    sectionEl.append(titre);
     const body = sectionEl;
     const itemsByHead = new Set(section.entries.filter(e => e.kind === "item").map(e => e.head));
     section.entries.forEach(entry => {
@@ -226,7 +254,7 @@ function renderPianoSection(section, buttons) {
         row.style.cssText = "display:flex;align-items:center;gap:4px;margin:2px 0;";
         const label = document.createElement("span");
         label.textContent = entry.label;
-        label.title = entry.hint;
+        label.title = entry.commentaire;
         label.style.cssText = "flex:1;";
         row.append(label);
         buttons.forEach((button, index) => {
@@ -357,7 +385,7 @@ async function openPianoPanel() {
         const navButton = document.createElement("button");
         navButton.type = "button";
         navButton.className = "wh-piano-nav";
-        navButton.textContent = section.title;
+        navButton.textContent = section.titre;
         navButton.style.cssText = "cursor:pointer;text-align:left;padding:2px 6px;border:1px solid #aaa;border-radius:3px;background:#f6f6f6;";
         navButton.addEventListener("click", () => {
             pinnedIndex = index;
