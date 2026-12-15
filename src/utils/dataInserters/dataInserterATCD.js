@@ -471,6 +471,11 @@ async function _insertAntecedent(data = {}, hooks = {}) {
     .catch(err => console.error("[dataInserterATCD] Erreur lors de l'attente du panneau des antécédents :", err));
 
     hooks.avantRemplissage?.(data);
+    // Pour un ajout, préserver une date déjà renseignée. Les conversions CIM-10 reprennent la fiche d'origine.
+    if (!hooks.avantRemplissage && data.datePonctuelle &&
+        _atcdDoc.querySelector(AntecedentFormSelectors.pannelAntecedents.datePonctuelle)?.value.trim()) {
+        data = { ...data, datePonctuelle: undefined };
+    }
     remplirPaneauAntecedent(data);
 
     // Validation par l'utilisateur lui-même : le panneau est affiché et on attend son choix.

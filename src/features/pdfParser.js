@@ -604,6 +604,8 @@ async function runEchangesProcessing(isINSValidated) {
 
     const validationButton = document.querySelector("#messageContainer .button.valid");
     if (validationButton) {
+        // La comparaison peut finir après l'ouverture d'un autre courrier. Aucun texte ajouté au cache.
+        surgerySourcesES.set(validationButton, { hashId, text: pdfText ?? fullText, birth: extractedData.dateOfBirth });
         console.log("[pdfParser] Mise au focus sur le bouton de validation");
         validationButton.focus();
         validationButton.style.outline = '2px solid rgba(255, 255, 255, 0.5)';
@@ -649,8 +651,37 @@ async function runEchangesProcessing(isINSValidated) {
  * @param {string} hashId - PDF concerné : une fois appliquées, les opérations sont retirées du cache.
  */
 let antecedentsComparePanelController = null;
+const surgerySourcesES = new WeakMap();
 
-function addAntecedentsButton(operations, validationButton, hashId) {
+// Ne proposer une date que si le texte de la pièce rattache une date complète à cet acte.
+async function surgeryDateES({ text, birth }, data) {
+    const name = data.searchType === "CIM10" ? await libelleCim10(data.nom) : data.nom;
+    const operation = normalizeAtcdText(name);
+    if (!operation || !text) return null;
+    const birthDate = parseFrenchDate(birth);
+    const uncertain = /\b(?:aucun|sans|non|pas|jamais|absence|prevu|programm|planifi|envisag|propos|refus|suspend|annul|report|consult|controle|suivi|admission|sortie|naissance|courrier|examen|rdv|famil|pere|mere|frere|soeur)\w*/;
+    const dates = new Set();
+    for (const line of text.split(/[\n;!?]|\.(?=\s|$)/)) {
+        const sentence = normalizeAtcdText(line);
+        if (!sentence.includes(operation) || uncertain.test(sentence)) continue;
+        const parts = sentence.split(operation);
+        if (parts.length !== 2 || /\w$/.test(parts[0]) || /^\w/.test(parts[1])) continue;
+        const matches = line.match(/\b(?:\d{4}-\d\d-\d\d|\d{1,2}(?:[./-]\d{1,2}[./-]|(?:er)?\s+\p{L}+\s+)\d{4})\b/giu);
+        if (matches?.length !== 1) continue;
+        // Un autre acte entre le libellé et la date empêche le rapprochement.
+        const raw = normalizeAtcdText(matches[0]);
+        const gap = parts[0].includes(raw) ? parts[0].split(raw)[1] : parts[1].split(raw)[0];
+        const words = gap.replace(/[^a-z0-9]+/g, " ").trim();
+        if (words && !/^(?:realisee?|effectuee?|pratiquee?|le|du|en date du|intervention|d une?)(?: le| du)?$/.test(words)) continue;
+        const value = matches[0].replace(/^(\d{4})-(\d\d)-(\d\d)$/, "$3/$2/$1").replace(/^1er /i, "1 ");
+        const date = await parseDate(value, true);
+        if (date && (!birthDate || date > birthDate)) dates.add(formatDate(date));
+    }
+    const [date] = dates;
+    return dates.size === 1 && (!data.datePonctuelle || data.datePonctuelle === date) ? date : null;
+}
+
+async function addAntecedentsButton(operations, validationButton, hashId) {
     antecedentsComparePanelController?.destroy();
     antecedentsComparePanelController = null;
     document.querySelector('#pdfParserAntecedentsButton')?.remove();
@@ -674,6 +705,22 @@ function addAntecedentsButton(operations, validationButton, hashId) {
         const total = operations.length;
         button.textContent = `Antécédents ⚠️ (${total})`;
         button.title = "[Weda-Helper] Cliquer pour comparer aux antécédents existants, choisir les opérations et les valider.";
+        const source = surgerySourcesES.get(validationButton);
+        if (source && source.hashId === hashId && operations.some(isNewSurgeryES)) {
+            button.disabled = true;
+            validationButton.after(button);
+            // Travailler sur les propositions affichées, sans modifier les données en session.
+            operations = await Promise.all(operations.map(async op => {
+                if (!isNewSurgeryES(op)) return op;
+                const data = { ...op.data };
+                const date = await surgeryDateES(source, data);
+                if (date) data.datePonctuelle = date;
+                else delete data.datePonctuelle;
+                return { ...op, data };
+            }));
+            if (!button.isConnected || surgerySourcesES.get(validationButton) !== source) return;
+            button.disabled = false;
+        }
         antecedentsComparePanelController = attachAntecedentsComparePanel(button, operations, {
             onSelectionChange: count => { button.textContent = `Antécédents ⚠️ (${count}/${total})`; },
             onApply: async selectedOperations => {
@@ -3299,7 +3346,7 @@ function extractNames(fullText, nameRegexes) {
 }
 
 // Fonction modifiée pour analyser les dates avec mois en toutes lettres
-async function parseDate(dateString) {
+async function parseDate(dateString, includeMonthNames = null) {
     // Mapping des noms de mois en français vers leurs numéros
     const moisEnFrancais = {
         'janvier': 1, 'février': 2, 'mars': 3, 'avril': 4, 'mai': 5, 'juin': 6,
@@ -3308,7 +3355,7 @@ async function parseDate(dateString) {
 
     // Détecter si c'est une date avec le mois en toutes lettres
     const dateTextuelle = /([0-9]{1,2})\s+(janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)\s+([0-9]{4})/i.exec(dateString);
-    let rechercheDateAlphabetique = await getOptionPromise('PdfParserDateAlphabetique');
+    const rechercheDateAlphabetique = includeMonthNames ?? await getOptionPromise("PdfParserDateAlphabetique");
     if (dateTextuelle && rechercheDateAlphabetique) {
         const jour = parseInt(dateTextuelle[1], 10);
         const mois = moisEnFrancais[dateTextuelle[2].toLowerCase()];

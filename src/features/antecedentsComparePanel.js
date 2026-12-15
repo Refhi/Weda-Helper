@@ -60,12 +60,18 @@ function atcdItemMatchesOperation(item, op) {
     return normalizeAtcdText(item.titre) === target || normalizeAtcdText(item.cim10Code) === target;
 }
 
+function isNewSurgeryES(op) {
+    const section = normalizeAtcdText(op.data?.onglet);
+    return op.action === "ajouter" && (!op.data?.searchType || op.data.searchType === "CIM10") &&
+        /\bchir(?:urgie|urgicale?s?|urgicaux)?\b/.test(section) && !/familia|allerg/.test(section);
+}
+
 async function atcdOperationDetails(op) {
     const name = op.data?.nom || op.nomCible || '';
     const label = /^[A-Z]\d{2}(\.\d+)?$/i.test(name) && typeof libelleCim10 === 'function' ? await libelleCim10(name) : null;
     const { nom, searchType, onglet, ...changes } = op.data || {};
     const details = Object.entries(changes).filter(([, v]) => v !== undefined && v !== null && v !== '')
-        .map(([k, v]) => `${k} : ${v}`);
+        .map(([k, v]) => k === "datePonctuelle" && isNewSurgeryES(op) ? `Date de l’intervention · ${v}` : `${k} : ${v}`);
     if (op.action === 'modifier' && nom && nom !== op.nomCible) details.unshift(`nouveau nom : ${nom}`);
     return { name, label, details };
 }
