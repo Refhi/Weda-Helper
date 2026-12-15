@@ -70,6 +70,7 @@ addTweak('/FolderMedical/UpLoaderForm.aspx', 'autoPdfParser', function () {
 // 1.b. Dans la page des Echanges Sécurisés
 addTweak('/FolderMedical/WedaEchanges', 'autoPdfParser', function () {
     console.log('[pdfParser] Chargement de la page d\'échanges');
+    document.addEventListener("click", watchClassifiedMailES, true);
     // Un clic sur une ligne du courrier (même celle déjà sélectionnée) interrompt l'analyse IA
     // et ferme la recherche patient restée ouverte.
     document.addEventListener("click", event => {
@@ -408,6 +409,57 @@ function attachImportAntecedentsButton(extractedData, hashId) {
     addAntecedentsButton(extractedData.antecedentsDiscordances, anchor, hashId);
 }
 
+// La corbeille MSSanté peut refuser le déplacement après un classement réussi.
+const importHashesES = new WeakMap();
+
+function watchClassifiedMailES(event) {
+    const button = event.target.closest?.("#messageContainer .docImportButtons button.button.valid");
+    if (!button || event.defaultPrevented || button.disabled) return;
+    const patientId = document.querySelector("#pdfParserPatientName")?.dataset.patientId;
+    const boxes = document.querySelectorAll("#messageContainer we-doc-import input[type=checkbox]:checked");
+    const keys = Array.from(boxes, box => importHashesES.get(box.closest(".messageAttachment")));
+    if (!/^[1-9]\d*$/.test(patientId || "") || !keys.length || keys.some(key => !key)) return;
+
+    const selection = JSON.stringify([patientId, ...keys]);
+    const warning = "Weda a signalé un classement suivi d’un échec de mise en corbeille. Vérifiez le dossier avant de réimporter.";
+    if (getPdfData(keys[0], "classifiedSelection") === selection &&
+        !window.confirm(warning + "\nVoulez-vous vraiment importer ces pièces une deuxième fois ?")) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+    }
+
+    // Ignorer les alertes déjà présentes et le texte du courrier lui-même.
+    function trashNotices() {
+        const selector = "weda-notification-container ng-component, weda-notification-container p, [role=alert], [role=status]";
+        const excluded = "#messageList, #messageContainer, .messageBody, .messageAttachment, we-doc-import, #wh-atcd-panel, [contenteditable]";
+        return [...document.querySelectorAll(selector)].filter(el => {
+            if (el.closest(excluded) || el.querySelector(excluded)) return false;
+            const text = el.textContent;
+            return text.length < 350 && /courrier classe\s*[.!]\s*le message n['’]a pas pu etre deplace dans la corbeille du serveur mssante\b/i
+                .test(text.normalize("NFD").replace(/\p{M}/gu,"").replace(/\s+/g," "));
+        });
+    }
+    const previous = new Set(trashNotices());
+    const observer = new MutationObserver(() => {
+        if (!trashNotices().some(el => !previous.has(el))) return;
+        stop();
+        if (sessionStorage.getItem(keys[0])) setPdfData(keys[0], { classifiedSelection: selection });
+        sendWedaNotif({ type: "info", message: warning });
+    });
+    function stop() {
+        clearTimeout(timeout);
+        observer.disconnect();
+        document.removeEventListener("click", onNextClick, true);
+    }
+    function onNextClick(next) {
+        if (next.target.closest?.("#messageList, .docImportButtons, #inboxToolbar")) stop();
+    }
+    const timeout = setTimeout(stop, 20000);
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    document.addEventListener("click", onNextClick, true);
+}
+
 /**
  * Signale la fin du traitement d'un message dans les échanges sécurisés (succès, échec ou déjà importé).
  * Permet à wedaEchanges.js d'enchaîner automatiquement sur le message suivant d'une file d'attente
@@ -442,6 +494,7 @@ async function fillAttachmentsES(firstData, firstHashId) {
         await setTitleIfNeededES(data.documentTitle, zone);
         await selectDocumentTypeES(data.documentType, zone);
         await setCommentaireIfNeededES(data.documentCommentaire, zone);
+        importHashesES.set(zone, hashId);
     }
 }
 
