@@ -170,19 +170,24 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
         return checkbox;
     };
 
-    const loadExisting = () => {
-        existingPromise ??= (async () => {
-            try {
-                // patientId est le 2e argument de recoverPatientData, pas une option
-                const res = await recoverPatientData({ categories: ['antecedents'], refreshMode: 'noRefresh' }, await getPatientId());
-                if (res?.error) throw new Error(res.error);
-                return res?.antecedents || [];
-            } catch (error) {
-                console.warn('[antecedentsComparePanel] Antécédents existants indisponibles :', error);
-                return null;
+    const loadExisting = async () => {
+        const patientId = await getPatientId();
+        if (!patientId) throw new Error("Dossier indisponible");
+        // Partager seulement la lecture en cours. Le cache de recoverData gère la fraîcheur par dossier.
+        if (existingPromise?.patientId !== patientId) {
+            const request = recoverData({ categories: ["antecedents"], patientId, fullPage: false });
+            existingPromise = { patientId, request };
+        }
+        const { request } = existingPromise;
+        try {
+            const result = await request;
+            if (patientId !== await getPatientId() || !Array.isArray(result?.antecedents)) {
+                throw new Error("Antécédents indisponibles");
             }
-        })();
-        return existingPromise;
+            return compactDataForAI(result).antecedents || [];
+        } finally {
+            if (existingPromise?.request === request) existingPromise = null;
+        }
     };
 
     const buildContent = async (isCurrent) => {
@@ -222,8 +227,9 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
         refreshValidateButton();
         content.appendChild(toolbar);
 
-        const existing = await loadExisting();
-        const details = await Promise.all(operations.map(atcdOperationDetails));
+        const [existing, details] = await Promise.all([
+            loadExisting(), Promise.all(operations.map(atcdOperationDetails))
+        ]);
         if (!isCurrent()) return null;
         const handled = new Set();
 
@@ -389,8 +395,7 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
             const content = await buildContent(() => panel === element);
             if (panel === element && content) body.replaceChildren(content);
         } catch (error) {
-            console.error('[antecedentsComparePanel] Erreur de chargement du panneau :', error);
-            if (panel === element) body.textContent = 'Impossible de charger les antécédents.';
+            if (panel === element) body.textContent = "Impossible de charger les antécédents. Fermez puis rouvrez le panneau pour réessayer.";
         }
     };
 
