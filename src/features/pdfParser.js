@@ -572,7 +572,9 @@ async function runEchangesProcessing(isINSValidated) {
     // Sans rien modifier : les opérations proposées (format de traiterAntecedentsBatch) sont stockées dans
     // extractedData.antecedentsDiscordances et appliquées seulement au clic de l'utilisateur (@see addAntecedentsButton).
     // Déjà vérifié pour ce PDF (données en cache, @see getPdfData) : pas de nouvelle demande à l'IA.
-    if (!Array.isArray(extractedData.antecedentsDiscordances)) {
+    const backgroundCheck = await getOptionPromise("verifierEtMettreAJourAntecedents") &&
+        await getOptionPromise("enableIAassistant") && /^http:\/\/(?:localhost|127\.0\.0\.1):1234\/v1$/i.test((await getAiParams()).baseUrl);
+    if (!backgroundCheck && !Array.isArray(extractedData.antecedentsDiscordances)) {
         extractedData.antecedentsDiscordances = await checkAntecedentsAgainstDocument(fullText, urlPDF, { messageBody });
         if (Array.isArray(extractedData.antecedentsDiscordances)) {
             setPdfData(hashId, { antecedentsDiscordances: extractedData.antecedentsDiscordances });
@@ -636,9 +638,62 @@ async function runEchangesProcessing(isINSValidated) {
         console.error("[pdfParser] Bouton de validation introuvable");
     }
 
-    addAntecedentsButton(extractedData.antecedentsDiscordances, validationButton, hashId);
+    if (backgroundCheck) {
+        queueMailHistoryES({ hashId, fullText, urlPDF, messageBody }, validationButton);
+    } else {
+        addAntecedentsButton(extractedData.antecedentsDiscordances, validationButton, hashId);
+    }
     sessionStorage.removeItem(`${hashId}_processing`);
     notifyEchangesProcessingDone(hashId);
+}
+
+// Une seule comparaison à la fois, indépendante du chat et de la synthèse du courrier suivant.
+let nextHistoryES = Promise.resolve();
+const pendingHistoryES = new Map();
+
+function queueMailHistoryES(source, button) {
+    const { hashId } = source;
+    const patient = document.querySelector("#pdfParserPatientName");
+    const patientId = patient?.dataset.patientId;
+    const row = document.querySelector("#messageList .messageListItem.selected");
+    const current = () => button?.isConnected && patient?.isConnected &&
+        patient.dataset.patientId === patientId && (!row || row.matches(".selected") && row.isConnected);
+    if (!current() || !/^[1-9]\d*$/.test(patientId || "")) {
+        addAntecedentsButton("erreur", button, hashId);
+        return;
+    }
+    const cached = getPdfData(hashId);
+    if (cached.historyPatient === patientId && Array.isArray(cached.antecedentsDiscordances)) {
+        addAntecedentsButton(cached.antecedentsDiscordances, button, hashId);
+        return;
+    }
+    const id = patientId + "-" + hashId;
+    const marker = document.createElement("span");
+    marker.textContent = " ATCD ⏳";
+    const host = row;
+    host?.querySelector(".wh-atcd-result")?.remove();
+    marker.className = "wh-atcd-result";
+    host?.append(marker);
+    addAntecedentsButton("attente", button, hashId);
+    if (!pendingHistoryES.has(id)) {
+        const job = nextHistoryES.then(async () => {
+            if (!sessionStorage.getItem(hashId)) throw new Error("Analyse supprimée");
+            const signal = AbortSignal.timeout(120000);
+            const operations = await Promise.race([
+                compareMailHistoryES(source, patientId, signal),
+                new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }))
+            ]);
+            if (!sessionStorage.getItem(hashId)) throw new Error("Analyse supprimée");
+            setPdfData(hashId, { historyPatient: patientId, antecedentsDiscordances: operations });
+            return operations;
+        }).catch(() => "erreur");
+        pendingHistoryES.set(id, job);
+        nextHistoryES = job.then(() => pendingHistoryES.delete(id));
+    }
+    pendingHistoryES.get(id).then(operations => {
+        marker.textContent = operations === "erreur" ? " ATCD ?" : operations.length ? " ATCD ⚠️" : " ATCD ✅";
+        if (current()) addAntecedentsButton(operations, button, hashId);
+    });
 }
 
 /**
@@ -654,7 +709,7 @@ function addAntecedentsButton(operations, validationButton, hashId) {
     antecedentsComparePanelController?.destroy();
     antecedentsComparePanelController = null;
     document.querySelector('#pdfParserAntecedentsButton')?.remove();
-    if (!validationButton || (operations !== 'erreur' && !Array.isArray(operations))) return;
+    if (!validationButton || (!["attente", "erreur"].includes(operations) && !Array.isArray(operations))) return;
 
     const button = document.createElement('button');
     button.id = 'pdfParserAntecedentsButton';
@@ -662,7 +717,10 @@ function addAntecedentsButton(operations, validationButton, hashId) {
     button.style.marginLeft = '10px';
     // tabindex -1 : ne perturbe pas le focus (Espace valide, Maj+Tab corrige) de l'import.
     button.tabIndex = -1;
-    if (operations === 'erreur') {
+    if (operations === "attente") {
+        button.textContent = "Antécédents ⏳";
+        button.disabled = true;
+    } else if (operations === "erreur") {
         button.textContent = 'Antécédents ?';
         button.title = "[Weda-Helper] L'analyse des antécédents par l'IA a échoué : à vérifier manuellement.";
         button.disabled = true;
@@ -677,7 +735,12 @@ function addAntecedentsButton(operations, validationButton, hashId) {
         antecedentsComparePanelController = attachAntecedentsComparePanel(button, operations, {
             onSelectionChange: count => { button.textContent = `Antécédents ⚠️ (${count}/${total})`; },
             onApply: async selectedOperations => {
-                const results = await traiterAntecedentsBatch(selectedOperations, { patientId: await resolveCurrentPatientIdWithWait() });
+                const patientId = await resolveCurrentPatientIdWithWait();
+                const expected = getPdfData(hashId, "historyPatient");
+                if (!button.isConnected || (expected && String(patientId) !== expected)) {
+                    throw new Error("Le patient a changé. Rouvrez le courrier.");
+                }
+                const results = await traiterAntecedentsBatch(selectedOperations, { patientId });
                 const failures = results.filter(result => result?.error);
                 if (failures.length) {
                     button.textContent = 'Antécédents ❌';
