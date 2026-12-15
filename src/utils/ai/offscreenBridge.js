@@ -69,6 +69,69 @@ function onOffscreenMessage(callback) {
     messageListeners.push(callback);
 }
 
+// Le chat et la comparaison d’un courrier précédent ne doivent pas recevoir cette réponse.
+const pendingMailRequests = new Map();
+
+let mailListenerInstalled = false;
+
+function requestLocalMail(request, signal) {
+    signal.throwIfAborted();
+    if (!mailListenerInstalled) {
+        onOffscreenMessage(message => {
+            if (message.type === "mailResult") pendingMailRequests.get(message.requestId)?.(message);
+        });
+        mailListenerInstalled = true;
+    }
+    const requestId = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+        function abort() {
+            pendingMailRequests.delete(requestId);
+            reject(signal.reason);
+            sendOffscreenMessage({ type: "mailCancel", requestId });
+        }
+        pendingMailRequests.set(requestId, ({ data, reason }) => {
+            pendingMailRequests.delete(requestId);
+            signal.removeEventListener("abort", abort);
+            if (data) resolve(data);
+            else reject(new Error(reason || "Réponse locale indisponible"));
+        });
+        signal.addEventListener("abort", abort, { once: true });
+        try {
+            sendOffscreenMessage({ type: "mailRequest", request, requestId });
+        } catch (error) {
+            pendingMailRequests.delete(requestId);
+            signal.removeEventListener("abort", abort);
+            reject(error);
+        }
+    });
+}
+
+async function localMailFields(name, properties, messages, signal, maxTokens = 768) {
+    const { preferredModel, maxTokensOutput } = await getAiParams();
+    const { models } = await requestLocalMail(null, signal);
+    const loaded = models.filter(m => m.type === "llm").flatMap(m => (m.loaded_instances || [])
+        .map(instance => ({ id: instance.id, key: m.key, capabilities: m.capabilities })));
+    const model = preferredModel && preferredModel !== "auto"
+        ? loaded.find(m => m.id === preferredModel || m.key === preferredModel)
+        : loaded.length === 1 && loaded[0];
+    if (!model) throw new Error("Vérifiez le modèle chargé dans LM Studio");
+    if (messages.some(m => Array.isArray(m.content)) && !model.capabilities?.vision) {
+        throw new Error("Modèle sans vision");
+    }
+    const schema = { type: "object", properties, additionalProperties: false, required: Object.keys(properties) };
+    const response = await requestLocalMail({
+        messages, model: model.id, temperature: 0, stream: false,
+        max_tokens: Math.min(maxTokensOutput || maxTokens, maxTokens),
+        ...(model.capabilities?.reasoning?.allowed_options?.includes("off") && { reasoning_effort: "none" }),
+        response_format: { type: "json_schema", json_schema: { name, strict: true, schema } }
+    }, signal);
+    const choice = response.choices?.[0];
+    if (choice?.finish_reason !== "stop" || choice.message?.refusal) {
+        throw new Error(choice?.finish_reason === "length" ? "length" : "incomplete");
+    }
+    return JSON.parse(choice.message.content);
+}
+
 /**
  * Enregistre un callback appelé juste après chaque (re)connexion du port offpage, y compris la
  * toute première. Utile pour rejouer 'subscribe'/'requestState' après une reconnexion suite à la
