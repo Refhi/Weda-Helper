@@ -1167,7 +1167,18 @@ async function handleDataExtraction(fullText, urlPDF, hashId, aiSources = {}) {
         // En mode complet (PdfParserAutoAIFullMode), l'IA doit choisir la classification parmi les
         // valeurs réellement disponibles dans le menu déroulant, récupérées ici au moment de l'appel.
         const pdfParserAutoAIExtraction = await getOptionPromise('PdfParserAutoAIExtraction'); // normalement completeExtractedDataWithAI échoue de façon précoce si cette option est désactivée, mais ajouté ici également pour plus de sécurité.
-        if (pdfParserAutoAIExtraction) {
+        const localMail = location.pathname.includes("/WedaEchanges") &&
+            await getOptionPromise("enableIAassistant") && await getOptionPromise("PdfParserAutoTitle") &&
+            /^http:\/\/(?:localhost|127\.0\.0\.1):1234\/v1$/i.test((await getAiParams()).baseUrl);
+        if (localMail && (pdfParserAutoAIExtraction || document.querySelector('#whMessageQueueToolbox[data-running="true"]'))) {
+            try {
+                Object.assign(extractedData, await summarizeMailES(fullText, urlPDF, aiSources.messageBody));
+            } catch (error) {
+                if (error.name === "AbortError") throw error;
+                sendWedaNotif({ type: "info", message: "Synthèse locale indisponible. Vérifiez le courrier." });
+                throw new DOMException("Synthèse interrompue", "AbortError");
+            }
+        } else if (pdfParserAutoAIExtraction) {
             const possibleDocumentTypes = initDocumentTypes();
             const aiCompletedFields = await completeExtractedDataWithAI(extractedData, fullText, urlPDF, possibleDocumentTypes, aiSources);
             Object.assign(extractedData, aiCompletedFields);
