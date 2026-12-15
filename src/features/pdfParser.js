@@ -421,23 +421,50 @@ function notifyEchangesProcessingDone(hashId) {
 
 /**
  * Remplit le formulaire d'import de chaque pièce jointe PDF du message, en une seule boucle.
- * La première pièce jointe est celle déjà analysée par processFoundPdfIframeEchanges (données fournies
- * en paramètre) ; chacune des suivantes est analysée puis remplie dans sa propre zone.
- * @param {object} firstData - Données extraites de la première pièce jointe.
- * @param {string} firstHashId - Identifiant du PDF de la première pièce jointe.
+ * Les pièces sont lues avant la sélection du dossier, puis réutilisées pour leurs champs respectifs.
  */
-async function fillAttachmentsES(firstData, firstHashId) {
+async function prepareAttachmentsES(firstData, firstHashId) {
     const zones = getPdfAttachmentZonesES();
+    const files = [];
     for (const [index, zone] of zones.entries()) {
         let data = firstData;
         let hashId = firstHashId;
         if (index > 0) {
-            const iframes = zone.querySelectorAll('#iFrameViewFile, .mssAttachment embed');
-            const baseData = await extractBasePdfData(iframes, zone);
-            if (!baseData) continue;
-            hashId = baseData.hashId;
-            data = await handleDataExtraction(baseData.fullText, baseData.urlPDF, hashId, { pdfText: baseData.pdfText, messageBody: baseData.messageBody });
+            const viewers = zone.querySelectorAll("#iFrameViewFile, #PanelViewDocument iframe, .mssAttachment embed");
+            const base = await extractBasePdfData(viewers, zone);
+            if (!base || !zone.isConnected || !base.urlPDF) return null;
+            hashId = base.hashId;
+            data = await handleDataExtraction(base.fullText, base.urlPDF, hashId, base);
         }
+        files.push({zone, hashId, data});
+    }
+    if (files.length > 1) {
+        const numbers = new Set();
+        const names = new Set();
+        for (const { data } of files) {
+            if (!data.dateOfBirth || data.dateOfBirth !== firstData.dateOfBirth || !data.nameMatches?.length) return null;
+            for (const name of data.nameMatches) {
+                const label = normalizeString(name).replace(/[’' -]+/g, " ").trim();
+                if (!label.includes(" ")) return null;
+                names.add(label);
+            }
+            for (const value of [data.dataMatrix?.INS, data.nirMatches].flat()) {
+                const number = String(value || "").replace(/\s/g, "").slice(0, 13);
+                if (number.length === 13) numbers.add(number);
+            }
+        }
+        if (names.size !== 1 || numbers.size > 1) return null;
+    }
+    return files;
+}
+
+async function fillAttachmentsES(files) {
+    const zones = getPdfAttachmentZonesES();
+    if (zones.length !== files.length || files.some(({zone}, i) => zone !== zones[i])) {
+        sendWedaNotif({ type: "info", message: "La liste des pièces a changé. Vérifiez le courrier." });
+        throw new DOMException("Pièces modifiées", "AbortError");
+    }
+    for (const {zone, data, hashId} of files) {
         await selectDestinationIfNeededES({ destinationNumber: data.destinationClass, attachmentZone: zone, hashId });
         await setTitleIfNeededES(data.documentTitle, zone);
         await selectDocumentTypeES(data.documentType, zone);
@@ -515,6 +542,13 @@ async function runEchangesProcessing(isINSValidated) {
     }
 
     console.log("[pdfParser] Echanges - Données extraites :", extractedData);
+    const files = await prepareAttachmentsES(extractedData, hashId);
+    if (!files || files.some(({ zone }) => !zone.isConnected)) {
+        sendWedaNotif({ type: "info", message: "Identités des pièces à vérifier avant de sélectionner un dossier." });
+        sessionStorage.removeItem(hashId + "_processing");
+        notifyEchangesProcessingDone(hashId);
+        return;
+    }
 
     // ===========================================
     // ÉTAPE 2 : Recherche et sélection du patient
@@ -582,7 +616,7 @@ async function runEchangesProcessing(isINSValidated) {
     // ===========================================
     // ÉTAPE 3 : Remplissage du formulaire d'import
     // ===========================================
-    await fillAttachmentsES(extractedData, hashId);
+    await fillAttachmentsES(files);
     // Pas de marquage "déjà importé" : dans la messagerie sécurisée, le formulaire
     // n'est pas conservé par Weda si l'on change de patient entre deux.
 
