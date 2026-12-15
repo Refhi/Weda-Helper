@@ -414,9 +414,9 @@ function attachImportAntecedentsButton(extractedData, hashId) {
  * (voir le tweak secureExchangeMessageQueue).
  * @param {string|null} hashId - Identifiant du PDF traité (null si aucun PDF n'a pu être extrait).
  */
-function notifyEchangesProcessingDone(hashId) {
+function notifyEchangesProcessingDone(hashId, prepared = false) {
     console.log("[secureExchangeMessageQueue] Traitement terminé pour hashId =", hashId);
-    document.dispatchEvent(new CustomEvent('pdfParserEchangesDone', { detail: { hashId } }));
+    document.dispatchEvent(new CustomEvent("pdfParserEchangesDone", { detail: { hashId, prepared } }));
 }
 
 /**
@@ -638,7 +638,7 @@ async function runEchangesProcessing(isINSValidated) {
 
     addAntecedentsButton(extractedData.antecedentsDiscordances, validationButton, hashId);
     sessionStorage.removeItem(`${hashId}_processing`);
-    notifyEchangesProcessingDone(hashId);
+    notifyEchangesProcessingDone(hashId, Boolean(validationButton?.isConnected));
 }
 
 /**
