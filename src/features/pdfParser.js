@@ -72,6 +72,7 @@ addTweak('/FolderMedical/WedaEchanges', 'autoPdfParser', function () {
     console.log('[pdfParser] Chargement de la page d\'échanges');
     // Un clic sur une ligne du courrier (même celle déjà sélectionnée) interrompt l'analyse IA
     // et ferme la recherche patient restée ouverte.
+    document.addEventListener("click", showClickedPatient, true);
     document.addEventListener("click", event => {
         if (!event.target.closest?.("#messageList .messageLineItem")) return;
         cancelPendingAIExtraction();
@@ -498,12 +499,6 @@ async function runEchangesProcessing(isINSValidated) {
 
     let extractedData = await handleDataExtraction(fullText, urlPDF, hashId, { pdfText, messageBody });
 
-    // Surveiller l'apparition des patients dans la liste pour afficher le nom sélectionné
-    waitForElement({
-        selector: ".grid-item_tr, .grid-selecteditem",
-        callback: showClickedPatient,
-        triggerOnInit: true
-    });
 
     // Si déjà importé, redirection vers recherche
     if (extractedData.alreadyImported) {
@@ -694,34 +689,15 @@ function addAntecedentsButton(operations, validationButton, hashId) {
     validationButton.after(button);
 }
 
-async function showClickedPatient() {
-    // On surveille quel patient a été cliqué. : tout les éléments .grid-item_tr et .grid-selecteditem
-    const possibleClickablePatient = document.querySelectorAll(".grid-item_tr, .grid-selecteditem");
-    if (possibleClickablePatient.length > 0) {
-        possibleClickablePatient.forEach((patient) => {
-            patient.addEventListener("click", function () {
-                console.log("[pdfParser] Patient cliqué :", patient.innerText);
-                // La DDN a un id qui commence par "ContentPlaceHolder1_FindPatientUcForm1_PatientsGrid_LinkButtonPatienDateNaissance_"
-                const DDN = patient.querySelector("[id^='ContentPlaceHolder1_FindPatientUcForm1_PatientsGridOld_LinkButtonOldPatienDateNaissance_']");
-                // Le NOM PRENOM a un id qui commence par "ContentPlaceHolder1_FindPatientUcForm1_PatientsGridOld_LinkButtonPatientGetNomPrenom_"
-                const NOM_PRENOM = patient.querySelector("[id^='ContentPlaceHolder1_FindPatientUcForm1_PatientsGridOld_LinkButtonPatientGetNomPrenom_']");
-
-                // Correction de la ligne pour éviter les erreurs de concaténation avec null
-                const nomPrenom = NOM_PRENOM ? NOM_PRENOM.innerText : "";
-                const dateNaiss = DDN ? DDN.innerText : "";
-                const patientData = `${nomPrenom} ${dateNaiss}`.trim();
-
-                console.log("[pdfParser] Patient cliqué :", patientData);
-
-                addPatientNameDisplay(patientData, NOM_PRENOM);
-
-                // On retire les listeners pour éviter les doublons
-                possibleClickablePatient.forEach((p) => {
-                    p.removeEventListener("click", arguments.callee);
-                });
-            });
-        });
-    }
+// Une seule écoute, y compris si Weda remplace les lignes entre la recherche et le clic.
+function showClickedPatient(event) {
+    const row = event.target.closest?.("tr");
+    if (!row?.closest("[id*='FindPatientUcForm'][id$='_PatientsGridOld'], [id*='FindPatientUcForm'][id$='_PatientsGrid']")) return;
+    if (!document.querySelector("#messageContainer .button.valid")) return;
+    const link = row.querySelector("a[id*='PatientGetNomPrenom_']");
+    if (!link) return;
+    const birth = row.querySelector("[id*='PatienDateNaissance_'], [id*='PatientDateNaissance_']");
+    addPatientNameDisplay([link.innerText, birth?.innerText].filter(Boolean).join(" "), link);
 }
 
 
@@ -736,10 +712,10 @@ function addPatientNameDisplay(patientName, patientElement = null) {
     patientNameSpan.style.cursor = 'pointer';
     patientNameSpan.style.textDecoration = 'underline';
     patientNameSpan.id = 'pdfParserPatientName';
-    // Par facilité, l'id du patient sélectionné est porté par l'élément (posé sur le lien patient
-    // par patientLink.js, le title d'origine étant écrasé par un texte d'aide).
-    const selectedPatientId = patientElement?.dataset?.patientId;
-    if (/^[1-9]\d*$/.test(selectedPatientId || '')) {
+    // Avant l’ajout des raccourcis par patientLink.js l’identifiant est encore dans le title natif.
+    const nativeId = patientElement?.title?.match(/^(\d+)\|/)?.[1];
+    const selectedPatientId = patientElement?.dataset.patientId || nativeId;
+    if ((!nativeId || nativeId === selectedPatientId) && /^[1-9]\d*$/.test(selectedPatientId || "")) {
         patientNameSpan.dataset.patientId = selectedPatientId;
     }
     
@@ -796,7 +772,7 @@ function addPatientNameDisplay(patientName, patientElement = null) {
     }
     
     const validationButton = document.querySelector("#messageContainer .button.valid");
-    validationButton.insertAdjacentElement('afterend', patientNameSpan)
+    validationButton?.insertAdjacentElement("afterend", patientNameSpan);
 }
 
 
