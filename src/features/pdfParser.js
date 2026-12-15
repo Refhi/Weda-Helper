@@ -521,13 +521,22 @@ async function runEchangesProcessing(isINSValidated) {
     // Boucle interne car pas de refresh de page
     // ===========================================
     if (!isINSValidated) {
-        const MAX_ATTEMPTS = 5;
+        // Trois modes avec, pour chacun, un changement de menu, une requête et sa réponse.
+        const MAX_ATTEMPTS = 9;
+        const numbers = exchangeNumbersES(pdfText ?? fullText, extractedData.dataMatrix?.INS, extractedData.dateOfBirth);
+        if (numbers.conflict) {
+            sendWedaNotif({ type: "info", message: "Identifiants discordants dans la pièce. Vérifiez le patient." });
+            sessionStorage.removeItem(hashId + "_processing");
+            notifyEchangesProcessingDone(hashId);
+            return;
+        }
+        extractedData.failedSearches = [];
         let patientSearchSucceeded = false;
 
         for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             console.log(`[pdfParser] Echanges - Tentative de recherche patient ${attempt}/${MAX_ATTEMPTS}`);
 
-            const searchResult = handlePatientSearch(extractedData, hashId);
+            const searchResult = handlePatientSearch(extractedData, hashId, numbers);
 
             if (searchResult.patientFound) {
                 console.log("[pdfParser] Echanges - Patient trouvé :", searchResult.message);
@@ -1245,6 +1254,26 @@ function checkSearchPossibility(searchOptionValue) {
     return false;
 }
 
+function exchangeNumbersES(text, matrix, birth) {
+    // Un tiret clôt le champ. Ne jamais emprunter un numéro à la ligne suivante.
+    const raw = [matrix];
+    for (const line of String(text || "").split(/[\r\n]/)) {
+        const match = line.match(/\b(?:INS|NIR|NIA|S[ÉE]CURIT[ÉE] SOCIALE)\b(?: du patient)?\s*[:=]?\s*([1278][\dAB .‐‑-]{11,}\d)\b/i);
+        if (match && !/\b(?:assur[ée]e?|m[èe]re|p[èe]re|ouvrant droit)\b/i.test(line.slice(0, match.index))) raw.push(match[1]);
+    }
+    const numbers = raw.filter(Boolean).map(value => value.toUpperCase().replace(/[\s.‐‑-]/g, "")).filter(value => {
+        if (!/^[1278]\d{4}(?:\d\d|2[AB])\d{6}(?:\d\d)?$/.test(value)) return false;
+        const base = value.slice(0, 13).replace("2A", "19").replace("2B", "18");
+        return value.length === 13 || 97 - Number(base) % 97 === Number(value.slice(13));
+    });
+    const bases = new Set(numbers.map(value => value.slice(0, 13)));
+    if (bases.size > 1) return { conflict: true };
+    const [nir] = bases;
+    if (nir && birth && (nir.slice(1, 3) !== birth.slice(-2) ||
+        (+nir.slice(3, 5) <= 12 && nir.slice(3, 5) !== birth.slice(3, 5)))) return {};
+    return { ins: numbers.find(value => value.length === 15), nir };
+}
+
 /**
  * Gère la recherche et la sélection du patient en fonction des données extraites.
  * 
@@ -1264,18 +1293,17 @@ function checkSearchPossibility(searchOptionValue) {
  * @returns {boolean} needsPageRefresh - true si un refresh de page/DOM est nécessaire avant de continuer.
  * @returns {string} message - Description de l'état pour le debug.
  */
-function handlePatientSearch(extractedData, hashId) {
-    console.log("[pdfParser] handlePatientSearch - Début", extractedData);
+function handlePatientSearch(extractedData, hashId, numbers = null) {
 
     // Liste des méthodes de recherche par défaut : INS complet > NIR tronqué > Date de naissance
     let searchPriorities = [
-        { type: "InsSearch", data: extractedData.nirMatches?.[0] || null },
-        { type: "Nom", data: extractedData.nirMatches?.[0]?.substring(0, 13) || null },
+        { type: "InsSearch", data: numbers ? numbers.ins : extractedData.nirMatches?.[0] },
+        { type: "Nom", data: numbers ? numbers.nir : extractedData.nirMatches?.[0]?.substring(0, 13) },
         { type: "Naissance", data: extractedData.dateOfBirth !== formatDate(new Date()) ? extractedData.dateOfBirth : null },
     ];
 
     // Si une méthode a déjà réussi, la mettre en haut de la liste
-    if (extractedData.successfulSearchMethod) {
+    if (!numbers && extractedData.successfulSearchMethod) {
         const successfulMethod = searchPriorities.find(m => m.type === extractedData.successfulSearchMethod);
         if (successfulMethod) {
             searchPriorities = [
@@ -1301,7 +1329,6 @@ function handlePatientSearch(extractedData, hashId) {
             continue;
         }
 
-        console.log(`[pdfParser] Tentative de recherche par ${search.type} avec :`, search.data);
 
         // ÉTAPE 1 : Lancer la recherche dans la base
         const lookupResult = lookupPatient(search.type, search.data);
@@ -1577,8 +1604,10 @@ function completeExtractedData(extractedData, dataMatrixReturn) {
     if (dataMatrixReturn) { // Cf. parseTextDataMatrix()
         extractedData.dataMatrix = dataMatrixReturn;
         extractedData.dateOfBirth = formatDate(dataMatrixReturn.DateNaissance);
-        extractedData.nameMatches = [dataMatrixReturn.Nom + dataMatrixReturn.Prenoms.split(' ')[0]];
-        extractedData.nirMatches = dataMatrixReturn.INS;
+        if (dataMatrixReturn.Nom && dataMatrixReturn.Prenoms) {
+            extractedData.nameMatches = [dataMatrixReturn.Nom + " " + dataMatrixReturn.Prenoms.split(" ")[0]];
+        }
+        if (dataMatrixReturn.INS) extractedData.nirMatches = [dataMatrixReturn.INS];
     }
     // Vérifier que les dates ne sont pas identiques
     if (extractedData.documentDate === extractedData.dateOfBirth) {
@@ -1717,7 +1746,6 @@ function lookupPatient(searchType, data) {
         return { status: 'refresh', message: `Champ de recherche non réglé sur ${searchType} alors que l'input est pourtant présent => set vers Prenom pour forcer le rafraichissement de la page` };
     }
 
-    console.log(`[pdfParser] Champ de recherche de ${searchType} trouvé :`, inputResearch, "il contient :", inputResearch.value, "et devrait contenir :", data);
     if (inputResearch.value === data) {
         // Les données de recherche sont déjà présentes, on peut valider la suite de la procédure
         return { status: 'success', message: 'Les données de recherche sont déjà présentes.' };
