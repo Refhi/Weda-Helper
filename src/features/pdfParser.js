@@ -1174,6 +1174,16 @@ async function handleDataExtraction(fullText, urlPDF, hashId, aiSources = {}) {
             console.log("[pdfParser] Données après complétion IA.", extractedData);
         }
 
+        if (location.pathname.includes("/WedaEchanges") && extractedData.documentTitle &&
+            (pdfParserAutoAIExtraction || document.querySelector('#whMessageQueueToolbox[data-running="true"]')) &&
+            await getOptionPromise("PdfParserAutoTitle")) {
+            extractedData.documentTitle = safeMailTitleES(extractedData);
+            if (!extractedData.documentTitle) {
+                sendWedaNotif({ type: "info", message: "Titre à vérifier. Le modèle a repris une identité." });
+                throw new DOMException("Titre nominatif", "AbortError");
+            }
+        }
+
         // Stockage et priorisation des informations pertinentes
         // => le dataMatrix est prioritaire sur les informations extraites du texte
         completeExtractedData(extractedData, dataMatrixReturn);
@@ -1184,6 +1194,54 @@ async function handleDataExtraction(fullText, urlPDF, hashId, aiSources = {}) {
 
         return extractedData;
     }
+}
+
+// Ne jamais réécrire les résultats ni leurs négations. On retire uniquement une
+// identité complète déjà extraite et délimitée dans un intitulé de bilan.
+function safeMailTitleES({ documentTitle, nameMatches, dateOfBirth }) {
+    const identity = { nameMatches: (nameMatches || []).filter(n => typeof n === "string"), dateOfBirth: dateOfBirth || "" };
+    const nationalNumber = /\b[1278](?:[ .‑-]*\d){5}[ .‑-]*[\dAB](?:[ .‑-]*\d){6}(?:[ .‑-]*\d[ .‑-]*\d)?\b/i;
+    const words = s => String(s || "").normalize("NFD").toUpperCase().replace(/\p{M}/gu,"").replace(/[^\p{L}\d]+/gu," ").trim();
+    function titleNames(identity) {
+        const names = new Set();
+        for (const raw of identity.nameMatches) {
+            const parts = words(raw).split(" ");
+            if (parts.length < 2) continue;
+            names.add(parts.join(" "));
+            // Conserver l'ordre des composants dans un double nom ou prénom.
+            for (let i=1; i < parts.length && i < 12; i++) {
+                names.add([...parts.slice(i), ...parts.slice(0,i)].join(" "));
+            }
+            names.add(parts.reverse().join(" "));
+        }
+        return names;
+    }
+
+    function identifyingTitle(title, identity) {
+        const text = " " + words(title) + " ";
+        const birth = words(identity.dateOfBirth).replace(/^(\d{4}) (\d{2}) (\d{2})$/, "$3 $2 $1");
+        const [, day, month, year] = birth.match(/^(\d{1,2}) (\d{1,2}) (\d{4})$/) || [];
+        if (year && new RegExp(" (?:0?" + Number(day) + " 0?" + Number(month) + " " + year +
+            "|" + year + " 0?" + Number(month) + " 0?" + Number(day) + ") ").test(text)) return true;
+        if (nationalNumber.test(title) || /\[(?:identité|numéro)\]/iu.test(title)) return true;
+        return [...titleNames(identity)].some(name => text.includes(" " + name + " "));
+    }
+
+    // Corriger uniquement une incise nominative délimitée dans un intitulé
+    // de bilan. Ne réécrire ni les résultats ni leurs négations ou unités.
+    function anonymousLabTitle(value, identity) {
+        const match = value.match(/^((?:bilan|examens?|analyses?|résultats?) (?:biologiques?|sanguin(?:e)?s?|de biologie|de laboratoire)(?: et [\p{L}-]+)?)\s+(?:de (?:la patiente? )?|du patient |d['’]\s*)(?:(?:mme|madame|mr|m|monsieur|mlle)\.?\s+)?([\p{L}\p{M}'’ ‐‑-]{3,110}?)(\s*[:–—,]\s*.+|\s+(?:avec|sans|montrant|révélant|retrouvant|objectivant|indiquant)\s+.+)$/iu);
+        if (!match || !titleNames(identity).has(words(match[2]))) return "";
+        const result = match[1] + match[3];
+        const rest = " " + words(result) + " ";
+        if (!/\p{L}{3}/u.test(match[3].replace(/^\s*(?:avec|sans)\s+/i,"")) ||
+            identity.nameMatches.some(n => words(n).split(" ").some(w => w.length >= 3 && rest.includes(" " + w + " "))) ||
+            /\b(?:mme|madame|monsieur|mlle|INS|NIR|patient[e]?|n[ée]e? le)\b/iu.test(result)) return "";
+        return result;
+    }
+    if (!identifyingTitle(documentTitle, identity)) return documentTitle;
+    const clean = anonymousLabTitle(documentTitle, identity);
+    return clean && !identifyingTitle(clean, identity) ? clean : "";
 }
 
 /**
