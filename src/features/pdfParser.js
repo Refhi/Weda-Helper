@@ -523,6 +523,8 @@ async function runEchangesProcessing(isINSValidated) {
     if (!isINSValidated) {
         const MAX_ATTEMPTS = 5;
         let patientSearchSucceeded = false;
+        const percent = Number(await getOptionPromise("secureExchangePatientMinSimilarity"));
+        extractedData[matchPatientES] = patientMatcherES(extractedData, pdfText || fullText, percent);
 
         for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             console.log(`[pdfParser] Echanges - Tentative de recherche patient ${attempt}/${MAX_ATTEMPTS}`);
@@ -1507,9 +1509,111 @@ async function setExtractedDataInForm(extractedData, fullText) {
     });
 }
 
+// Conserver la règle du courrier en mémoire sans l’enregistrer avec les champs du PDF.
+const matchPatientES = Symbol("matchPatientES");
+
+function patientMatcherES(data, text, percent) {
+    const threshold = Number.isInteger(percent) && percent >= 1 && percent <= 100 ? percent : 50;
+    const words = value => normalizeString(value || "").replace(/[^a-z0-9]+/g, " ").trim();
+    const names = [...new Set((data.nameMatches || []).map(words).filter(name => name.includes(" ")))];
+    const birth = data.dateOfBirth;
+    const dateInText = [...normalizeString(text || "").matchAll(/(?:nee? le|date de naissance|ddn)\s*[:=]?\s*(\d\d[./-]\d\d[./-]\d{4})/g)];
+    const conflict = dateInText.some(m => m[1].replace(/[.-]/g, "/") !== birth);
+    const sex = label => /^(mme|madame|mlle|f)$/.test(label) ? "F" : /^(m|monsieur|mr|h)$/.test(label) ? "M" : "";
+    const titles = new Set();
+    for (const line of String(text || "").split(/[\r\n]/)) {
+        const match = words(line).match(/^(?:patiente? )?(mme|madame|mlle|monsieur|mr|m) (.+)$/);
+        if (match && names.some(name => (match[2] + " ").startsWith(name + " "))) titles.add(sex(match[1]));
+    }
+
+    function similarity(a, b, minSimilarity) {
+        if (!a || !b) return 0;
+        if (a === b) return 100;
+        const size = Math.max(a.length, b.length);
+        if (size > 100 || 100 * Math.min(a.length, b.length) < minSimilarity * size) return 0;
+        let previous = Array.from({length:b.length + 1}, (_, j) => j), older;
+        for (let i = 1; i <= a.length; i++) {
+            const current = [i];
+            for (let j = 1; j <= b.length; j++) {
+                current[j] = Math.min(previous[j] + 1, current[j - 1] + 1,
+                    previous[j - 1] + Number(a[i - 1] !== b[j - 1]));
+                if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+                    current[j] = Math.min(current[j], older[j - 2] + 1);
+                }
+            }
+            older = previous;
+            previous = current;
+        }
+        return Math.floor(100 * (size - previous[b.length]) / size);
+    }
+
+    // Une colonne masquée ne départage pas deux dossiers. Ne conserver aucun numéro de la grille.
+    function comparableNumber(value) {
+        const number = String(value || "").replace(/\s/g, "").toUpperCase();
+        if (!/^[1278]\d{4}(?:\d\d|2[AB])\d{6}(?:\d\d)?$/.test(number)) return "";
+        const base = number.slice(0, 13);
+        const key = 97 - Number(base.replace("2A", "19").replace("2B", "18")) % 97;
+        return number.length === 13 || key === Number(number.slice(13)) ? base : "";
+    }
+    const numbers = new Set([data.dataMatrix?.INS, data.nirMatches].flat().map(comparableNumber).filter(Boolean));
+
+    function compatible(link) {
+        const row = link.closest("tr");
+        if (!row || numbers.size > 1) return false;
+        const cell = key => row.querySelector("[id*='" + key + "_']")?.textContent;
+        const number = comparableNumber(cell("PatientSecuriteSocial") || cell("PatientSecuriteSociale"));
+        if (number && numbers.size && !numbers.has(number)) return false;
+        const dob = cell("PatienDateNaissance") || cell("PatientDateNaissance");
+        if (dob?.trim().replace(/[.-]/g, "/") !== birth) return false;
+        const civility = sex(words(cell("PatientLabelCiviliteText") || cell("PatientCivilite")));
+        if (titles.size && civility && !titles.has(civility)) return false;
+        const label = words(link.innerText);
+        const maiden = words(cell("PatientNomJeuneFille") || cell("PatientNomNaissance"));
+        const last = words(link.innerText.trim().match(/^([\p{Lu}'’\- ]+)\s+(?=\p{Lu}?\p{Ll})/u)?.[1]) ||
+            (maiden && label.startsWith(maiden + " ") ? maiden : "");
+        if (!last && label.split(" ").length !== 2) return names.every(name => name === label);
+        const family = last || label.split(" ")[0];
+        const given = label.slice(family.length + 1);
+        // Une seule partie du nom ou du prénom ne doit jamais suffire à elle seule.
+        return names.every(name => [family, maiden].some(surname => {
+            if (!surname || !given) return false;
+            const parts = name.split(" ");
+            const split = surname.split(" ").length;
+            const first = parts.slice(split).join(" ");
+            const other = parts.slice(0, split).join(" ");
+            if (first === given && other === surname) return true;
+            if (threshold <= 50 && name.endsWith(" " + given)) {
+                const source = name.slice(0, -given.length - 1);
+                const pair = (source.length > surname.length ? source : surname).split(" ");
+                const single = source.length > surname.length ? surname : source;
+                if (pair.length === 2 && pair.includes(single) && pair.every(p => p.length >= 3)) return true;
+            }
+            if (similarity(surname, other, threshold) < threshold) return false;
+            const a = given.split(" "), b = first.split(" ");
+            if (a.length !== b.length) {
+                return threshold <= 50 && surname === other && a[0].length >= 3 &&
+                    a.slice(0, b.length).every((part, i) => part === b[i]);
+            }
+            return a.every((part, i) => similarity(part, b[i], threshold) >= threshold);
+        }));
+    }
+
+    return links => {
+        if (conflict || titles.size > 1 || !names.length || !/^\d\d\/\d\d\/\d{4}$/.test(birth)) return null;
+        const rows = [...links].filter(link => link.getClientRects().length);
+        if (rows[0]?.closest("table")?.querySelector(".grid-pager a, [href*='Page$']")) return null;
+        const candidates = rows.filter(compatible);
+        return candidates.length === 1 ? candidates[0] : null;
+    };
+}
+
 function clicPatient(extractedData) {
-    let patientToClick = searchProperPatient(getPatientsList(), extractedData["nameMatches"]);
-    if (!patientToClick) {
+    const findPatient = extractedData[matchPatientES];
+    const links = findPatient ? document.querySelectorAll(
+        "[id*='FindPatientUcForm'][id*='_PatientsGrid'] a[id*='PatientGetNomPrenom_']"
+    ) : getPatientsList();
+    let patientToClick = findPatient ? findPatient(links) : searchProperPatient(links, extractedData.nameMatches);
+    if (!patientToClick && !findPatient) {
         // On va tenter le premier patient de la liste
         console.log("[pdfParser] Patient non trouvé, je vais essayer le premier de la liste s'il est seul.");
         const patientList = getPatientsList();

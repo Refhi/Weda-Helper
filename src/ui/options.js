@@ -221,6 +221,19 @@ function createInput(option) { // gestion des différents types d'input
         });
         break;
       case 'smalltext':
+        if (option.integerRange) {
+          input.type = 'number';
+          input.min = option.integerRange.min;
+          input.max = option.integerRange.max;
+          input.step = '1';
+          input.required = true;
+          input.setAttribute('aria-label', option.description);
+          input.style.width = '5em';
+          input.style.marginRight = '0.5em';
+          input.value = optionValue;
+          if (!input.validity.valid) input.value = option.default;
+          break;
+        }
         input.type = 'text';
         input.size = 20;
         input.style.width = 'auto';
@@ -988,6 +1001,12 @@ function collectCurrentValues(defaultSettings, defaultShortcuts) {
             hasValidationError = true;
             return;
           }
+        } else if (element?.type === 'number') {
+          if (!element.reportValidity()) {
+            hasValidationError = true;
+            return;
+          }
+          valuesToSave[option] = String(element.valueAsNumber);
         } else if (element) { // Vérifiez si l'élément existe
           var value = element.type === 'checkbox' ? element.checked : element.value;
           valuesToSave[option] = value;
