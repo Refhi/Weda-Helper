@@ -74,7 +74,7 @@ addTweak('/FolderMedical/WedaEchanges', 'autoPdfParser', function () {
     // et ferme la recherche patient restée ouverte.
     document.addEventListener("click", event => {
         if (!event.target.closest?.("#messageList .messageLineItem")) return;
-        cancelPendingAIExtraction();
+        stopMailProcessingES();
         const cancel = document.querySelector('[id*="FindPatientUcForm"][id$="_ButtonRechercheAnnuler"]');
         if (cancel?.getClientRects().length) cancel.click();
     }, true);
@@ -90,7 +90,10 @@ addTweak('/FolderMedical/WedaEchanges', 'autoPdfParser', function () {
                         return;
                     }
                     console.log("[pdfParser] Importation du message cliqué, je vais traiter le PDF présent dans l'iframe.");
-                    setTimeout(() => processFoundPdfIframeEchanges(false), 500); //Délai pour permettre à la fenetre de recherche de s'afficher
+                    const signal = mailControllerES.signal;
+                    setTimeout(() => {
+                        if (!signal.aborted && element.isConnected) processFoundPdfIframeEchanges(false);
+                    }, 500);
                     
                 });
             });
@@ -445,6 +448,14 @@ async function fillAttachmentsES(firstData, firstHashId) {
     }
 }
 
+let mailControllerES = new AbortController();
+
+function stopMailProcessingES() {
+    mailControllerES.abort();
+    mailControllerES = new AbortController();
+    cancelPendingAIExtraction();
+}
+
 /**
  * Traite le PDF dans la page des échanges sécurisés.
  * Contrairement à processFoundPdfIframeImport, cette fonction gère les changements DOM
@@ -453,18 +464,28 @@ async function fillAttachmentsES(firstData, firstHashId) {
  * @param {boolean} isINSValidated - Si true, on saute l'étape de recherche patient (INS déjà validé)
  */
 async function processFoundPdfIframeEchanges(isINSValidated = false) {
+    const task = mailControllerES;
+    if (task.processing) return;
+    task.processing = true;
     try {
-        await runEchangesProcessing(isINSValidated);
+        await runEchangesProcessing(isINSValidated, task);
     } catch (error) {
-        if (error?.name !== 'AbortError') throw error;
-        // Analyse IA interrompue (cancelPendingAIExtraction) : aucun PDF n'est plus "en cours de traitement".
-        console.log("[pdfParser] Echanges - Analyse IA interrompue (changement de courrier).");
-        Object.keys(sessionStorage).filter(key => key.endsWith('_processing')).forEach(key => sessionStorage.removeItem(key));
+        if (task.signal.aborted) return;
+        if (error?.name !== "AbortError") {
+            sendWedaNotif({ type: "info", message: "Analyse du courrier interrompue. Vérifiez la pièce." });
+        }
         notifyEchangesProcessingDone(null);
+    } finally {
+        task.processing = false;
+        if (task.lock) {
+            sessionStorage.removeItem(task.lock);
+            delete task.lock;
+        }
     }
 }
 
-async function runEchangesProcessing(isINSValidated) {
+async function runEchangesProcessing(isINSValidated, task) {
+    const { signal } = task;
     console.log("[pdfParser] Echanges - Démarrage avec isINSValidated =", isINSValidated);
 
     // ===========================================
@@ -480,9 +501,10 @@ async function runEchangesProcessing(isINSValidated) {
     // Extraction des données de base
     const baseData = await extractBasePdfData(iframesElements); // s'occupe également de vérifier les données déjà extraites
     if (!baseData) {
-        notifyEchangesProcessingDone(null);
+        if (!signal.aborted) notifyEchangesProcessingDone(null);
         return;
     }
+    signal.throwIfAborted();
 
     const { urlPDF, fullText, hashId, pdfText, messageBody } = baseData;
 
@@ -493,10 +515,16 @@ async function runEchangesProcessing(isINSValidated) {
         notifyEchangesProcessingDone(hashId);
         return;
     } else {// Marquer ce PDF comme en cours de traitement
-        sessionStorage.setItem(`${hashId}_processing`, 'true');
+        task.lock = hashId + "_processing";
+        sessionStorage.setItem(task.lock, "true");
+        signal.addEventListener("abort", () => {
+            if (task.lock) sessionStorage.removeItem(task.lock);
+            delete task.lock;
+        }, { once: true });
     }
 
     let extractedData = await handleDataExtraction(fullText, urlPDF, hashId, { pdfText, messageBody });
+    signal.throwIfAborted();
 
     // Surveiller l'apparition des patients dans la liste pour afficher le nom sélectionné
     waitForElement({
@@ -525,6 +553,7 @@ async function runEchangesProcessing(isINSValidated) {
         let patientSearchSucceeded = false;
 
         for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+            signal.throwIfAborted();
             console.log(`[pdfParser] Echanges - Tentative de recherche patient ${attempt}/${MAX_ATTEMPTS}`);
 
             const searchResult = handlePatientSearch(extractedData, hashId);
@@ -566,6 +595,7 @@ async function runEchangesProcessing(isINSValidated) {
         }
     }
 
+    signal.throwIfAborted();
     // ===========================================
     // ÉTAPE 2.A : Vérification de la concordance des antécédents
     // ===========================================
@@ -579,6 +609,7 @@ async function runEchangesProcessing(isINSValidated) {
         }
     }
 
+    signal.throwIfAborted();
     // ===========================================
     // ÉTAPE 3 : Remplissage du formulaire d'import
     // ===========================================
@@ -589,6 +620,7 @@ async function runEchangesProcessing(isINSValidated) {
     // ===========================================
     // ÉTAPE 3.5 : Surveillance des modifications utilisateur
     // ===========================================
+    signal.throwIfAborted();
     await watchAllFormFieldChangesES();
 
     // ===========================================
@@ -602,6 +634,7 @@ async function runEchangesProcessing(isINSValidated) {
         await observeDiseapearance(patientLinkButton);
     }
 
+    signal.throwIfAborted();
     const validationButton = document.querySelector("#messageContainer .button.valid");
     if (validationButton) {
         console.log("[pdfParser] Mise au focus sur le bouton de validation");
