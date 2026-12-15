@@ -419,6 +419,34 @@ function notifyEchangesProcessingDone(hashId) {
     document.dispatchEvent(new CustomEvent('pdfParserEchangesDone', { detail: { hashId } }));
 }
 
+// Respecter le choix du praticien, y compris au retour sur le même document.
+const importChoicesES = new WeakMap();
+
+function selectTitledPdfES(zone, hashId, title) {
+    if (!title?.trim() || !zone.isConnected || !getPdfAttachmentZonesES().includes(zone)) return;
+    const field = zone.querySelector("input.docTitle");
+    if (field?.value !== title) return;
+    const boxes = field.closest("we-doc-import")?.querySelectorAll("input[type=checkbox]");
+    const patient = document.querySelector("#pdfParserPatientName");
+    if (boxes?.length !== 1 || boxes[0].disabled || !patient) return;
+    const box = boxes[0];
+    const patientId = patient.dataset.patientId;
+    if (!importChoicesES.has(box)) {
+        box.addEventListener("change", event => {
+            if (!event.isTrusted) return;
+            const key = importChoicesES.get(box);
+            if (!key.updating && key.patientId) setPdfData(key.hashId, { manualImport: { patientId: key.patientId, checked: box.checked } });
+        });
+    }
+    const state = { hashId, patientId, updating: true };
+    importChoicesES.set(box, state);
+    box.dataset.whTitledPdf = "true";
+    const saved = getPdfData(hashId, "manualImport");
+    const checked = patientId && saved?.patientId === patientId ? saved.checked : true;
+    if (box.checked !== checked) box.click();
+    state.updating = false;
+}
+
 /**
  * Remplit le formulaire d'import de chaque pièce jointe PDF du message, en une seule boucle.
  * La première pièce jointe est celle déjà analysée par processFoundPdfIframeEchanges (données fournies
@@ -441,6 +469,7 @@ async function fillAttachmentsES(firstData, firstHashId) {
         await selectDestinationIfNeededES({ destinationNumber: data.destinationClass, attachmentZone: zone, hashId });
         await setTitleIfNeededES(data.documentTitle, zone);
         await selectDocumentTypeES(data.documentType, zone);
+        selectTitledPdfES(zone, hashId, data.documentTitle);
         await setCommentaireIfNeededES(data.documentCommentaire, zone);
     }
 }
