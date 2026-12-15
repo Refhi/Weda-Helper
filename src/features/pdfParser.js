@@ -590,6 +590,7 @@ async function runEchangesProcessing(isINSValidated) {
     // ÉTAPE 3.5 : Surveillance des modifications utilisateur
     // ===========================================
     await watchAllFormFieldChangesES();
+    showPdfTitlesES();
 
     // ===========================================
     // ÉTAPE 4 : Focus sur l'élément de validation
@@ -953,6 +954,32 @@ async function watchAllFormFieldChangesES() {
         const { hashId } = baseData;
         await watchFormFieldChangesES(hashId, zone);
     }
+}
+
+// Le PDF peut se trouver sous plusieurs pièces techniques, hors de la zone visible.
+function showPdfTitlesES() {
+    const actions = document.querySelector("#messageContainer .docImportButtons");
+    if (!actions) return;
+    actions.querySelector(".wh-pdf-titles")?.remove();
+    const list = document.createElement("div");
+    list.className = "wh-pdf-titles";
+    for (const zone of getPdfAttachmentZonesES()) {
+        const input = zone.querySelector("input.docTitle");
+        if (!input) continue;
+        const link = document.createElement("button");
+        link.type = "button";
+        link.style.cssText = "display:block;max-width:100%;text-align:left;white-space:normal";
+        const update = () => {
+            link.textContent = "Titre du PDF · " + (input.value.trim() || "À renseigner");
+        };
+        update();
+        input.addEventListener("input", update);
+        link.addEventListener("click", () => {
+            if (input.isConnected) input.focus();
+        });
+        list.appendChild(link);
+    }
+    if (list.childElementCount) actions.prepend(list);
 }
 
 /**
