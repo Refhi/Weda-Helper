@@ -470,15 +470,10 @@ async function runEchangesProcessing(isINSValidated) {
     // ===========================================
     // ÉTAPE 1 : Extraction des données du PDF
     // ===========================================
-    let iframesElements = document.querySelectorAll('#PanelViewDocument iframe');
-    if (iframesElements.length === 0) {
-        // Fallback pour les PDF dans un embed (cas des messages avec corps de texte)
-        iframesElements = document.querySelectorAll('.mssAttachment embed');
-    }
-
-    // Setup de la procédure
-    // Extraction des données de base
-    const baseData = await extractBasePdfData(iframesElements); // s'occupe également de vérifier les données déjà extraites
+    // Analyser la même pièce que celle à laquelle fillAttachmentsES attribuera le titre.
+    const zone = getActiveAttachmentZoneES() || document;
+    const viewers = zone.querySelectorAll("#iFrameViewFile, #PanelViewDocument iframe, .mssAttachment embed");
+    const baseData = await extractBasePdfData(viewers, zone);
     if (!baseData) {
         notifyEchangesProcessingDone(null);
         return;
@@ -833,10 +828,14 @@ function returnMessageBodyES() {
  * @returns {Element|null} - Le conteneur `.messageAttachment` ciblé, ou null si aucun ne correspond.
  */
 function getPdfAttachmentZonesES() {
-    const pdfViewerSelector = "#iFrameViewFile, .mssAttachment embed, object[type='application/pdf']";
+    const pdfViewerSelector = "#iFrameViewFile, #PanelViewDocument iframe, .mssAttachment embed, object[type='application/pdf']";
     return [...document.querySelectorAll(".messageAttachment")].filter(attachment =>
-        // Cherche le viewer PDF directement dans l'attachement (ne pas chercher dans .view-pdf-document-uc-form qui n'existe pas)
-        attachment.querySelector(pdfViewerSelector));
+        attachment.querySelector(pdfViewerSelector) || getPdfDownloadES(attachment));
+}
+
+function getPdfDownloadES(zone) {
+    return [...zone.querySelectorAll("a[href][download], a[href*='BinaryData.aspx' i]")].find(link =>
+        link.origin === location.origin && /\.pdf$/i.test((link.download || link.textContent).trim()));
 }
 
 function getActiveAttachmentZoneES() {
@@ -1092,11 +1091,13 @@ async function extractBasePdfData(iframesElements, zone = document) {
 
     // 1. Trouver l'URL du PDF
     urlPDF = await findPdfUrl(iframesElements, zone);
+    if (!urlPDF && zone !== document) return null; // Ne pas substituer le corps à un PDF indisponible.
     if (!urlPDF) {
         console.log("[pdfParser] l'url du PDF n'a pas été trouvée. On va se baser sur le corps du texte.");
         urlPDF = null;
         fullText = returnMessageBodyES();
-        hashId = await customHash(fullText, urlPDF);
+        if (!fullText) return null;
+        hashId = await customHash("message:" + fullText, null);
         const toReturn = { urlPDF, fullText, hashId, pdfText: null, messageBody: fullText };
         console.log("[pdfParser] toReturn", toReturn);
         return toReturn;
@@ -1104,7 +1105,8 @@ async function extractBasePdfData(iframesElements, zone = document) {
     console.log('[pdfParser] urlPDF', urlPDF);
 
     // 2. Extraire le texte du PDF
-    fullText = await extractTextFromPDF(urlPDF);
+    const pdf = zone !== document ? await loadPdfDocument(urlPDF) : null;
+    fullText = pdf ? (await extractPageTextsFromPdfDocument(pdf)).join("\n") : await extractTextFromPDF(urlPDF);
     const pdfText = fullText;
 
     // 3. Ajouter le corps du message à la fin du texte du PDF si disponible et si le PDF contient moins de 3 lignes
@@ -1122,7 +1124,13 @@ async function extractBasePdfData(iframesElements, zone = document) {
     console.log('[pdfParser] fullText', [fullText]);
 
     // 4. Créer un identifiant unique pour ce PDF
-    hashId = await customHash(fullText, urlPDF);
+    if (pdf && pdfText.trim().length < 100) {
+        // Deux scans peuvent avoir le même texte d’accompagnement, voire aucun texte.
+        const digest = await crypto.subtle.digest("SHA-256", await pdf.getData());
+        hashId = "scan:" + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+    } else {
+        hashId = await customHash(fullText, urlPDF);
+    }
 
 
     return { urlPDF, fullText, hashId, pdfText, messageBody };
@@ -1771,10 +1779,13 @@ function isValidSearchType(searchType) {
 
 // Renvoie l'URL du PDF de l'iframe quand elle est chargée 
 async function findPdfUrl(iframesElements, zone = document) {
-    let iframe = iframesElements[0];
+    const iframe = iframesElements[0] || (zone !== document && zone.querySelector("#PanelViewDocument iframe"));
     console.log('[pdfParser/findPdfUrl] iframe', iframe);
 
-    if (!iframe) { // Pas certain que cette partie soit encore utile, mais je laisse dans le doute
+    if (!iframe && zone !== document) {
+        return zone.querySelector("object[type='application/pdf']")?.data || getPdfDownloadES(zone)?.href || null;
+    }
+    if (!iframe) {
         let base64 = zone.querySelector('.attachmentContainer object[type="application/pdf"]'); //Bypass pour les pages Echanges Sécurisés sans iframe PDF
         if (!base64) {
             console.warn("[pdfParser] iframe et base64 non trouvés. Arrêt de l'extraction du pdf.");
