@@ -182,12 +182,18 @@ async function recoverPatientData({
     antecedentsDateRange = [],
     refreshMode = "autoRefresh"
 } = {}, patientId = null) {
+    // Le chargement complet de l'historique ne concerne que les catégories chronologiques (consultations, courriers...).
+    // Pour l'état civil ou les antécédents seuls, il est inutile.
+    const aDesCategoriesChronologiques = categories.some(isPaginatedDailyCategory);
+
     // Une plage d'au plus un mois tient dans les 10 dernières entrées chargées par défaut ; au-delà (ou sans plage), tout l'historique est chargé.
     const { start, end } = resolveDateRange(dateRange);
     const limiteUnMois = new Date(end || Date.now());
     limiteUnMois.setHours(0, 0, 0, 0);
     limiteUnMois.setMonth(limiteUnMois.getMonth() - 1);
-    const fullPage = !(start && start >= limiteUnMois);
+    const plageTientDansUnMois = !!start && start >= limiteUnMois;
+
+    const fullPage = aDesCategoriesChronologiques && !plageTientDansUnMois;
     console.log(`[recoverPatientData] Appelée avec:`, { categories, fullPage, dateRange, lireDocuments, antecedentsType, antecedentsChampDate, antecedentsDateRange, patientId });
     try {
         const data = await recoverData({ categories, fullPage, dateRange, debug: false, patientId, resolveAllAttachments: lireDocuments, refreshMode });
