@@ -421,10 +421,10 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeMessageQueue', async fun
                     console.warn('[secureExchangeMessageQueue] .messageLineItem introuvable, message ignoré :', item);
                     continue;
                 }
-                const done = waitForAnalysisDone();
                 lineItem.click();
                 recordMetrics({ clicks: 1, drags: 0 });
-                await done;
+
+                await waitForAnalysisDone();
                 await sleep(300); // laisse le DOM se stabiliser avant de passer au message suivant
             }
         } finally {
