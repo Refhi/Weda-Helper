@@ -340,7 +340,7 @@ async function analyzeImportPdfData(baseData, source) {
     // ÉTAPE 2 : Recherche et sélection du patient
     // ATTENTION : peut déclencher un refresh de page
     // ===========================================
-    const searchResult = handlePatientSearch(extractedData, hashId);
+    const searchResult = handlePatientSearch(extractedData, hashId, { text: pdfText ?? fullText, messageBody });
 
     // Si un refresh est attendu (changement de mode de recherche ou clic bouton recherche),
     // on stoppe ici. La fonction sera rappelée après le rechargement de page.
@@ -523,13 +523,12 @@ async function runEchangesProcessing(isINSValidated) {
     if (!isINSValidated) {
         const MAX_ATTEMPTS = 5;
         let patientSearchSucceeded = false;
-        const percent = Number(await getOptionPromise("secureExchangePatientMinSimilarity"));
-        extractedData[matchPatientES] = patientMatcherES(extractedData, pdfText ?? fullText, percent, messageBody);
+        const texts = { text: pdfText ?? fullText, messageBody };
 
         for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             console.log(`[pdfParser] Echanges - Tentative de recherche patient ${attempt}/${MAX_ATTEMPTS}`);
 
-            const searchResult = handlePatientSearch(extractedData, hashId);
+            const searchResult = handlePatientSearch(extractedData, hashId, texts);
 
             if (searchResult.patientFound) {
                 console.log("[pdfParser] Echanges - Patient trouvé :", searchResult.message);
@@ -1260,13 +1259,14 @@ function checkSearchPossibility(searchOptionValue) {
  * @param {Array} extractedData.nameMatches - Liste de Noms potentiels pour matcher dans la liste de résultats.
  * @param {Array} extractedData.failedSearches - Méthodes de recherche déjà échouées (évite de les retenter).
  * @param {string} hashId - Identifiant unique du PDF pour persistance des données.
+ * @param {{text: string, messageBody: string}} texts - Texte du PDF et corps du message (@see searchProperPatient).
  * 
  * @returns {Object} Résultat de la recherche avec contrat clair :
  * @returns {boolean} patientFound - true si un patient a été trouvé et sélectionné.
  * @returns {boolean} needsPageRefresh - true si un refresh de page/DOM est nécessaire avant de continuer.
  * @returns {string} message - Description de l'état pour le debug.
  */
-function handlePatientSearch(extractedData, hashId) {
+function handlePatientSearch(extractedData, hashId, texts) {
     console.log("[pdfParser] handlePatientSearch - Début", extractedData);
 
     // Liste des méthodes de recherche par défaut : INS complet > NIR tronqué > Date de naissance
@@ -1321,7 +1321,7 @@ function handlePatientSearch(extractedData, hashId) {
         }
 
         // ÉTAPE 2 : La recherche est prête, sélectionner le patient dans la liste
-        const clicResult = clicPatient(extractedData);
+        const clicResult = clicPatient(extractedData, texts);
         console.log(`[pdfParser] clicPatient() =>`, clicResult);
 
         if (clicResult.status === 'success' || clicResult.status === 'continue') {
@@ -1509,11 +1509,17 @@ async function setExtractedDataInForm(extractedData, fullText) {
     });
 }
 
-// Conserver la règle du courrier en mémoire sans l’enregistrer avec les champs du PDF.
-const matchPatientES = Symbol("matchPatientES");
-
-function patientMatcherES(data, text, percent, messageBody = "") {
-    const threshold = Number.isInteger(percent) && percent >= 1 && percent <= 100 ? percent : 50;
+/**
+ * Choisit dans la grille de résultats le patient correspondant au document : nom et prénom comparés séparément,
+ * à date de naissance identique, puis départage des doublons (civilité, nom de naissance, numéro national, cabinet).
+ * @param {NodeList} patientElements - Liens nom/prénom de la grille.
+ * @param {object} data - Données extraites.
+ * @param {{text: string, messageBody: string}} texts - Texte du PDF et corps du message.
+ * @returns {Element|null} - Le patient retenu, ou null si le praticien doit trancher.
+ */
+function searchProperPatient(patientElements, data, texts) {
+    const { text, messageBody } = texts;
+    const threshold = 50; // ressemblance minimale (%) du nom et du prénom, évaluée séparément
     const words = value => normalizeString(value || "").replace(/[^a-z0-9]+/g, " ").trim();
     const names = [...new Set((data.nameMatches || []).map(words).filter(name => name.includes(" ")))];
     const birth = data.dateOfBirth;
@@ -1606,8 +1612,7 @@ function patientMatcherES(data, text, percent, messageBody = "") {
             const inPdf = name => (" " + words(text) + " ").includes(" " + name + " ");
             for (const p of dated) {
                 if (p.family) {
-                    if (p.family !== family || (p.given !== given && !(threshold <= 50 &&
-                        p.given.startsWith(given + " ") && !given.includes(" ") && (!maiden || maiden === family)))) return false;
+                    if (p.family !== family || (p.given !== given && !(p.given.startsWith(given + " ") && !given.includes(" ") && (!maiden || maiden === family)))) return false;
                     accepted.add(p.family + " " + p.given);
                 } else if (p.child && p.name === given + " " + family) {
                     const file = getActiveAttachmentZoneES()?.querySelector("input.docTitle")?.value || "";
@@ -1630,7 +1635,7 @@ function patientMatcherES(data, text, percent, messageBody = "") {
             const first = parts.slice(split).join(" ");
             const other = parts.slice(0, split).join(" ");
             if (first === given && other === surname) return true;
-            if (threshold <= 50 && name.endsWith(" " + given)) {
+            if (name.endsWith(" " + given)) {
                 const source = name.slice(0, -given.length - 1);
                 const pair = (source.length > surname.length ? source : surname).split(" ");
                 const single = source.length > surname.length ? surname : source;
@@ -1639,44 +1644,36 @@ function patientMatcherES(data, text, percent, messageBody = "") {
             if (similarity(surname, other, threshold) < threshold) return false;
             const a = given.split(" "), b = first.split(" ");
             if (a.length !== b.length) {
-                return threshold <= 50 && surname === other && a[0].length >= 3 &&
+                return surname === other && a[0].length >= 3 &&
                     a.slice(0, b.length).every((part, i) => part === b[i]);
             }
             return a.every((part, i) => similarity(part, b[i], threshold) >= threshold);
         }));
     }
 
-    return links => {
-        if (conflict || titles.size > 1 || !names.length || !/^\d\d\/\d\d\/\d{4}$/.test(birth)) return null;
-        const rows = [...links].filter(link => link.getClientRects().length);
-        if (rows[0]?.closest("table")?.querySelector(".grid-pager a, [href*='Page$']")) return null;
-        const count = document.querySelector("[id*='FindPatientUcForm'][id$='_LabelPatientCount']")?.textContent.trim();
-        if (/^\d+\b/.test(count) && parseInt(count, 10) !== rows.length) return null;
-        conflictingNumber = false;
-        details.clear();
-        const candidates = rows.filter(compatible);
-        if (conflictingNumber && candidates.some(link => !details.get(link)?.number)) return null;
-        if (candidates.length < 2) return candidates[0] || null;
-        // Le cabinet départage uniquement deux exemplaires de la même identité exacte.
-        const first = details.get(candidates[0]);
-        if (!first.number || !first.maiden || !names.includes(first.label) || !candidates.every(link => {
-            const other = details.get(link);
-            return other.label === first.label && other.maiden === first.maiden &&
-                other.number === first.number && other.civility === first.civility;
-        })) return null;
-        const local = candidates.filter(link => details.get(link).cabinet === "msp");
-        const id = local[0]?.dataset.patientId || local[0]?.title?.split("|")[0];
-        return local.length === 1 && /^[1-9]\d*$/.test(id) ? local[0] : null;
-    };
+    if (conflict || titles.size > 1 || !names.length || !/^\d\d\/\d\d\/\d{4}$/.test(birth)) return null;
+    const rows = [...patientElements].filter(link => link.getClientRects().length);
+    if (rows[0]?.closest("table")?.querySelector(".grid-pager a, [href*='Page$']")) return null;
+    const count = document.querySelector("[id*='FindPatientUcForm'][id$='_LabelPatientCount']")?.textContent.trim();
+    if (/^\d+\b/.test(count) && parseInt(count, 10) !== rows.length) return null;
+    const candidates = rows.filter(compatible);
+    if (conflictingNumber && candidates.some(link => !details.get(link)?.number)) return null;
+    if (candidates.length < 2) return candidates[0] || null;
+    // Le cabinet départage uniquement deux exemplaires de la même identité exacte.
+    const first = details.get(candidates[0]);
+    if (!first.number || !first.maiden || !names.includes(first.label) || !candidates.every(link => {
+        const other = details.get(link);
+        return other.label === first.label && other.maiden === first.maiden &&
+            other.number === first.number && other.civility === first.civility;
+    })) return null;
+    const local = candidates.filter(link => details.get(link).cabinet === "msp");
+    const id = local[0]?.dataset.patientId || local[0]?.title?.split("|")[0];
+    return local.length === 1 && /^[1-9]\d*$/.test(id) ? local[0] : null;
 }
 
-function clicPatient(extractedData) {
-    const findPatient = extractedData[matchPatientES];
-    const links = findPatient ? document.querySelectorAll(
-        "[id*='FindPatientUcForm'][id*='_PatientsGrid'] a[id*='PatientGetNomPrenom_']"
-    ) : getPatientsList();
-    let patientToClick = findPatient ? findPatient(links) : searchProperPatient(links, extractedData.nameMatches);
-    if (!patientToClick && !findPatient) {
+function clicPatient(extractedData, texts) {
+    let patientToClick = searchProperPatient(getPatientsList(), extractedData, texts);
+    if (!patientToClick && actualImportActionLine()) { // repli réservé à l'import (pas de ligne d'import dans les échanges)
         // On va tenter le premier patient de la liste
         console.log("[pdfParser] Patient non trouvé, je vais essayer le premier de la liste s'il est seul.");
         const patientList = getPatientsList();
@@ -1770,55 +1767,6 @@ function getPatientsList() {
     const patientListSelector = "[id^='ContentPlaceHolder1_FindPatientUcForm'][id*='_PatientsGridOld_LinkButtonPatientGetNomPrenom_']";
     const patientElements = document.querySelectorAll(patientListSelector);
     return patientElements;
-}
-
-function searchProperPatient(patientElements, nameMatches) {
-    // Normaliser tous les noms de correspondance une seule fois
-    const normalizedNameMatches = nameMatches.map(name => normalizeString(name));
-
-    // Première passe : chercher le nom complet
-    for (let i = 0; i < patientElements.length; i++) {
-        let patientElement = patientElements[i];
-        let normalizedPatientName = normalizeString(patientElement.innerText);
-
-        if (normalizedNameMatches.includes(normalizedPatientName)) {
-            return patientElement;
-        }
-    }
-
-    // Deuxième passe : chercher chaque mot indépendamment
-    for (let i = 0; i < patientElements.length; i++) {
-        let patientElement = patientElements[i];
-        let normalizedPatientName = normalizeString(patientElement.innerText);
-
-        for (let j = 0; j < normalizedNameMatches.length; j++) {
-            let nameParts = normalizedNameMatches[j].split(' ');
-            for (let k = 0; k < nameParts.length; k++) {
-                if (normalizedPatientName.includes(nameParts[k])) {
-                    return patientElement;
-                }
-            }
-        }
-    }
-
-    // Troisième passe : comparaison des parties
-    for (let i = 0; i < patientElements.length; i++) {
-        let patientElement = patientElements[i];
-        let normalizedPatientNameParts = normalizeString(patientElement.innerText).split(' ');
-
-        for (let j = 0; j < normalizedNameMatches.length; j++) {
-            let nameParts = normalizedNameMatches[j].split(' ');
-            for (let k = 0; k < nameParts.length; k++) {
-                for (let l = 0; l < normalizedPatientNameParts.length; l++) {
-                    if (nameParts[k].includes(normalizedPatientNameParts[l])) {
-                        return patientElement;
-                    }
-                }
-            }
-        }
-    }
-
-    return false;
 }
 
 function selectedPatientName() {
