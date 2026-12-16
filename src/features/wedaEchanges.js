@@ -398,14 +398,6 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeMessageQueue', async fun
         queueShouldStop = false;
         updateToolboxState();
         console.log('[secureExchangeMessageQueue] Démarrage, messages à traiter :', itemsToProcess.length);
-        function onUncheck(event) {
-            if (selectorFn !== getCheckedMessages || !event.isTrusted ||
-                !event.target.matches("#messageList input[type=checkbox]") || event.target.checked) return;
-            const row = event.target.closest(".messageListItem");
-            const entry = itemsToProcess.find(item => findItem(item) === row);
-            if (entry) entry.skip = true;
-        }
-        document.addEventListener("change", onUncheck);
 
         try {
             for (let i = 0; i < itemsToProcess.length; i++) {
@@ -415,7 +407,6 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeMessageQueue', async fun
                 }
 
                 const entry = itemsToProcess[i];
-                if (entry.skip) continue;
                 const item = findItem(entry);
                 if (!item) {
                     console.warn('[messageQueue] Message disparu de la liste (liste rafraîchie ?), ignoré.');
@@ -437,7 +428,6 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeMessageQueue', async fun
                 await sleep(300); // laisse le DOM se stabiliser avant de passer au message suivant
             }
         } finally {
-            document.removeEventListener("change", onUncheck);
             queueRunning = false;
             queueShouldStop = false;
             updateToolboxState();
