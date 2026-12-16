@@ -374,8 +374,16 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeMessageQueue', async fun
             console.warn('[secureExchangeMessageQueue] Une file est déjà en cours de traitement.');
             return;
         }
-        // La liste Angular n'est pas rechargée à l'ouverture d'un message : les nœuds restent valides
-        const itemsToProcess = selectorFn();
+        // Weda peut recréer les lignes et décocher toutes les cases dès la première ouverture.
+        const keyOf = row => row.querySelector(".messageLineItem")?.textContent.replace(/\s+/g, " ").trim();
+        const initialKeys = getAllMessages().map(keyOf);
+        const itemsToProcess = selectorFn().map(row => ({ row, key: keyOf(row) }));
+        function findItem({ row, key }) {
+            if (row.isConnected && keyOf(row) === key) return row;
+            if (!key || initialKeys.indexOf(key) !== initialKeys.lastIndexOf(key)) return null;
+            const matches = getAllMessages().filter(item => keyOf(item) === key);
+            return matches.length === 1 ? matches[0] : null;
+        }
         if (itemsToProcess.length === 0) {
             console.log('[secureExchangeMessageQueue] Aucun message à traiter.');
             sendWedaNotif({
@@ -398,8 +406,9 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeMessageQueue', async fun
                     break;
                 }
 
-                const item = itemsToProcess[i];
-                if (!item.isConnected) {
+                const entry = itemsToProcess[i];
+                const item = findItem(entry);
+                if (!item) {
                     console.warn('[messageQueue] Message disparu de la liste (liste rafraîchie ?), ignoré.');
                     continue;
                 }
