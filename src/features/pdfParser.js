@@ -539,7 +539,7 @@ async function runEchangesProcessing(isINSValidated, processingLock) {
     // Boucle interne car pas de refresh de page
     // ===========================================
     if (!isINSValidated) {
-        const MAX_ATTEMPTS = 5;
+        const MAX_ATTEMPTS = 9; // trois modes de recherche, chacun avec changement de menu, requête et réponse
         let patientSearchSucceeded = false;
 
         for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -1611,7 +1611,8 @@ function completeExtractedData(extractedData, dataMatrixReturn) {
         extractedData.dataMatrix = dataMatrixReturn;
         extractedData.dateOfBirth = formatDate(dataMatrixReturn.DateNaissance);
         extractedData.nameMatches = [dataMatrixReturn.Nom + dataMatrixReturn.Prenoms.split(' ')[0]];
-        extractedData.nirMatches = dataMatrixReturn.INS;
+        // Tableau comme pour l'extraction par texte (la recherche lit nirMatches[0]) ; INS vide ignoré.
+        if (dataMatrixReturn.INS) extractedData.nirMatches = [dataMatrixReturn.INS];
     }
     // Vérifier que les dates ne sont pas identiques
     if (extractedData.documentDate === extractedData.dateOfBirth) {
