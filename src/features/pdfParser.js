@@ -484,6 +484,60 @@ async function processFoundPdfIframeEchanges(isINSValidated = false) {
     }
 }
 
+// Une synthèse manquante ne fournit aucun trait d'identité. Exiger une concordance
+// stricte entre objet, en-tête du bilan et grille INS, sans recherche approchée.
+async function confirmLabPatientES(state, signal, text, viewer, src, subject) {
+    if (!viewer || !src || !text || !state.row || typeof exchangeNumbersES !== "function" ||
+        typeof lookupInGridES !== "function") return;
+    const report = subject?.match(/\b(?:CR|compte[- ]rendu)\s+(?:d['’]examens biologiques|de biologie)\s*[:-]?\s*([\p{L} '’‑-]+?)\s*[, (]+\s*(\d\d[./-]\d\d[./-]\d{4})\)?$/iu);
+    if (!report) return;
+    const words = s => normalizeString(s || "").replace(/[^a-z]+/g, " ").trim();
+    const name = words(report[1]), birth = report[2].replace(/[.-]/g, "/");
+    const [day, month, year] = birth.split("/").map(Number);
+    if (formatDate(new Date(year, month - 1, day)) !== birth || !/^[a-z]{2,}( [a-z]{2,})+$/.test(name)) return;
+    const lines = text.split(/[\r\n]+/).map(s => s.trim()).filter(Boolean);
+    const header = lines.slice(0, 40);
+    const dates = [...normalizeString(text).matchAll(/\b(?:nee? le|date de naissance|ddn)\s*[:=-]?\s*(\d\d[./-]\d\d[./-]\d{4})\b/g)];
+    const patients = lines.filter(s => /^patiente?\s*:/i.test(s));
+    if (!dates.length || dates.some(m => m[1].replace(/[.-]/g, "/") !== birth) ||
+        patients.some(s => words(s.split(":")[1]) !== name) ||
+        !header.some(s => words(s.replace(/^patiente?\s*:\s*/i, "")) === name) ||
+        header.some(s => /^(?:assure|mere|pere|parent|responsable)\b/.test(words(s)))) return;
+    const ids = lines.filter(s => /\b(?:INS|NIR|NIA|S[ÉE]CURIT[ÉE] SOCIALE)\b/i.test(s));
+    if (ids.length !== 1 || !/^INS(?: du patient)?\s*[:=]?\s*[\dAB .‐‑-]+$/i.test(ids[0]) || !header.includes(ids[0])) return;
+    const { ins } = exchangeNumbersES(text, null, birth);
+    if (!ins || !/^[12]/.test(ins)) return;
+    const mail = {};
+    for (let i = 0; i < 6; i++) {
+        signal.throwIfAborted();
+        if (state.manual !== manualSearchES || state.row !== document.querySelector("#messageList .messageListItem.selected") ||
+            subject !== state.row.querySelector(".subjectLine")?.textContent.trim() || !viewer.isConnected || viewer.src !== src ||
+            document.querySelectorAll(".messageAttachment").length !== 1 || document.querySelector("#pdfParserPatientName")) return;
+        const { status } = lookupPatient("InsSearch", ins, mail);
+        if (status === "refresh") {
+            await new Promise(resolve => setTimeout(resolve, 500));
+            continue;
+        }
+        if (status !== "success") return;
+        const prefix = "[id*='FindPatientUcForm']";
+        const links = document.querySelectorAll(prefix + "[id*='_PatientsGrid'] a[id*='PatientGetNomPrenom_']");
+        const count = document.querySelector(prefix + "[id$='_LabelPatientCount']")?.textContent.trim();
+        if (links.length !== 1 || (count && !/^1\b/.test(count))) return;
+        const [link] = links, row = link.closest("tr");
+        if (!row || !link.getClientRects().length || !/^[1-9]\d*\|/.test(link.title) || words(link.innerText) !== name ||
+            link.closest("table")?.querySelector(".grid-pager a, [href*='Page$']")) return;
+        const cell = key => row.querySelector("[id*='" + key + "_']")?.innerText.trim();
+        const nir = (cell("PatientSecuriteSocial") || cell("PatientSecuriteSociale"))?.replace(/[\s.-]/g, "");
+        const civ = words(cell("PatientLabelCiviliteText") || cell("PatientCivilite"));
+        if (row.querySelector(ins[0] === "2" ? "img[src*='Sex-Male-icon' i]" : "img[src*='Sex-Female-icon' i]") ||
+            (nir !== ins && nir !== ins.slice(0, 13)) || (cell("PatienDateNaissance") || cell("PatientDateNaissance")) !== birth ||
+            !(ins[0] === "2" ? /^(f|mme|mlle|madame)$/ : /^(m|h|mr|monsieur)$/).test(civ)) return;
+        clicCSPLockedElement("#" + link.id);
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        return;
+    }
+}
+
 async function runEchangesProcessing(isINSValidated, task) {
     const { signal } = task;
     console.log("[pdfParser] Echanges - Démarrage avec isINSValidated =", isINSValidated);
@@ -523,7 +577,18 @@ async function runEchangesProcessing(isINSValidated, task) {
         }, { once: true });
     }
 
-    let extractedData = await handleDataExtraction(fullText, urlPDF, hashId, { pdfText, messageBody });
+    const pdfViews = document.querySelectorAll(".messageAttachment :is(#iFrameViewFile, #PanelViewDocument iframe, .mssAttachment embed, object[type='application/pdf'])");
+    const viewer = pdfViews.length === 1 && !isINSValidated && pdfViews[0].src === urlPDF && pdfViews[0];
+    const subject = document.querySelector("#messageList .messageListItem.selected .subjectLine")?.textContent.trim();
+    let extractedData;
+    try {
+        extractedData = await handleDataExtraction(fullText, urlPDF, hashId, { pdfText, messageBody });
+    } catch (error) {
+        if (error?.mailSummaryFailed && viewer && typeof currentSearch !== "undefined") {
+            await confirmLabPatientES(currentSearch, signal, pdfText, viewer, urlPDF, subject);
+        }
+        throw error;
+    }
     signal.throwIfAborted();
 
     // Surveiller l'apparition des patients dans la liste pour afficher le nom sélectionné
