@@ -87,6 +87,7 @@ addTweak('/FolderMedical/WedaEchanges', 'autoPdfParser', function () {
         callback: function (elements) {
             elements.forEach(function (element) { //Ajout d'un listener sur tous les boutons "Un patient".
                 element.addEventListener("click", function () {
+                    if (reopeningSearchES.has(element)) return;
                     // Patient déjà sélectionné : on laisse l'utilisateur reprendre la main
                     if (document.querySelector("#pdfParserPatientName")) {
                         console.log("[pdfParser] Patient déjà sélectionné, détection du clic inhibée.");
@@ -99,6 +100,11 @@ addTweak('/FolderMedical/WedaEchanges', 'autoPdfParser', function () {
             });
         }
     });
+
+    const takeOver = event => {
+        if (event.isTrusted && event.target.closest?.("[id*='FindPatientUcForm'], .importPatient")) manualSearchES++;
+    };
+    for (const type of ["input", "change", "click"]) document.addEventListener(type, takeOver, true);
 
     // On ajoute aussi une petite aide : le champ de recherche de patient est décalé vers le bas de l'écran
     waitForElement({
@@ -601,6 +607,7 @@ async function processFoundPdfIframeEchanges(isINSValidated = false) {
 
 async function runEchangesProcessing(isINSValidated, processingLock) {
     console.log("[pdfParser] Echanges - Démarrage avec isINSValidated =", isINSValidated);
+    const currentSearch = { row: document.querySelector("#messageList .messageListItem.selected"), manual: manualSearchES };
 
     // ===========================================
     // ÉTAPE 1 : Extraction des données du PDF
@@ -654,6 +661,12 @@ async function runEchangesProcessing(isINSValidated, processingLock) {
         for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             if (processingLock.isLost()) return;
             console.log(`[pdfParser] Echanges - Tentative de recherche patient ${attempt}/${MAX_ATTEMPTS}`);
+            const panel = ensureSearchPanelES(currentSearch, extractedData);
+            if (panel === "manual") break;
+            if (panel === "wait") {
+                await new Promise(resolve => setTimeout(resolve, 500));
+                continue;
+            }
 
             const searchResult = handlePatientSearch(extractedData, hashId, texts);
 
@@ -1451,7 +1464,11 @@ function handlePatientSearch(extractedData, hashId, texts) {
         console.log(`[pdfParser] Tentative de recherche par ${search.type} avec :`, search.data);
 
         // ÉTAPE 1 : Lancer la recherche dans la base
-        const lookupResult = lookupPatient(search.type, search.data);
+        const mail = location.pathname.includes("/WedaEchanges") ? extractedData : null;
+        const lookupResult = lookupPatient(search.type, search.data, mail);
+        if (lookupResult.status === "manual") {
+            return { patientFound: false, needsPageRefresh: false, message: lookupResult.message };
+        }
         console.log(`[pdfParser] lookupPatient(${search.type}) =>`, lookupResult);
 
         if (lookupResult.status === 'refresh') {
@@ -1978,6 +1995,49 @@ function selectedPatientName() {
     return patientSelectedName;
 }
 
+// TODO : limiter les variables globales ?
+// Conserver uniquement les références DOM de la requête en cours, hors du cache du PDF.
+const searchesES = new WeakMap();
+const reopeningSearchES = new WeakSet();
+let manualSearchES = 0;
+
+// La fermeture du panneau précédent peut arriver pendant le changement de mode.
+// Une seule réouverture avant la requête, sans relancer l'analyse de la pièce.
+function ensureSearchPanelES(state, mail) {
+    if (state.manual !== manualSearchES || state.row !== document.querySelector("#messageList .messageListItem.selected")) return "manual";
+    if (document.querySelector("[id*='FindPatientUcForm'][id$='_DropDownListRechechePatient']")?.getClientRects().length) return "ready";
+    if (!state.row || searchesES.has(mail) || document.querySelector("#pdfParserPatientName")) return "manual";
+    const button = document.querySelector("#messageContainer .importPatient");
+    if (state.reopened || !button?.getClientRects().length || button.disabled) return "wait";
+    state.reopened = true;
+    reopeningSearchES.add(button);
+    try { button.click(); } finally { reopeningSearchES.delete(button); }
+    return "wait";
+}
+
+function lookupInGridES(mail, type, value, input) {
+    const prefix = "[id*='FindPatientUcForm']";
+    const grid = document.querySelector(prefix + "[id$='_PatientsGridOld'], " + prefix + "[id$='_PatientsGrid']");
+    const first = grid?.querySelector("a[id*='PatientGetNomPrenom_']");
+    const previous = searchesES.get(mail);
+    const waiting = { status: "refresh", message: "Attente de la réponse de Weda" };
+    if (previous?.type === type) {
+        if (input.value !== value) return { status: "manual", message: "Le champ de recherche a changé." };
+        if (document.querySelector(prefix + "[id*='UpdateProgress']")?.getClientRects().length) return waiting;
+        // Le champ reste rempli pendant le postback. La ligne précédente peut encore être cliquable.
+        if (previous.first?.isConnected || (grid === previous.grid && first === previous.first &&
+            (grid || previous.input === input))) return waiting;
+        searchesES.delete(mail);
+        return { status: "success", message: "Réponse de la grille reçue" };
+    }
+    const button = document.querySelector(prefix + "[id$='_ButtonRecherchePatient']");
+    if (!button || button.disabled) return waiting;
+    searchesES.set(mail, { type, grid, first, input });
+    input.value = value;
+    button.click();
+    return waiting;
+}
+
 /**
  * Recherche du patient dans la base de données via la date de naissance ou le NIR
  * @param {string} searchType - Type de recherche (InsSearch, DateSearch, NameSearch)
@@ -1987,7 +2047,7 @@ function selectedPatientName() {
  * @returns {string} message - Message décrivant le résultat de la recherche
  */
 
-function lookupPatient(searchType, data) {
+function lookupPatient(searchType, data, mail = null) {
     if (!isValidSearchType(searchType)) {
         console.error(`[pdfParser] Type de recherche ${searchType} non disponible.`);
         return { status: 'error', message: `Type de recherche ${searchType} non disponible.` };
@@ -2000,6 +2060,9 @@ function lookupPatient(searchType, data) {
     }
 
     let dropDownResearch = document.querySelector("[id*='FindPatientUcForm'][id*='_DropDownListRechechePatient']");
+    if (mail && searchesES.get(mail)?.type === searchType && dropDownResearch.value !== searchType) {
+        return { status: "manual", message: "Le mode de recherche a changé." };
+    }
 
 
     if (dropDownResearch.value !== searchType) {
@@ -2024,6 +2087,7 @@ function lookupPatient(searchType, data) {
         dropDownResearch.dispatchEvent(new Event('change'));
         return { status: 'refresh', message: `Champ de recherche non réglé sur ${searchType} alors que l'input est pourtant présent => set vers Prenom pour forcer le rafraichissement de la page` };
     }
+    if (mail) return lookupInGridES(mail, searchType, data, inputResearch);
 
     console.log(`[pdfParser] Champ de recherche de ${searchType} trouvé :`, inputResearch, "il contient :", inputResearch.value, "et devrait contenir :", data);
     if (inputResearch.value === data) {
