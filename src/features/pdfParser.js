@@ -1843,7 +1843,7 @@ async function loadPdfDocument(pdfUrl) {
  * @param {object} pdf
  * @returns {Promise<string[]>}
  */
-async function extractPageTextsFromPdfDocument(pdf, { exchange = location.pathname.includes("/WedaEchanges") } = {}) {
+async function extractPageTextsFromPdfDocument(pdf) {
     const maxPages = pdf.numPages;
     const pagePromises = [];
     for (var i = 1; i <= maxPages; i++) {
@@ -1854,7 +1854,7 @@ async function extractPageTextsFromPdfDocument(pdf, { exchange = location.pathna
 
         const textItems = textContent.items;
 
-        let fullText = await extractLines(textItems, exchange);
+        let fullText = await extractLines(textItems);
 
         // Extraction du contenu des champs de formulaire remplis
         annotations.forEach(annotation => {
@@ -1863,12 +1863,6 @@ async function extractPageTextsFromPdfDocument(pdf, { exchange = location.pathna
             }
         });
 
-        // Les marqueurs colorés des imports de masse ne sont pas utilisés
-        // dans Échanges. Éviter la lecture des opérations graphiques par page.
-        if (exchange) {
-            pagePromises.push(fullText);
-            continue;
-        }
         // Détection des rectangles colorés (surlignages)
         let detectedMarkers = [];
         try {
@@ -1936,7 +1930,8 @@ async function extractPageTextsFromPdfDocument(pdf, { exchange = location.pathna
 
 
 // Extraction des lignes du PDF car sinon le texte extrait est en un seul bloc, ce qui limite les possibilités de parse
-async function extractLines(textItems, exchange = false) {
+async function extractLines(textItems) {
+    const inExchanges = location.pathname.includes("/WedaEchanges");
     var pageText = "";
     var currentLine = 0;
     // Tolérance pour détecter une nouvelle ligne (en px)
@@ -1950,12 +1945,10 @@ async function extractLines(textItems, exchange = false) {
             }
 
             currentLine = textItems[i].transform[5];
-        } else if (exchange && i && /\S$/.test(pageText) && /^\S/.test(textItems[i].str)) {
-            // PDF.js peut restituer deux colonnes espacées sans espace dans
-            // les chaînes. Ne pas coller le nom, le prénom et la date.
+        } else if (inExchanges && i && /\S$/.test(pageText) && /^\S/.test(textItems[i].str)) {
+            // PDF.js peut restituer deux colonnes espacées sans espace dans les chaînes : ne pas coller nom, prénom et date.
             const prev = textItems[i - 1];
-            const gap = textItems[i].transform[4] - prev.transform[4] - prev.width;
-            if (prev.height > 0 && gap > prev.height * 0.3) pageText += " ";
+            if (prev.height > 0 && textItems[i].transform[4] - prev.transform[4] - prev.width > prev.height * 0.3) pageText += " ";
         }
 
         pageText += textItems[i].str;
