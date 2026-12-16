@@ -18,6 +18,14 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 ### Messagerie sécurisée : (hotfix)
 - l’utilisateur peut de nouveau facilement changer le patient automatiquement sélectionné
 
+### Messagerie sécurisée : traitement automatique des courriers (#819 à #838, merci @DrFloW71 !)
+- Identification du patient fiabilisée (recherche par INS puis NIR puis date de naissance sans rester bloqué, prise en compte des identités datées, départage des doublons confirmés du cabinet, et suppression de l'option de ressemblance minimale au profit d'un algorithme de comparaison des noms unique).
+- Maintient des titres plus fiables dans la messagerie sécurisée.
+- Traitement par lot plus fiable
+- Lecture des pièces améliorée
+- Alerte avant de réimporter un courrier déjà classé.
+- Les antécédents sont comparés sans charger tout l'historique.
+
 ### Popup :
 - Le kill-switch ne s’active que 5 minutes et peut être réactivé immédiatement via le bouton correspondant.
 
