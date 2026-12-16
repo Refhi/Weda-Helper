@@ -421,6 +421,35 @@ function notifyEchangesProcessingDone(hashId) {
 }
 
 /**
+ * Vérifie, avant la sélection du dossier, que toutes les pièces du message concernent la même personne :
+ * même date de naissance, même nom complet, numéros non contradictoires. Les analyses des pièces suivantes
+ * restent en cache (@see handleDataExtraction) pour fillAttachmentsES.
+ * @param {object} firstData - Données extraites de la première pièce jointe.
+ * @returns {Promise<boolean>} - false si une pièce est illisible ou si les identités diffèrent.
+ */
+async function attachmentsShareIdentityES(firstData) {
+    const zones = getPdfAttachmentZonesES();
+    if (zones.length < 2) return true;
+    const datas = [firstData];
+    for (const zone of zones.slice(1)) {
+        const baseData = await extractBasePdfData(zone.querySelectorAll('#iFrameViewFile, .mssAttachment embed'), zone);
+        if (!baseData?.urlPDF) return false;
+        datas.push(await handleDataExtraction(baseData.fullText, baseData.urlPDF, baseData.hashId, { pdfText: baseData.pdfText, messageBody: baseData.messageBody }));
+    }
+    const names = new Set();
+    const numbers = new Set();
+    for (const data of datas) {
+        if (!data.dateOfBirth || data.dateOfBirth !== firstData.dateOfBirth || !data.nameMatches?.length) return false;
+        data.nameMatches.forEach(name => names.add(normalizeString(name).replace(/[’' -]+/g, " ").trim()));
+        for (const value of [data.dataMatrix?.INS, data.nirMatches].flat()) {
+            const number = String(value || "").replace(/\s/g, "").slice(0, 13);
+            if (number.length === 13) numbers.add(number);
+        }
+    }
+    return names.size === 1 && [...names][0].includes(" ") && numbers.size <= 1;
+}
+
+/**
  * Remplit le formulaire d'import de chaque pièce jointe PDF du message, en une seule boucle.
  * La première pièce jointe est celle déjà analysée par processFoundPdfIframeEchanges (données fournies
  * en paramètre) ; chacune des suivantes est analysée puis remplie dans sa propre zone.
@@ -527,6 +556,12 @@ async function runEchangesProcessing(isINSValidated, processingLock) {
     }
 
     console.log("[pdfParser] Echanges - Données extraites :", extractedData);
+    if (!await attachmentsShareIdentityES(extractedData)) {
+        sendWedaNotif({ type: "info", message: "Identités des pièces à vérifier avant de sélectionner un dossier." });
+        sessionStorage.removeItem(`${hashId}_processing`);
+        notifyEchangesProcessingDone(hashId);
+        return;
+    }
 
     // ===========================================
     // ÉTAPE 2 : Recherche et sélection du patient
