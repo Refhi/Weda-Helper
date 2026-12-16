@@ -410,14 +410,12 @@ function attachImportAntecedentsButton(extractedData, hashId) {
 }
 
 // La corbeille MSSanté peut refuser le déplacement après un classement réussi.
-const importHashesES = new WeakMap();
-
 function watchClassifiedMailES(event) {
     const button = event.target.closest?.("#messageContainer .docImportButtons button.button.valid");
     if (!button || event.defaultPrevented || button.disabled) return;
     const patientId = document.querySelector("#pdfParserPatientName")?.dataset.patientId;
     const boxes = document.querySelectorAll("#messageContainer we-doc-import input[type=checkbox]:checked");
-    const keys = Array.from(boxes, box => importHashesES.get(box.closest(".messageAttachment")));
+    const keys = Array.from(boxes, box => box.closest(".messageAttachment")?.dataset.pdfHashId);
     if (!/^[1-9]\d*$/.test(patientId || "") || !keys.length || keys.some(key => !key)) return;
 
     const selection = JSON.stringify([patientId, ...keys]);
@@ -494,7 +492,7 @@ async function fillAttachmentsES(firstData, firstHashId) {
         await setTitleIfNeededES(data.documentTitle, zone);
         await selectDocumentTypeES(data.documentType, zone);
         await setCommentaireIfNeededES(data.documentCommentaire, zone);
-        importHashesES.set(zone, hashId);
+        zone.dataset.pdfHashId = hashId;
     }
 }
 
