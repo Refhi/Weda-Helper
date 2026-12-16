@@ -609,6 +609,8 @@ async function runEchangesProcessing(isINSValidated, processingLock) {
         }
 
         if (!patientSearchSucceeded) {
+            // Marquer le patient pour révision manuelle si la recherche automatique échoue
+            reviewPatientES(hashId, extractedData);
             console.warn("[pdfParser] Echanges - Impossible de trouver le patient automatiquement, passage au message suivant.");
             sessionStorage.removeItem(`${hashId}_processing`);
             notifyEchangesProcessingDone(hashId);
@@ -1413,6 +1415,53 @@ function handlePatientSearch(extractedData, hashId, texts) {
         needsPageRefresh: false,
         message: 'Aucune donnée valide pour trouver le patient. Recherche manuelle requise.'
     };
+}
+
+// Conserver la synthèse en attente sans changer de dossier ni valider l’import.
+// L’état vit dans le DOM : le marqueur de chaque ligne porte la fonction d’annulation.
+function reviewPatientES(hashId, data) {
+    document.querySelectorAll("#messageList .wh-check-patient").forEach(m => m.whAbort?.());
+    const row = document.querySelector("#messageList .messageListItem.selected");
+    if (!row) return;
+    row.querySelector(".wh-check-patient")?.remove();
+    const marker = document.createElement("span");
+    marker.className = "wh-check-patient";
+    marker.textContent = " 👤 À vérifier";
+    marker.title = "Contrôler le patient dans la grille Weda.";
+    row.append(marker);
+    const [zone, other] = getPdfAttachmentZonesES();
+    const input = zone?.querySelector("input.docTitle");
+    if (other || !data.documentTitle || !input || !data.dateOfBirth || data.nameMatches?.length !== 1) return;
+    const initial = input.value;
+    const controller = new AbortController();
+    marker.whAbort = () => controller.abort();
+    const { signal } = controller;
+    input.addEventListener("input", () => controller.abort(), { signal });
+    document.addEventListener("click", async event => {
+        if (event.target.closest?.("#messageList")) return controller.abort();
+        const tr = event.target.closest?.("tr");
+        const link = tr?.querySelector("a[id*='FindPatientUcForm'][id*='PatientGetNomPrenom_']");
+        if (!event.isTrusted || !link) return;
+        const id = link.dataset.patientId || link.title.match(/^(\d+)\|/)?.[1];
+        const birth = tr.querySelector("[id*='PatienDateNaissance_'], [id*='PatientDateNaissance_']");
+        if (!/^[1-9]\d*$/.test(id || "") || birth?.textContent.trim() !== data.dateOfBirth ||
+            normalizeString(link.innerText.trim()) !== normalizeString(data.nameMatches[0])) return controller.abort();
+        try {
+            await sleep(350);
+            if (signal.aborted || link.getClientRects().length || !zone.isConnected) return;
+            const viewers = zone.querySelectorAll("#iFrameViewFile, #PanelViewDocument iframe, .mssAttachment embed");
+            const pdf = await extractBasePdfData(viewers, zone);
+            if (signal.aborted || pdf?.hashId !== hashId || !row.isConnected || !row.matches(".selected") ||
+                !input.isConnected || input.value !== initial || getPdfAttachmentZonesES().length !== 1 ||
+                document.querySelector("#pdfParserPatientName")?.dataset.patientId !== id) return;
+            await setTitleIfNeededES(data.documentTitle, zone, hashId);
+            if (input.value === data.documentTitle) marker.remove();
+        } catch {
+            marker.title = "Vérifier le titre sur le document.";
+        } finally {
+            controller.abort();
+        }
+    }, { capture: true, signal });
 }
 
 
