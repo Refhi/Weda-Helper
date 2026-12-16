@@ -1687,6 +1687,7 @@ function selectedPatientName() {
     return patientSelectedName;
 }
 
+// TODO : limiter les variables globales ?
 // Conserver uniquement les références DOM de la requête en cours, hors du cache du PDF.
 const searchesES = new WeakMap();
 const reopeningSearchES = new WeakSet();
