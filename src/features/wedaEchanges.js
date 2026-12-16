@@ -178,6 +178,8 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeUncheckIHEMessage', asyn
     // Comme dans push_valider : change + input avec bubbles pour que Weda prenne bien en compte la modification
     async function uncheck(checkbox) {
         await sleep(2000)
+        // Pendant le délai, le PDF a pu recevoir un titre et être sélectionné.
+        if (!checkbox?.isConnected || checkbox.dataset.whTitledPdf) return;
         checkbox.checked = false;
         checkbox.dispatchEvent(new Event('change'));
     }
