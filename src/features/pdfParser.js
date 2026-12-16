@@ -524,7 +524,7 @@ async function runEchangesProcessing(isINSValidated) {
         const MAX_ATTEMPTS = 5;
         let patientSearchSucceeded = false;
         const percent = Number(await getOptionPromise("secureExchangePatientMinSimilarity"));
-        extractedData[matchPatientES] = patientMatcherES(extractedData, pdfText || fullText, percent);
+        extractedData[matchPatientES] = patientMatcherES(extractedData, pdfText ?? fullText, percent, messageBody);
 
         for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             console.log(`[pdfParser] Echanges - Tentative de recherche patient ${attempt}/${MAX_ATTEMPTS}`);
@@ -1512,18 +1512,36 @@ async function setExtractedDataInForm(extractedData, fullText) {
 // Conserver la règle du courrier en mémoire sans l’enregistrer avec les champs du PDF.
 const matchPatientES = Symbol("matchPatientES");
 
-function patientMatcherES(data, text, percent) {
+function patientMatcherES(data, text, percent, messageBody = "") {
     const threshold = Number.isInteger(percent) && percent >= 1 && percent <= 100 ? percent : 50;
     const words = value => normalizeString(value || "").replace(/[^a-z0-9]+/g, " ").trim();
     const names = [...new Set((data.nameMatches || []).map(words).filter(name => name.includes(" ")))];
     const birth = data.dateOfBirth;
-    const dateInText = [...normalizeString(text || "").matchAll(/(?:nee? le|date de naissance|ddn)\s*[:=]?\s*(\d\d[./-]\d\d[./-]\d{4})/g)];
-    const conflict = dateInText.some(m => m[1].replace(/[.-]/g, "/") !== birth);
+    const dateInText = [...normalizeString(text || "").matchAll(/\b(?:nee? le|date de naissance|ddn)\s*[:=]?\s*(\d\d[./-]\d\d[./-]\d{4})/g)];
+    let conflict = dateInText.some(m => m[1].replace(/[.-]/g, "/") !== birth);
     const sex = label => /^(mme|madame|mlle|f)$/.test(label) ? "F" : /^(m|monsieur|mr|h)$/.test(label) ? "M" : "";
     const titles = new Set();
     for (const line of String(text || "").split(/[\r\n]/)) {
         const match = words(line).match(/^(?:patiente? )?(mme|madame|mlle|monsieur|mr|m) (.+)$/);
         if (match && names.some(name => (match[2] + " ").startsWith(name + " "))) titles.add(sex(match[1]));
+    }
+
+    // Dans une lettre en texte libre, ne permuter que les groupes délimités
+    // par la casse, ou l'identité de l'enfant corroborée par le fichier.
+    const dated = [];
+    for (const source of [text, messageBody]) {
+        const pattern = /\b(monsieur|madame|mr|mme|m\.|enfant)\s+([\p{L}'’ ‐‑-]{3,90}?),?\s+n[ée](?:e|\(e\))?\s+le\s+(\d{1,2}[./-]\d{1,2}[./-]\d{4})\b/giu;
+        for (const m of String(source || "").matchAll(pattern)) {
+            const before = normalizeString(source.slice(0, m.index).split(/[\n;|]/).pop());
+            if (/\b(mere|pere|parent|accompagnant|destinataire|prescripteur|docteur|dr)\b/.test(before)) continue;
+            const day = m[3].split(/[./-]/).map(s => s.padStart(2, "0")).join("/");
+            if (day !== birth) conflict = true;
+            const title = sex(words(m[1]));
+            if (title) titles.add(title);
+            const reversed = m[2].match(/^(\p{Lu}\p{Ll}+(?:[ '’‐‑-]\p{Lu}\p{Ll}+)*)\s+([\p{Lu}'’ ‐‑-]+)$/u);
+            dated.push({ name: words(m[2]), given: words(reversed?.[1]), family: words(reversed?.[2]),
+                child: words(m[1]) === "enfant", printed: source === text });
+        }
     }
 
     function similarity(a, b, minSimilarity) {
@@ -1557,23 +1575,53 @@ function patientMatcherES(data, text, percent) {
     }
     const numbers = new Set([data.dataMatrix?.INS, data.nirMatches].flat().map(comparableNumber).filter(Boolean));
 
+    const details = new Map();
+    let conflictingNumber = false;
     function compatible(link) {
         const row = link.closest("tr");
         if (!row || numbers.size > 1) return false;
         const cell = key => row.querySelector("[id*='" + key + "_']")?.textContent;
         const number = comparableNumber(cell("PatientSecuriteSocial") || cell("PatientSecuriteSociale"));
-        if (number && numbers.size && !numbers.has(number)) return false;
         const dob = cell("PatienDateNaissance") || cell("PatientDateNaissance");
         if (dob?.trim().replace(/[.-]/g, "/") !== birth) return false;
-        const civility = sex(words(cell("PatientLabelCiviliteText") || cell("PatientCivilite")));
+        const icon = row.querySelector("img[src*='Sex-Female-icon' i], img[src*='Sex-Male-icon' i]");
+        const iconSex = icon?.src.match(/Sex-(Female|Male)-icon/i)?.[1][0].toUpperCase();
+        const civility = sex(words(cell("PatientLabelCiviliteText") || cell("PatientCivilite"))) || iconSex;
+        if (iconSex && iconSex !== civility) return false;
         if (titles.size && civility && !titles.has(civility)) return false;
         const label = words(link.innerText);
         const maiden = words(cell("PatientNomJeuneFille") || cell("PatientNomNaissance"));
+        if (number && numbers.size && !numbers.has(number)) {
+            if (names.includes(label)) conflictingNumber = true;
+            return false;
+        }
+        details.set(link, { label, maiden, number, civility, cabinet: words(cell("PatientCabinetInitial")) });
         const last = words(link.innerText.trim().match(/^([\p{Lu}'’\- ]+)\s+(?=\p{Lu}?\p{Ll})/u)?.[1]) ||
             (maiden && label.startsWith(maiden + " ") ? maiden : "");
         if (!last && label.split(" ").length !== 2) return names.every(name => name === label);
         const family = last || label.split(" ")[0];
         const given = label.slice(family.length + 1);
+        if (dated.some(p => p.family || p.child || (maiden && maiden !== family && p.name === family + " " + maiden + " " + given))) {
+            const accepted = new Set([label, maiden && maiden + " " + given].filter(Boolean));
+            const inPdf = name => (" " + words(text) + " ").includes(" " + name + " ");
+            for (const p of dated) {
+                if (p.family) {
+                    if (p.family !== family || (p.given !== given && !(threshold <= 50 &&
+                        p.given.startsWith(given + " ") && !given.includes(" ") && (!maiden || maiden === family)))) return false;
+                    accepted.add(p.family + " " + p.given);
+                } else if (p.child && p.name === given + " " + family) {
+                    const file = getActiveAttachmentZoneES()?.querySelector("input.docTitle")?.value || "";
+                    const original = file.match(/^(?:\d{8,14}[_ ]+)?(.+?)(?:\s*\([^()]*\))?\.pdf$/i)?.[1];
+                    if (!p.printed || (!names.includes(label) && words(original) !== label)) return false;
+                } else if (maiden && maiden !== family && p.name === family + " " + maiden + " " + given) {
+                    if (!p.printed && ![family, maiden, given].every(inPdf)) return false;
+                } else if (!accepted.has(p.name)) return false;
+                accepted.add(p.name);
+            }
+            if (!dated.some(p => p.printed) && ![...accepted].some(inPdf) &&
+                !(maiden && maiden !== family && [family, maiden, given].every(inPdf))) return false;
+            return names.every(n => accepted.has(n));
+        }
         // Une seule partie du nom ou du prénom ne doit jamais suffire à elle seule.
         return names.every(name => [family, maiden].some(surname => {
             if (!surname || !given) return false;
@@ -1602,8 +1650,23 @@ function patientMatcherES(data, text, percent) {
         if (conflict || titles.size > 1 || !names.length || !/^\d\d\/\d\d\/\d{4}$/.test(birth)) return null;
         const rows = [...links].filter(link => link.getClientRects().length);
         if (rows[0]?.closest("table")?.querySelector(".grid-pager a, [href*='Page$']")) return null;
+        const count = document.querySelector("[id*='FindPatientUcForm'][id$='_LabelPatientCount']")?.textContent.trim();
+        if (/^\d+\b/.test(count) && parseInt(count, 10) !== rows.length) return null;
+        conflictingNumber = false;
+        details.clear();
         const candidates = rows.filter(compatible);
-        return candidates.length === 1 ? candidates[0] : null;
+        if (conflictingNumber && candidates.some(link => !details.get(link)?.number)) return null;
+        if (candidates.length < 2) return candidates[0] || null;
+        // Le cabinet départage uniquement deux exemplaires de la même identité exacte.
+        const first = details.get(candidates[0]);
+        if (!first.number || !first.maiden || !names.includes(first.label) || !candidates.every(link => {
+            const other = details.get(link);
+            return other.label === first.label && other.maiden === first.maiden &&
+                other.number === first.number && other.civility === first.civility;
+        })) return null;
+        const local = candidates.filter(link => details.get(link).cabinet === "msp");
+        const id = local[0]?.dataset.patientId || local[0]?.title?.split("|")[0];
+        return local.length === 1 && /^[1-9]\d*$/.test(id) ? local[0] : null;
     };
 }
 
