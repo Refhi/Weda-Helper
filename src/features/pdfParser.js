@@ -84,6 +84,7 @@ addTweak('/FolderMedical/WedaEchanges', 'autoPdfParser', function () {
         callback: function (elements) {
             elements.forEach(function (element) { //Ajout d'un listener sur tous les boutons "Un patient".
                 element.addEventListener("click", function () {
+                    if (reopeningSearchES.has(element)) return;
                     // Patient déjà sélectionné : on laisse l'utilisateur reprendre la main
                     if (document.querySelector("#pdfParserPatientName")) {
                         console.log("[pdfParser] Patient déjà sélectionné, détection du clic inhibée.");
@@ -96,6 +97,11 @@ addTweak('/FolderMedical/WedaEchanges', 'autoPdfParser', function () {
             });
         }
     });
+
+    const takeOver = event => {
+        if (event.isTrusted && event.target.closest?.("[id*='FindPatientUcForm'], .importPatient")) manualSearchES++;
+    };
+    for (const type of ["input", "change", "click"]) document.addEventListener(type, takeOver, true);
 
     // On ajoute aussi une petite aide : le champ de recherche de patient est décalé vers le bas de l'écran
     waitForElement({
@@ -466,6 +472,7 @@ async function processFoundPdfIframeEchanges(isINSValidated = false) {
 
 async function runEchangesProcessing(isINSValidated) {
     console.log("[pdfParser] Echanges - Démarrage avec isINSValidated =", isINSValidated);
+    const currentSearch = { row: document.querySelector("#messageList .messageListItem.selected"), manual: manualSearchES };
 
     // ===========================================
     // ÉTAPE 1 : Extraction des données du PDF
@@ -526,6 +533,12 @@ async function runEchangesProcessing(isINSValidated) {
 
         for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             console.log(`[pdfParser] Echanges - Tentative de recherche patient ${attempt}/${MAX_ATTEMPTS}`);
+            const panel = ensureSearchPanelES(currentSearch, extractedData);
+            if (panel === "manual") break;
+            if (panel === "wait") {
+                await new Promise(resolve => setTimeout(resolve, 500));
+                continue;
+            }
 
             const searchResult = handlePatientSearch(extractedData, hashId);
 
@@ -1676,6 +1689,22 @@ function selectedPatientName() {
 
 // Conserver uniquement les références DOM de la requête en cours, hors du cache du PDF.
 const searchesES = new WeakMap();
+const reopeningSearchES = new WeakSet();
+let manualSearchES = 0;
+
+// La fermeture du panneau précédent peut arriver pendant le changement de mode.
+// Une seule réouverture avant la requête, sans relancer l'analyse de la pièce.
+function ensureSearchPanelES(state, mail) {
+    if (state.manual !== manualSearchES || state.row !== document.querySelector("#messageList .messageListItem.selected")) return "manual";
+    if (document.querySelector("[id*='FindPatientUcForm'][id$='_DropDownListRechechePatient']")?.getClientRects().length) return "ready";
+    if (!state.row || searchesES.has(mail) || document.querySelector("#pdfParserPatientName")) return "manual";
+    const button = document.querySelector("#messageContainer .importPatient");
+    if (state.reopened || !button?.getClientRects().length || button.disabled) return "wait";
+    state.reopened = true;
+    reopeningSearchES.add(button);
+    try { button.click(); } finally { reopeningSearchES.delete(button); }
+    return "wait";
+}
 
 function lookupInGridES(mail, type, value, input) {
     const prefix = "[id*='FindPatientUcForm']";
