@@ -416,7 +416,7 @@ function attachImportAntecedentsButton(extractedData, hashId) {
  */
 function notifyEchangesProcessingDone(hashId, prepared = false) {
     console.log("[secureExchangeMessageQueue] Traitement terminé pour hashId =", hashId);
-    document.dispatchEvent(new CustomEvent("pdfParserEchangesDone", { detail: { hashId, prepared } }));
+    document.dispatchEvent(new CustomEvent('pdfParserEchangesDone', { detail: { hashId, prepared } }));
 }
 
 /**

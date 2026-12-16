@@ -388,13 +388,13 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeMessageQueue', async fun
 
         queueRunning = true;
         queueShouldStop = false;
-        // Les numéros suivent la sélection de départ, même après remplacement des lignes par Weda.
-        const pending = new Set();
-        let position;
-        const onDone = event => {
-            if (event.detail?.prepared) pending.delete(position);
+        // Positions (dans la sélection de départ) des courriers ouverts mais pas encore arrivés au formulaire d'import.
+        const positionsToReview = new Set();
+        let currentPosition;
+        const markCurrentAsPrepared = event => {
+            if (event.detail?.prepared) positionsToReview.delete(currentPosition);
         };
-        document.addEventListener(ANALYSIS_DONE_EVENT, onDone);
+        document.addEventListener(ANALYSIS_DONE_EVENT, markCurrentAsPrepared);
         updateToolboxState();
         console.log('[secureExchangeMessageQueue] Démarrage, messages à traiter :', itemsToProcess.length);
 
@@ -411,10 +411,10 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeMessageQueue', async fun
                     continue;
                 }
 
-                updateProgressLabel(i + 1, itemsToProcess.length);
-                position = i + 1;
-                pending.add(position);
-                console.log(`[secureExchangeMessageQueue] (${i + 1}/${itemsToProcess.length}) Clic sur le message :`, item);
+                currentPosition = i + 1;
+                positionsToReview.add(currentPosition);
+                updateProgressLabel(currentPosition, itemsToProcess.length);
+                console.log(`[secureExchangeMessageQueue] (${currentPosition}/${itemsToProcess.length}) Clic sur le message :`, item);
                 // Le clic doit viser .messageLineItem (le listener Angular n'est pas sur le conteneur)
                 const lineItem = item.querySelector('.messageLineItem');
                 if (!lineItem) {
@@ -430,11 +430,11 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeMessageQueue', async fun
         } finally {
             queueRunning = false;
             queueShouldStop = false;
-            document.removeEventListener(ANALYSIS_DONE_EVENT, onDone);
-            if (pending.size) {
+            document.removeEventListener(ANALYSIS_DONE_EVENT, markCurrentAsPrepared);
+            if (positionsToReview.size) {
                 sendWedaNotif({
-                    type: "info",
-                    message: "Courriers à revoir dans la sélection de départ · " + [...pending].join(", "),
+                    type: 'info',
+                    message: `Courriers à revoir dans la sélection de départ · ${[...positionsToReview].join(', ')}`,
                     duration: 10000
                 });
             }
