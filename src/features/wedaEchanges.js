@@ -13,7 +13,7 @@
 
 // Page Messagerie sécurisée
 addTweak("/FolderMedical/WedaEchanges/", "secureExchangeOpenNextAfterImport", function () {
-    const getRows = () => [...document.querySelectorAll("#messageList > .messageListItem")];
+    const getRows = () => [...document.querySelectorAll("#messageList .messageListItem")];
     const getRowKey = row => row.querySelector(".messageLineItem")?.textContent.replace(/\s+/g, " ").trim();
     const queueIsRunning = () => document.querySelector('#whMessageQueueToolbox[data-running="true"]');
     let stopWaiting;
@@ -26,7 +26,7 @@ addTweak("/FolderMedical/WedaEchanges/", "secureExchangeOpenNextAfterImport", fu
         }
 
         const importButton = event.target.closest?.("#messageContainer .docImportButtons button.button.valid");
-        if (!importButton || importButton.disabled || importButton.getAttribute("aria-disabled") === "true"
+        if (!importButton || event.defaultPrevented || importButton.disabled || importButton.getAttribute("aria-disabled") === "true"
             || !importButton.getClientRects().length) return;
         stopWaiting?.();
         if (queueIsRunning()) return;
@@ -52,6 +52,12 @@ addTweak("/FolderMedical/WedaEchanges/", "secureExchangeOpenNextAfterImport", fu
             // Une reconstruction du DOM peut recréer la ligne du courrier en cours.
             if (remaining.includes(currentRow)
                 || remaining.filter(row => getRowKey(row) === currentKey).length >= currentCount) return;
+            // La liste peut être mise à jour avant la fermeture du formulaire d’import.
+            if (importButton.isConnected && importButton.getClientRects().length) return;
+            if (remaining.some(row => row.classList.contains("selected"))) {
+                stopWaiting?.();
+                return;
+            }
 
             const matchingRows = remaining.filter(row => getRowKey(row) === nextKey);
             const successor = matchingRows.length === 1 ? matchingRows[0] : matchingRows.find(row => row === nextRow);
@@ -158,6 +164,9 @@ addTweak("/FolderMedical/WedaEchanges/", "secureExchangeFaviconCounter", functio
 addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeAutoRefresh', function () {
     // clique sur reçu pour rafraichir la liste des messages à intervalle régulier
     function clickOnInbox() {
+        // Le rafraîchissement périodique ne doit pas refermer un formulaire en cours.
+        if (document.querySelector('#whMessageQueueToolbox[data-running="true"]') ||
+            document.querySelector("#messageContainer .docImportButtons")?.getClientRects().length) return;
         console.log('[clickOnInbox] je clique sur reçu pour rafraichir la liste des messages');
         var element = document.querySelector('#inboxToolbar > li.inbox.selected > a');
         if (element) {
