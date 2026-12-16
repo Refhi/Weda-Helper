@@ -496,15 +496,9 @@ async function runEchangesProcessing(isINSValidated, processingLock) {
     // ===========================================
     // ÉTAPE 1 : Extraction des données du PDF
     // ===========================================
-    let iframesElements = document.querySelectorAll('#PanelViewDocument iframe');
-    if (iframesElements.length === 0) {
-        // Fallback pour les PDF dans un embed (cas des messages avec corps de texte)
-        iframesElements = document.querySelectorAll('.mssAttachment embed');
-    }
-
-    // Setup de la procédure
-    // Extraction des données de base
-    const baseData = await extractBasePdfData(iframesElements); // s'occupe également de vérifier les données déjà extraites
+    // Analyser la même pièce que celle à laquelle fillAttachmentsES attribuera le titre.
+    const zone = getActiveAttachmentZoneES() || document;
+    const baseData = await extractBasePdfData(zone.querySelectorAll("#iFrameViewFile, #PanelViewDocument iframe, .mssAttachment embed"), zone);
     if (!baseData) {
         notifyEchangesProcessingDone(null);
         return;
@@ -863,7 +857,12 @@ function getPdfAttachmentZonesES() {
     const pdfViewerSelector = "#iFrameViewFile, .mssAttachment embed, object[type='application/pdf']";
     return [...document.querySelectorAll(".messageAttachment")].filter(attachment =>
         // Cherche le viewer PDF directement dans l'attachement (ne pas chercher dans .view-pdf-document-uc-form qui n'existe pas)
-        attachment.querySelector(pdfViewerSelector));
+        attachment.querySelector(pdfViewerSelector) || getPdfDownloadES(attachment));
+}
+
+function getPdfDownloadES(zone) {
+    return [...zone.querySelectorAll("a[href][download], a[href*='BinaryData.aspx' i]")].find(link =>
+        link.origin === location.origin && /\.pdf$/i.test((link.download || link.textContent).trim()));
 }
 
 function getActiveAttachmentZoneES() {
@@ -1119,6 +1118,7 @@ async function extractBasePdfData(iframesElements, zone = document) {
 
     // 1. Trouver l'URL du PDF
     urlPDF = await findPdfUrl(iframesElements, zone);
+    if (!urlPDF && zone !== document) return null; // Ne pas substituer le corps à un PDF indisponible.
     if (!urlPDF) {
         console.log("[pdfParser] l'url du PDF n'a pas été trouvée. On va se baser sur le corps du texte.");
         urlPDF = null;
@@ -1149,7 +1149,13 @@ async function extractBasePdfData(iframesElements, zone = document) {
     console.log('[pdfParser] fullText', [fullText]);
 
     // 4. Créer un identifiant unique pour ce PDF
-    hashId = await customHash(fullText, urlPDF);
+    if (zone !== document && pdfText.trim().length < 100) {
+        // Deux scans peuvent avoir le même texte d'accompagnement, voire aucun texte : on hache le contenu du PDF.
+        const digest = await crypto.subtle.digest("SHA-256", await (await loadPdfDocument(urlPDF)).getData());
+        hashId = "scan:" + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+    } else {
+        hashId = await customHash(fullText, urlPDF);
+    }
 
 
     return { urlPDF, fullText, hashId, pdfText, messageBody };
@@ -1802,8 +1808,10 @@ async function findPdfUrl(iframesElements, zone = document) {
     console.log('[pdfParser/findPdfUrl] iframe', iframe);
 
     if (!iframe) { // Pas certain que cette partie soit encore utile, mais je laisse dans le doute
-        let base64 = zone.querySelector('.attachmentContainer object[type="application/pdf"]'); //Bypass pour les pages Echanges Sécurisés sans iframe PDF
+        let base64 = zone.querySelector("object[type='application/pdf']"); //Bypass pour les pages Echanges Sécurisés sans iframe PDF
         if (!base64) {
+            const download = getPdfDownloadES(zone);
+            if (download) return download.href;
             console.warn("[pdfParser] iframe et base64 non trouvés. Arrêt de l'extraction du pdf.");
             return null;
         }
