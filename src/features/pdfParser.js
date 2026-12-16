@@ -559,6 +559,7 @@ async function runEchangesProcessing(isINSValidated) {
         }
 
         if (!patientSearchSucceeded) {
+            // Marquer le patient pour révision manuelle si la recherche automatique échoue
             reviewPatientES(hashId, extractedData);
             console.warn("[pdfParser] Echanges - Impossible de trouver le patient automatiquement, passage au message suivant.");
             sessionStorage.removeItem(`${hashId}_processing`);
@@ -1350,10 +1351,9 @@ function handlePatientSearch(extractedData, hashId) {
 }
 
 // Conserver la synthèse en attente sans changer de dossier ni valider l’import.
-let pendingReviewES;
-
+// L’état vit dans le DOM : le marqueur de chaque ligne porte la fonction d’annulation.
 function reviewPatientES(hashId, data) {
-    pendingReviewES?.abort();
+    document.querySelectorAll("#messageList .wh-check-patient").forEach(m => m.whAbort?.());
     const row = document.querySelector("#messageList .messageListItem.selected");
     if (!row) return;
     row.querySelector(".wh-check-patient")?.remove();
@@ -1366,7 +1366,8 @@ function reviewPatientES(hashId, data) {
     const input = zone?.querySelector("input.docTitle");
     if (other || !data.documentTitle || !input || !data.dateOfBirth || data.nameMatches?.length !== 1) return;
     const initial = input.value;
-    const controller = pendingReviewES = new AbortController();
+    const controller = new AbortController();
+    marker.whAbort = () => controller.abort();
     const { signal } = controller;
     input.addEventListener("input", () => controller.abort(), { signal });
     document.addEventListener("click", async event => {
