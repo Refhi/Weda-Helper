@@ -1966,6 +1966,7 @@ async function extractPageTextsFromPdfDocument(pdf) {
 
 // Extraction des lignes du PDF car sinon le texte extrait est en un seul bloc, ce qui limite les possibilités de parse
 async function extractLines(textItems) {
+    const inExchanges = location.pathname.includes("/WedaEchanges");
     var pageText = "";
     var currentLine = 0;
     // Tolérance pour détecter une nouvelle ligne (en px)
@@ -1979,6 +1980,10 @@ async function extractLines(textItems) {
             }
 
             currentLine = textItems[i].transform[5];
+        } else if (inExchanges && i && /\S$/.test(pageText) && /^\S/.test(textItems[i].str)) {
+            // PDF.js peut restituer deux colonnes espacées sans espace dans les chaînes : ne pas coller nom, prénom et date.
+            const prev = textItems[i - 1];
+            if (prev.height > 0 && textItems[i].transform[4] - prev.transform[4] - prev.width > prev.height * 0.3) pageText += " ";
         }
 
         pageText += textItems[i].str;
