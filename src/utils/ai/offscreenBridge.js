@@ -126,7 +126,8 @@ async function localMailFields(name, properties, messages, signal, maxTokens = 7
         response_format: { type: "json_schema", json_schema: { name, strict: true, schema } }
     }, signal);
     const choice = response.choices?.[0];
-    if (choice?.finish_reason !== "stop" || choice.message?.refusal) {
+    if (choice?.message?.refusal) throw new Error("rejected");
+    if (choice?.finish_reason !== "stop") {
         throw new Error(choice?.finish_reason === "length" ? "length" : "incomplete");
     }
     return JSON.parse(choice.message.content);

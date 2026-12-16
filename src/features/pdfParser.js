@@ -903,8 +903,9 @@ async function watchFormFieldChangesES(hashId, attachmentZone = getActiveAttachm
             });
         } else if (element.tagName === 'INPUT') {
             // Écouter à la fois 'input' (saisie) et 'change' (blur)
-            element.addEventListener('input', () => {
+            element.addEventListener('input', event => {
                 const newValue = fieldConfig.getValue(element);
+                if (event.isTrusted) setPdfData(hashId, { [fieldName + "Edited"]: true });
                 console.log(`[pdfParser] Modification détectée (input) - ${fieldName}: ${fieldConfig.getDisplayValue(element)}`);
                 setPdfData(hashId, { [fieldConfig.storageKey]: newValue });
             });
@@ -1141,7 +1142,12 @@ async function handleDataExtraction(fullText, urlPDF, hashId, aiSources = {}) {
     // Vérification des données déjà extraites pour ce PDF
     let extractedData = getPdfData(hashId);
 
-    if (Object.keys(extractedData).length > 0) {
+    const localMail = location.pathname.includes("/WedaEchanges") && !extractedData.alreadyImported &&
+        await getOptionPromise("enableIAassistant") && await getOptionPromise("PdfParserAutoTitle") &&
+        (await getOptionPromise("PdfParserAutoAIExtraction") || document.querySelector('#whMessageQueueToolbox[data-running="true"]')) &&
+        /^http:\/\/(?:localhost|127\.0\.0\.1):1234\/v1$/i.test((await getAiParams()).baseUrl);
+    const prefs = localMail && await mailPreferencesES();
+    if (Object.keys(extractedData).length > 0 && (!prefs || extractedData.mailPromptHash === prefs.stamp)) {
         console.log("[pdfParser] Données déjà extraites pour ce PDF. Utilisation des données existantes.", extractedData);
         return extractedData;
     } else {
@@ -1167,12 +1173,10 @@ async function handleDataExtraction(fullText, urlPDF, hashId, aiSources = {}) {
         // En mode complet (PdfParserAutoAIFullMode), l'IA doit choisir la classification parmi les
         // valeurs réellement disponibles dans le menu déroulant, récupérées ici au moment de l'appel.
         const pdfParserAutoAIExtraction = await getOptionPromise('PdfParserAutoAIExtraction'); // normalement completeExtractedDataWithAI échoue de façon précoce si cette option est désactivée, mais ajouté ici également pour plus de sécurité.
-        const localMail = location.pathname.includes("/WedaEchanges") &&
-            await getOptionPromise("enableIAassistant") && await getOptionPromise("PdfParserAutoTitle") &&
-            /^http:\/\/(?:localhost|127\.0\.0\.1):1234\/v1$/i.test((await getAiParams()).baseUrl);
-        if (localMail && (pdfParserAutoAIExtraction || document.querySelector('#whMessageQueueToolbox[data-running="true"]'))) {
+        if (prefs) {
             try {
-                Object.assign(extractedData, await summarizeMailES(fullText, urlPDF, aiSources.messageBody));
+                const fields = await summarizeMailES(fullText, urlPDF, aiSources.messageBody, prefs);
+                Object.assign(extractedData, fields, {mailPromptHash:prefs.stamp});
             } catch (error) {
                 if (error.name === "AbortError") throw error;
                 sendWedaNotif({ type: "info", message: "Synthèse locale indisponible. Vérifiez le courrier." });
@@ -1189,6 +1193,13 @@ async function handleDataExtraction(fullText, urlPDF, hashId, aiSources = {}) {
         // => le dataMatrix est prioritaire sur les informations extraites du texte
         completeExtractedData(extractedData, dataMatrixReturn);
 
+        if (prefs) {
+            // Relire aussi les corrections ou effacements intervenus pendant la requête.
+            const saved = getPdfData(hashId);
+            for (const key of ["documentTitle", "documentCommentaire"]) {
+                if (saved[key + "Edited"]) extractedData[key] = saved[key] ?? "";
+            }
+        }
 
         console.log('[pdfParser] extractedData', JSON.stringify(extractedData));
         setPdfData(hashId, extractedData);
