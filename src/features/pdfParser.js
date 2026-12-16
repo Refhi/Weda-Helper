@@ -520,6 +520,12 @@ async function runEchangesProcessing(isINSValidated) {
     // ÉTAPE 2 : Recherche et sélection du patient
     // Boucle interne car pas de refresh de page
     // ===========================================
+    if (!isINSValidated && !await checkBirthES(extractedData, pdfText ?? fullText, messageBody)) {
+        sendWedaNotif({ type: "info", message: "Dates discordantes. Vérifiez le patient dans le courrier." });
+        sessionStorage.removeItem(hashId + "_processing");
+        notifyEchangesProcessingDone(hashId);
+        return;
+    }
     if (!isINSValidated) {
         const MAX_ATTEMPTS = 5;
         let patientSearchSucceeded = false;
@@ -1223,6 +1229,82 @@ function setPdfData(hashId, data) {
     sessionStorage.setItem(hashId, JSON.stringify(mergedData));
 }
 
+// La date de consultation précède parfois « POUR Monsieur NOM Prénom NE LE … ».
+// Conserver la condition de clic en mémoire, sans ajouter l'objet au cache.
+const birthGuardES = Symbol("birthGuardES");
+
+async function checkBirthES(data, text, body) {
+    const subject = document.querySelector("#messageList .selected .subjectLine")?.textContent || "";
+    const words = s => normalizeString(s || "").replace(/[^a-z0-9]+/g, " ").trim();
+    const sex = s => /^(madame|mme|mlle|f)$/.test(words(s)) ? "F" : /^(monsieur|mr|m|h)$/.test(words(s)) ? "M" : "";
+    const order = raw => words(raw.trim().replace(/^(\p{Lu}\p{Ll}+(?:[ ‐‑-]\p{Lu}\p{Ll}+)*)\s+([\p{Lu}'’ ‐‑-]+)$/u, "$2 $1"));
+    const date = String.raw`(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*\d{4}|\d{4}-\d\d-\d\d|\d{1,2}\s+\p{L}{3,9}\s+\d{4})\b`;
+    const title = String.raw`(monsieur|madame|mme|mlle|mr|m)\.?\s+([\p{L}'’ ‐‑-]{3,90}?)`;
+    const label = String.raw`(?:n[ée](?:e|\(e\))?\s+le|date de naissance|ddn)\s*[:=-]?\s*`;
+    const role = String.raw`\b(?:en consultation|concerne\s*:|patiente?\s*:)\s*`;
+    const other = /\b(?:pere|mere|parent|accompagnant|destinataire|prescripteur|responsable)\b/;
+    const readDate = async raw => formatDate(await parseDate(raw.replace(/\s*([./-])\s*/g, "$1")
+        .replace(/^(\d{4})-(\d\d)-(\d\d)$/, "$3/$2/$1")));
+    const named = subject.match(new RegExp("\\b(?:pour|concernant|concerne|patiente?)\\s*[:=-]?\\s+" +
+        title + "[, (]+" + label + date + "[\\s).]*$", "iu"));
+    const printed = [text, body].flatMap(s => [...String(s || "").matchAll(new RegExp("\\b" + label + date, "giu"))]);
+    if (!named && printed.length) return true;
+    const inline = new RegExp(role + title + "\\s+\\(?\\s*" + date, "giu");
+    const mentions = [...text.matchAll(inline)];
+    const match = named || mentions[0];
+    if (!match) return true;
+    const name = order(match[2]), birth = await readDate(match[3]), civility = sex(match[1]);
+    if (!birth || (data.dateOfBirth && data.dateOfBirth !== birth) || data.documentDate === birth) return false;
+    for (const mention of [...printed, ...mentions]) {
+        if (await readDate(mention.at(-1)) !== birth) return false;
+    }
+    if (named) {
+        if (other.test(words(subject)) || [...subject.matchAll(new RegExp("\\b" + label, "giu"))].length !== 1) return false;
+    } else {
+        const before = text.slice(0, match.index).split(/[\n.;]/).pop();
+        const after = text.slice(match.index + match[0].length);
+        if (other.test(words(before)) || /\b(dr|docteur|medecin)\b/.test(words(before)) ||
+            / (le|du|au|rdv|examen|consultation)$/.test(name) ||
+            /^[\s,)]*(?:(?:[àa]\s*)?\d{1,2}\s*[:h]|(?:ou|et|au|-)\s*\d)/i.test(after)) return false;
+        const event = "\\b(?:consultation|examen|contrôle|prélèvement|intervention|rdv|rendez-vous)\\s*(?:du|le|:)\\s*";
+        for (const m of text.matchAll(new RegExp(event + date, "giu"))) if (await readDate(m[1]) === birth) return false;
+    }
+
+    const names = (data.nameMatches || []).filter(Boolean).map(order);
+    const patients = s => [...String(s || "").matchAll(new RegExp(role + "(monsieur|madame|mme|mlle|mr|m)\\.?\\s+(.+)", "giu"))]
+        .map(m => [m[0], m[1], m[2].split(/[,;:.()|]|\s+(?=\p{Ll}|\d)/u, 1)[0]]);
+    const documentNames = patients(text);
+    const bodyNames = patients(body);
+    const same = m => order(m[2]) === name && sex(m[1]) === civility;
+    const evidence = [...mentions, ...documentNames, ...bodyNames];
+    const lines = text.split(/[\r\n]+/).map(line => line.trim()).filter(Boolean);
+    const heading = lines.some((line,i) => !other.test(words(lines[i-1])) &&
+        order(line.replace(/^(monsieur|madame|mme|mlle|mr|m)\.?\s+/i, "")) === name);
+    const confirmed = name.split(" ").filter(p => p.length > 1).length >= 2 &&
+        names.every(n => n === name) && evidence.every(same) &&
+        (named ? documentNames.some(same) || (bodyNames.some(same) && heading) : names.length === 1);
+    data.dateOfBirth = birth;
+    if (confirmed && !names.length) data.nameMatches = [name];
+    data[birthGuardES] = link => {
+        if (!confirmed) return false;
+        const grid = link.closest("table");
+        if (!grid || grid.querySelector(".grid-pager a, [href*='Page$']")) return false;
+        const rows = [...grid.querySelectorAll("a[id*='PatientGetNomPrenom_']")].filter(a => a.getClientRects().length);
+        const count = document.querySelector("[id*='FindPatientUcForm'][id$='_LabelPatientCount']")?.textContent.trim();
+        if (/^\d+\b/.test(count) && parseInt(count,10) !== rows.length) return false;
+        const cell = (a, key) => a.closest("tr").querySelector("[id*='" + key + "_']")?.textContent.trim();
+        const matches = rows.filter(a => {
+            const day = cell(a,"PatienDateNaissance") || cell(a,"PatientDateNaissance");
+            const raw = a.innerText.trim();
+            return day === birth && (words(raw) === name || order(raw) === name ||
+                words(raw.split(/\s+/).reverse().join(" ")) === name);
+        });
+        return matches.length === 1 && matches[0] === link && words(link.innerText) === name &&
+            sex(cell(link,"PatientLabelCiviliteText") || cell(link,"PatientCivilite")) === civility;
+    };
+    return true;
+}
+
 // Rechercher quels types de recherche sont possibles
 function checkSearchPossibility(searchOptionValue) {
     let dropDownResearch = document.querySelector("[id*='FindPatientUcForm'][id*='_DropDownListRechechePatient']");
@@ -1524,6 +1606,9 @@ function clicPatient(extractedData) {
         return { status: 'error', message: "Aucun patient trouvé" };
     }
 
+    if (extractedData[birthGuardES] && !extractedData[birthGuardES](patientToClick)) {
+        return { status: "error", message: "Naissance trouvée. Vérifiez le nom complet et la civilité dans la pièce." };
+    }
     let patientToClickName = patientToClick.innerText;
     let patientSelectionneText = selectedPatientName();
     if (patientSelectionneText !== 'Le patient est à définir' && patientSelectionneText !== null) {
