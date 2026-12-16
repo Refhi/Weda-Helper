@@ -499,7 +499,6 @@ async function runEchangesProcessing(isINSValidated) {
 
     let extractedData = await handleDataExtraction(fullText, urlPDF, hashId, { pdfText, messageBody });
 
-
     // Si déjà importé, redirection vers recherche
     if (extractedData.alreadyImported) {
         console.log("[pdfParser] Données déjà importées pour ce PDF. Arrêt de l'extraction. Renvoi vers le champ de recherche ou le 1er patient de la liste si présent");
@@ -691,12 +690,10 @@ function addAntecedentsButton(operations, validationButton, hashId) {
 
 // Une seule écoute, y compris si Weda remplace les lignes entre la recherche et le clic.
 function showClickedPatient(event) {
-    const row = event.target.closest?.("tr");
-    if (!row?.closest("[id*='FindPatientUcForm'][id$='_PatientsGridOld'], [id*='FindPatientUcForm'][id$='_PatientsGrid']")) return;
-    if (!document.querySelector("#messageContainer .button.valid")) return;
-    const link = row.querySelector("a[id*='PatientGetNomPrenom_']");
-    if (!link) return;
-    const birth = row.querySelector("[id*='PatienDateNaissance_'], [id*='PatientDateNaissance_']");
+    const row = event.target.closest?.("[id*='FindPatientUcForm'][id*='_PatientsGrid'] tr");
+    const link = row?.querySelector("a[id*='PatientGetNomPrenom_']");
+    if (!link || !document.querySelector("#messageContainer .button.valid")) return;
+    const birth = row.querySelector("[id*='DateNaissance_']");
     addPatientNameDisplay([link.innerText, birth?.innerText].filter(Boolean).join(" "), link);
 }
 
@@ -712,10 +709,9 @@ function addPatientNameDisplay(patientName, patientElement = null) {
     patientNameSpan.style.cursor = 'pointer';
     patientNameSpan.style.textDecoration = 'underline';
     patientNameSpan.id = 'pdfParserPatientName';
-    // Avant l’ajout des raccourcis par patientLink.js l’identifiant est encore dans le title natif.
-    const nativeId = patientElement?.title?.match(/^(\d+)\|/)?.[1];
-    const selectedPatientId = patientElement?.dataset.patientId || nativeId;
-    if ((!nativeId || nativeId === selectedPatientId) && /^[1-9]\d*$/.test(selectedPatientId || "")) {
+    // Avant l'ajout des raccourcis par patientLink.js, l'identifiant est encore dans le title natif.
+    const selectedPatientId = patientElement?.dataset.patientId || patientElement?.title?.match(/^(\d+)\|/)?.[1];
+    if (/^[1-9]\d*$/.test(selectedPatientId || "")) {
         patientNameSpan.dataset.patientId = selectedPatientId;
     }
     
@@ -772,7 +768,7 @@ function addPatientNameDisplay(patientName, patientElement = null) {
     }
     
     const validationButton = document.querySelector("#messageContainer .button.valid");
-    validationButton?.insertAdjacentElement("afterend", patientNameSpan);
+    validationButton.insertAdjacentElement('afterend', patientNameSpan)
 }
 
 
