@@ -79,6 +79,7 @@ addTweak('/FolderMedical/WedaEchanges', 'autoPdfParser', function () {
         const cancel = document.querySelector('[id*="FindPatientUcForm"][id$="_ButtonRechercheAnnuler"]');
         if (cancel?.getClientRects().length) cancel.click();
     }, true);
+    trackHumanTitleEditsES();
     waitForElement({
         // Ici on déclenche la procédure lors du clic sur le bouton "Un patient".
         selector: ".importPatient",
@@ -469,7 +470,7 @@ async function fillAttachmentsES(firstData, firstHashId) {
             data = await handleDataExtraction(baseData.fullText, baseData.urlPDF, hashId, { pdfText: baseData.pdfText, messageBody: baseData.messageBody });
         }
         await selectDestinationIfNeededES({ destinationNumber: data.destinationClass, attachmentZone: zone, hashId });
-        await setTitleIfNeededES(data.documentTitle, zone);
+        await setTitleIfNeededES(data.documentTitle, zone, hashId);
         await selectDocumentTypeES(data.documentType, zone);
         await setCommentaireIfNeededES(data.documentCommentaire, zone);
     }
@@ -901,9 +902,9 @@ async function watchFormFieldChangesES(hashId, attachmentZone = getActiveAttachm
             getDisplayValue: (element) => element?.options[element.selectedIndex]?.text || 'Non sélectionné'
         },
         documentTitle: {
-            selector: "input[title=\"C'est le titre qu'aura le document dans le dossier patient\"]",
+            selector: titleSelectorES(),
             storageKey: 'documentTitle',
-            getValue: (element) => element?.value || null,
+            getValue: element => element.value, // Conserver aussi un effacement volontaire.
             getDisplayValue: (element) => element?.value || '(vide)'
         },
         documentCommentaire: {
@@ -1021,27 +1022,51 @@ async function selectDocumentTypeES(documentType, attachmentZone = getActiveAtta
 
 }
 
+/** Sélecteur du champ de titre d'une pièce jointe des échanges sécurisés. */
+function titleSelectorES() {
+    return "input.docTitle, input[title=\"C'est le titre qu'aura le document dans le dossier patient\"]";
+}
+
+/**
+ * Mémorise les champs de titre modifiés à la main (événements `isTrusted`, donc pas ceux émis par le script),
+ * (attribut data-human-edited) pour que le remplissage automatique ne les écrase plus (@see setTitleIfNeededES).
+ */
+function trackHumanTitleEditsES() {
+    document.addEventListener("input", event => {
+        if (event.isTrusted && event.target.matches(titleSelectorES())) event.target.dataset.humanEdited = "true";
+    }, true);
+}
+
 /**
  * Insère le titre au bon endroit pour les échanges sécurisés
  */
-async function setTitleIfNeededES(Titre, attachmentZone = getActiveAttachmentZoneES()) {
+async function setTitleIfNeededES(Titre, attachmentZone = getActiveAttachmentZoneES(), hashId = null) {
     const titleOption = await getOptionPromise('PdfParserAutoTitle');
     console.log("[pdfParser] setTitleIfNeededES avec titleOption", titleOption);
     if (!titleOption) {
         console.log("[pdfParser] Option PdfParserAutoTitle désactivée, pas de titre à mettre");
         return;
     }
-    if (!attachmentZone) return;
-    // Le champ de titre est l'input avec le titre "C'est le titre qu'aura le document dans le dossier patient"
-    const titleInput = attachmentZone.querySelector("input[title=\"C'est le titre qu'aura le document dans le dossier patient\"]");
-    if (!titleInput) {
-        console.error("[pdfParser] Titre non trouvé, impossible de le mettre dans le champ de titre");
-        return;
+    if (!attachmentZone?.isConnected || typeof Titre !== "string") return;
+    // Angular peut remplacer le champ au premier événement. Rester dans la même pièce.
+    for (let attempt = 0; attempt < 3; attempt++) {
+        const input = attachmentZone.querySelector(titleSelectorES());
+        if (!attachmentZone.isConnected || input?.disabled || input?.readOnly) return;
+        if (input?.dataset.humanEdited) {
+            if (hashId) setPdfData(hashId, { documentTitle: input.value });
+            return;
+        }
+        if (input?.value === Titre) return;
+        if (input && (input.maxLength < 0 || Titre.length <= input.maxLength)) {
+            input.value = Titre;
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            if (input.isConnected) input.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        await sleep(85);
     }
-    console.log("[pdfParser] Titre trouvé, on le met dans le champ de titre", Titre);
-    titleInput.value = Titre;
-    titleInput.dispatchEvent(new Event('change'));
-    titleInput.dispatchEvent(new Event('input')); // dans certains cas, l'input est écouté via un listener 'input'
+    if (attachmentZone.isConnected && attachmentZone.querySelector(titleSelectorES())?.value !== Titre) {
+        sendWedaNotif({ type: "info", message: "Vérifiez le titre de la pièce jointe. Weda ne l’a pas conservé." });
+    }
 }
 
 /**
