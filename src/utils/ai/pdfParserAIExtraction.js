@@ -50,9 +50,11 @@ let abortPendingAIWait = null;
 /**
  * Interrompt l'analyse IA en cours (ex : changement de courrier) : arrête la génération du modèle et fait échouer
  * l'attente de la réponse avec une AbortError, distincte d'un échec ordinaire pour que rien ne soit mis en cache
- * (@see handleDataExtraction).
+ * (@see handleDataExtraction). Retire aussi les verrous "_processing" des échanges sécurisés, ce qui rend périmée
+ * l'analyse en cours (@see runEchangesProcessing).
  */
 function cancelPendingAIExtraction() {
+    Object.keys(sessionStorage).filter(key => key.endsWith('_processing')).forEach(key => sessionStorage.removeItem(key));
     publishedChatApi?.stop();
     pendingPdfParserResolve = null;
     pendingAntecedentsResolve = null;

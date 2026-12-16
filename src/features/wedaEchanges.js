@@ -437,6 +437,7 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeMessageQueue', async fun
 
     function stopQueue() {
         queueShouldStop = true;
+        cancelPendingAIExtraction();
     }
 
     function startCheckedQueue() {

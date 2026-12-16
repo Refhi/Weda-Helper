@@ -446,6 +446,30 @@ async function fillAttachmentsES(firstData, firstHashId) {
 }
 
 /**
+ * Crée le verrou "_processing" d'une analyse de PDF (évite les ré-exécutions pendant son analyse).
+ * - acquire(hashId) : prend le verrou du PDF ; renvoie false s'il est déjà pris par une autre analyse.
+ * - isLost() : vrai si le verrou pris a été retiré (@see cancelPendingAIExtraction) ou repris par une autre analyse,
+ *   c'est-à-dire si l'analyse est interrompue. Faux tant que le verrou n'a pas été pris.
+ * - release() : retire le verrou, seulement s'il est encore détenu.
+ */
+function createProcessingLock() {
+    let key = null;
+    let owner = null;
+    const lock = {
+        acquire(hashId) {
+            if (sessionStorage.getItem(`${hashId}_processing`)) return false;
+            key = `${hashId}_processing`;
+            owner = String(Date.now());
+            sessionStorage.setItem(key, owner);
+            return true;
+        },
+        isLost: () => key !== null && sessionStorage.getItem(key) !== owner,
+        release() { if (key !== null && !lock.isLost()) sessionStorage.removeItem(key); }
+    };
+    return lock;
+}
+
+/**
  * Traite le PDF dans la page des échanges sécurisés.
  * Contrairement à processFoundPdfIframeImport, cette fonction gère les changements DOM
  * en interne via une boucle (pas de rechargement de page complet).
@@ -453,18 +477,20 @@ async function fillAttachmentsES(firstData, firstHashId) {
  * @param {boolean} isINSValidated - Si true, on saute l'étape de recherche patient (INS déjà validé)
  */
 async function processFoundPdfIframeEchanges(isINSValidated = false) {
+    const processingLock = createProcessingLock();
     try {
-        await runEchangesProcessing(isINSValidated);
+        await runEchangesProcessing(isINSValidated, processingLock);
     } catch (error) {
-        if (error?.name !== 'AbortError') throw error;
-        // Analyse IA interrompue (cancelPendingAIExtraction) : aucun PDF n'est plus "en cours de traitement".
-        console.log("[pdfParser] Echanges - Analyse IA interrompue (changement de courrier).");
-        Object.keys(sessionStorage).filter(key => key.endsWith('_processing')).forEach(key => sessionStorage.removeItem(key));
+        // Analyse interrompue (verrou retiré ou repris) : la file a déjà changé de courrier.
+        if (error?.name === 'AbortError' || processingLock.isLost()) return;
+        console.error("[pdfParser] Echanges - Erreur pendant l'analyse, la file reprend la main :", error);
         notifyEchangesProcessingDone(null);
+    } finally {
+        processingLock.release();
     }
 }
 
-async function runEchangesProcessing(isINSValidated) {
+async function runEchangesProcessing(isINSValidated, processingLock) {
     console.log("[pdfParser] Echanges - Démarrage avec isINSValidated =", isINSValidated);
 
     // ===========================================
@@ -488,12 +514,10 @@ async function runEchangesProcessing(isINSValidated) {
 
     // Vérifier si ce PDF est en cours de traitement pour éviter les ré-exécutions
     // causées par le rafraîchissement du DOM après un clic patient
-    if (sessionStorage.getItem(`${hashId}_processing`)) {
+    if (!processingLock.acquire(hashId)) {
         console.log("[pdfParser] Echanges - Ce PDF est déjà en cours de traitement, abandon pour éviter les doublons.");
         notifyEchangesProcessingDone(hashId);
         return;
-    } else {// Marquer ce PDF comme en cours de traitement
-        sessionStorage.setItem(`${hashId}_processing`, 'true');
     }
 
     let extractedData = await handleDataExtraction(fullText, urlPDF, hashId, { pdfText, messageBody });
@@ -525,6 +549,7 @@ async function runEchangesProcessing(isINSValidated) {
         let patientSearchSucceeded = false;
 
         for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+            if (processingLock.isLost()) return;
             console.log(`[pdfParser] Echanges - Tentative de recherche patient ${attempt}/${MAX_ATTEMPTS}`);
 
             const searchResult = handlePatientSearch(extractedData, hashId);
@@ -579,6 +604,7 @@ async function runEchangesProcessing(isINSValidated) {
         }
     }
 
+    if (processingLock.isLost()) return;
     // ===========================================
     // ÉTAPE 3 : Remplissage du formulaire d'import
     // ===========================================
@@ -602,6 +628,7 @@ async function runEchangesProcessing(isINSValidated) {
         await observeDiseapearance(patientLinkButton);
     }
 
+    if (processingLock.isLost()) return;
     const validationButton = document.querySelector("#messageContainer .button.valid");
     if (validationButton) {
         console.log("[pdfParser] Mise au focus sur le bouton de validation");
