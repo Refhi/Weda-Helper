@@ -320,6 +320,7 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeMessageQueue', async fun
     }
 
     function clearExtractedEchangesData() {
+        document.querySelectorAll("#messageList .wh-bio-status").forEach(marker => marker.remove());
         const keys = getExtractedEchangesDataKeys();
         keys.forEach(key => sessionStorage.removeItem(key));
         return keys.length;
@@ -469,7 +470,8 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeMessageQueue', async fun
         autoButton.classList.toggle('whQueueAutoActive', autoModeEnabled);
         autoButton.style.backgroundColor = autoModeEnabled ? '#4CAF50' : '';
         autoButton.style.color = autoModeEnabled ? 'white' : '';
-        stopButton.disabled = !queueRunning;
+        const labs = biologyTasksES.size;
+        stopButton.disabled = !queueRunning && !labs;
         if (clearButton) {
             const cached = getExtractedEchangesDataKeys().length;
             clearButton.disabled = cached === 0;
@@ -477,9 +479,10 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeMessageQueue', async fun
         }
         if (!queueRunning) {
             progressText = '';
-            progressLabel.textContent = '';
+            progressLabel.textContent = labs ? "Bio ⏳ " + labs : "";
         }
     }
+    document.addEventListener("whBiologyPending", updateToolboxState);
 
     function createToolbox([inboxContainer]) {
         if (document.querySelector('#whMessageQueueToolbox')) return;
@@ -510,6 +513,7 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeMessageQueue', async fun
         stopButton.innerText = '⏹️';
         stopButton.title = "Weda-Helper : arrêter le parcours automatique des messages en cours.";
         stopButton.onclick = stopQueue;
+        stopButton.addEventListener("click", stopBiologyES);
         stopButton.disabled = true;
 
         clearButton = document.createElement('button');
@@ -517,6 +521,7 @@ addTweak('/FolderMedical/WedaEchanges/', 'secureExchangeMessageQueue', async fun
         clearButton.innerText = '🧹';
         clearButton.title = "Weda-Helper : Vide toutes les données en cache de pré-analyse. Utile pour ré-analyser les messages de zéro, notamment pour les tests ou si vous avez changé les prompts. Est de toute façon vidé à la fermeture du navigateur.";
         clearButton.onclick = function () {
+            stopBiologyES();
             const count = clearExtractedEchangesData();
             updateToolboxState();
             sendWedaNotif({ message: `Données extraites supprimées pour ${count} message(s).`, type: 'success' });

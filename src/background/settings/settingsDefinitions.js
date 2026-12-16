@@ -1235,7 +1235,8 @@ var advancedDefaultSettings = [
                 }, {
                     "name": "PdfParserAIDesc_documentCommentaire",
                     "type": TYPE_LARGETEXT,
-                    "description": "Consigne IA pour documentCommentaire (commentaire)..",
+                    "description": "Consigne IA pour documentCommentaire (commentaire).",
+                    "longDescription": "Dans Échanges avec LM Studio, écrivez [Biologie] sur une ligne à part pour réserver la suite de la consigne aux bilans. Ce commentaire est préparé après le lot. Vérifiez-le avant l’import.",
                     "default": "Bref commentaire (1 à 2 phrases) résumant le contenu du document. Pour un compte rendu d'examen (imagerie, biologie, exploration...), reprends la conclusion de l'examen (pas l'indication ni la technique), en l'abrégeant si elle est longue."
                 }, {
                     "name": "PdfParserAIDesc_documentTitle",

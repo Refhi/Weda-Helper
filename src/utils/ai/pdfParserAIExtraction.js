@@ -294,6 +294,11 @@ async function buildChainLauncher(chatApi, chainName, { toolName, fieldsToAsk, f
 async function buildFieldInstructions({ toolName, fieldsToAsk, fullModeEnabled, possibleDocumentTypes, extraInstructions }) {
     const basePrompt = await getOptionPromise('PdfParserAutoAIExtractionPrompt');
     const fieldDescriptions = await getOptionPromise(fieldsToAsk.map(field => `PdfParserAIDesc_${field.key}`));
+    const comment = fieldsToAsk.findIndex(field => field.key === "documentCommentaire");
+    if (comment >= 0 && location.pathname.includes("/WedaEchanges") &&
+        /^http:\/\/(?:localhost|127\.0\.0\.1):1234\/v1$/i.test((await getAiParams()).baseUrl)) {
+        fieldDescriptions[comment] = biologyRulesES(fieldDescriptions[comment]).common;
+    }
     const fieldsDescription = fieldsToAsk.map((field, i) => `- "${field.key}" : ${fieldDescriptions[i]}`).join('\n');
     const categorizationContext = (fullModeEnabled && possibleDocumentTypes?.length)
         ? `\n\nValeurs autorisées pour "documentType" : ${possibleDocumentTypes.join(', ')}.`
