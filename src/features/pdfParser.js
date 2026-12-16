@@ -420,7 +420,6 @@ function notifyEchangesProcessingDone(hashId) {
 }
 
 // Respecter le choix du praticien, y compris au retour sur le même document.
-const importChoicesES = new WeakMap();
 
 function selectTitledPdfES(zone, hashId, title) {
     if (!title?.trim() || !zone.isConnected || !getPdfAttachmentZonesES().includes(zone)) return;
@@ -431,20 +430,19 @@ function selectTitledPdfES(zone, hashId, title) {
     if (boxes?.length !== 1 || boxes[0].disabled || !patient) return;
     const box = boxes[0];
     const patientId = patient.dataset.patientId;
-    if (!importChoicesES.has(box)) {
+    if (!box.dataset.whTitledPdf) {
+        // Seuls les changements humains (isTrusted) sont mémorisés, pas le box.click() du script.
         box.addEventListener("change", event => {
-            if (!event.isTrusted) return;
-            const key = importChoicesES.get(box);
-            if (!key.updating && key.patientId) setPdfData(key.hashId, { manualImport: { patientId: key.patientId, checked: box.checked } });
+            const { whHashId, whPatientId } = box.dataset;
+            if (event.isTrusted && whPatientId) setPdfData(whHashId, { manualImport: { patientId: whPatientId, checked: box.checked } });
         });
     }
-    const state = { hashId, patientId, updating: true };
-    importChoicesES.set(box, state);
     box.dataset.whTitledPdf = "true";
+    box.dataset.whHashId = hashId;
+    box.dataset.whPatientId = patientId || "";
     const saved = getPdfData(hashId, "manualImport");
     const checked = patientId && saved?.patientId === patientId ? saved.checked : true;
     if (box.checked !== checked) box.click();
-    state.updating = false;
 }
 
 /**
