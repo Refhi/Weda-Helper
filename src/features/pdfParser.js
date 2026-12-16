@@ -1180,7 +1180,8 @@ async function handleDataExtraction(fullText, urlPDF, hashId, aiSources = {}) {
             } catch (error) {
                 if (error.name === "AbortError") throw error;
                 sendWedaNotif({ type: "info", message: "Synthèse locale indisponible. Vérifiez le courrier." });
-                throw new DOMException("Synthèse interrompue", "AbortError");
+                // Distinguer une synthèse indisponible d'un arrêt demandé par le praticien.
+                throw Object.assign(new DOMException("Synthèse interrompue", "AbortError"), {mailSummaryFailed: true});
             }
         } else if (pdfParserAutoAIExtraction) {
             const possibleDocumentTypes = initDocumentTypes();
