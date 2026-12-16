@@ -179,6 +179,7 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
                 return res?.antecedents || [];
             } catch (error) {
                 console.warn('[antecedentsComparePanel] Antécédents existants indisponibles :', error);
+                existingPromise = null; // un échec ne doit pas rester en mémoire : la prochaine ouverture réessaie
                 return null;
             }
         })();
@@ -222,8 +223,9 @@ function attachAntecedentsComparePanel(button, operations, { getPatientId = reso
         refreshValidateButton();
         content.appendChild(toolbar);
 
-        const existing = await loadExisting();
-        const details = await Promise.all(operations.map(atcdOperationDetails));
+        const [existing, details] = await Promise.all([
+            loadExisting(), Promise.all(operations.map(atcdOperationDetails))
+        ]);
         if (!isCurrent()) return null;
         const handled = new Set();
 
