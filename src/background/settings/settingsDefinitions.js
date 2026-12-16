@@ -424,13 +424,6 @@ var advancedDefaultSettings = [
                 "description": "Clique automatiquement sur 'Un patient' dès qu'un message est sélectionné dans la messagerie sécurisée.",
                 "default": true
             }, {
-                "name": "secureExchangePatientMinSimilarity",
-                "type": TYPE_SMALLTEXT,
-                "integerRange": { "min": 1, "max": 100 },
-                "description": "Ressemblance minimale du nom et du prénom pour associer un patient (en %, de 1 à 100).",
-                "longDescription": "Le seuil s’applique séparément au nom et au prénom, pour un courrier ou un lot. La valeur par défaut est 50 %. À 100 %, seule une correspondance exacte est retenue.\nLa date de naissance doit être identique. Un seuil plus bas peut faire correspondre plusieurs dossiers ou rapprocher des patients différents. Vérifiez le dossier avant l’import.",
-                "default": "50"
-            }, {
                 "name": "secureExchangeMessageQueue",
                 "type": TYPE_BOOL,
                 "description": "Ajoute une boîte à outils dans la messagerie sécurisée. ▶️ parcourt les messages cochés. 🔁 analyse les messages non lus et conserve son état après rechargement de la page. ⏹️ arrête le parcours en cours.",
