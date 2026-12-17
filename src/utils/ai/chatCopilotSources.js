@@ -554,5 +554,5 @@ function setupCopilotCitations({ panel, matches, patientId, current }) {
             if (!row.classList.contains("heading")) attach(row, snapshot.anchors.filter(a => a.line === line), snapshot, registry);
         }
     }
-    return { sync };
+    return { sync, open(item, term) { show(current(), item, term); } };
 }
