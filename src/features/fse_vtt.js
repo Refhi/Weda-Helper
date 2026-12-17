@@ -34,8 +34,8 @@ addTweak(vttFseUrl, 'TweakFSECreation', function tweakFSENavigationNO() {
     function YesNoButtonChecked(question_number) {
         var element1 = document.getElementById(index['n'][question_number]);
         var element2 = document.getElementById(index['o'][question_number]);
-        // Si la première question n'existe pas, renvoie true
-        if (question_number == 0 && (!element1 || !element2)) {
+        // Question grisée (ex. ALD non modifiable) : on l'ignore et on passe à la suite
+        if (!element1 || !element2 || element1.disabled || element2.disabled) {
             return true;
         }
         // Sinon renvoie true si l'un des deux boutons est coché
@@ -54,10 +54,9 @@ addTweak(vttFseUrl, 'TweakFSECreation', function tweakFSENavigationNO() {
                 clearInterval(checkExist); // Arrête de vérifier une fois que l'élément est trouvé
                 var labelContents = radioButton.getElementsByClassName('mat-radio-label-content');
                 console.log('labelContents', labelContents);
-                if (labelContents.length > 0) {
+                if (labelContents.length > 0 && !document.getElementById(element_id + '-input')?.disabled) {
                     var labelContent = labelContents[0];
                     var text = labelContent.innerHTML;
-                    console.log('Texte à souligner', text);
                     text = text.replace('N', '<span style="text-decoration: underline;">N</span>');
                     text = text.replace('O', '<span style="text-decoration: underline;">O</span>');
                     labelContent.innerHTML = text;
