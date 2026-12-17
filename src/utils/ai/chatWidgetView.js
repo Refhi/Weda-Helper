@@ -390,6 +390,45 @@ function injectChatWidgetStyles() {
             margin: 4px 0 0;
             padding-left: 18px;
         }
+        #wedaHelper-chat-window.with-copilot #wedaHelper-chat-messages {
+            padding-block: 0;
+            box-sizing: border-box;
+        }
+        /* Espacer les bulles sans imposer de hauteur au conteneur replié. */
+        #wedaHelper-chat-window.with-copilot #wedaHelper-chat-messages > :first-child { margin-top: 15px; }
+        #wedaHelper-chat-window.with-copilot #wedaHelper-chat-messages > :last-child { margin-bottom: 15px; }
+        #wedaHelper-chat-window.with-copilot #wedaHelper-chat-messages.show-reply:not(:empty) {
+            min-height: min(25vh, 220px);
+        }
+        #wedaHelper-copilot:not([hidden]) {
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+            overflow-y: auto;
+        }
+        #wedaHelper-copilot #wh-summary { min-height: 0; }
+        #wedaHelper-copilot-splitter {
+            flex: 0 0 14px;
+            margin: 4px -16px -12px;
+            display: grid;
+            place-items: center;
+            cursor: ns-resize;
+            touch-action: none;
+            user-select: none;
+        }
+        #wedaHelper-copilot-splitter::before {
+            content: '';
+            width: 52px;
+            height: 4px;
+            border-radius: 3px;
+            background: #83b3a8;
+        }
+        #wedaHelper-copilot-splitter:is(:hover, :focus-visible, :active) {
+            outline: none;
+            background: #10a37f18;
+        }
+        #wedaHelper-copilot-splitter:is(:hover, :focus-visible, :active)::before { background: #087960; }
+        #wh-summary[hidden] + #wedaHelper-copilot-splitter { display: none; }
         #wedaHelper-chat-form {
             display: flex;
             flex-direction: column;

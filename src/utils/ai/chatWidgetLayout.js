@@ -68,4 +68,92 @@ function setupChatWidgetLayout({ widget, chatWindow, chatHeader, chatToggle, cha
     }
 
     makeTopLeftResizable(inputResizeHandle, chatInput, { minHeight: 36, maxHeight: 160 });
+    if (chatWindow.classList.contains("with-copilot")) setupCopilotHeight(chatWindow);
+}
+
+/** La hauteur choisie est celle de la synthèse seule. Le bandeau et les sources sont hors mesure. */
+async function setupCopilotHeight(chatWindow) {
+    const COPILOT_HEIGHT_KEY = "IAassistantCopilotHeight";
+    const summary = chatWindow.querySelector("#wh-summary");
+    const messages = chatWindow.querySelector("#wedaHelper-chat-messages");
+    if (!summary) return;
+    summary.insertAdjacentHTML("afterend", `
+        <div id="wedaHelper-copilot-splitter" role="separator" aria-orientation="horizontal"
+            aria-label="Hauteur de la synthèse du Copilote" aria-controls="wh-summary wedaHelper-chat-messages" tabindex="0"
+            title="Glisser pour ajuster la hauteur de la synthèse. Double-cliquer pour rétablir la hauteur automatique."></div>`);
+    const handle = summary.nextElementSibling;
+    const settings = await chrome.storage.local.get(COPILOT_HEIGHT_KEY).catch(() => ({}));
+
+    function limits() {
+        // Seuls la synthèse et l'historique se partagent cet espace. Le formulaire reste visible.
+        const max = summary.offsetHeight + messages.offsetHeight;
+        return { min: Math.min(72, max), max };
+    }
+
+    function apply(height) {
+        messages.classList.remove("show-reply");
+        // En butée, le flex adapte la synthèse à la place disponible, même après redimensionnement.
+        const fixed = Number.isFinite(height) && height > 0;
+        summary.style.height = height === "max" ? "100vh" : fixed ? height + "px" : "";
+        summary.style.maxHeight = summary.style.height ? "none" : "";
+    }
+
+    function resize(height) {
+        const { min, max } = limits();
+        const pixels = Math.max(min, Math.min(max, Math.round(height)));
+        const actual = pixels > 0 && pixels === max ? "max" : pixels;
+        apply(actual);
+        return actual;
+    }
+
+    function save(height) {
+        const change = height === null
+            ? chrome.storage.local.remove(COPILOT_HEIGHT_KEY)
+            : chrome.storage.local.set({ [COPILOT_HEIGHT_KEY]: height });
+        change.catch(() => console.warn('[Copilote] Hauteur non enregistrée.'));
+    }
+
+    function reset() {
+        apply(null);
+        save(null);
+    }
+
+    apply(settings[COPILOT_HEIGHT_KEY]);
+    bindFloatingDragHandle(handle, {
+        // Le gestionnaire de déplacement exprime l'ordonnée à partir du bas de la fenêtre.
+        getStartRect: () => ({ right: 0, bottom: getViewportHeight() - summary.offsetHeight }),
+        applyPosition: (_, bottom) => resize(getViewportHeight() - bottom),
+        savePosition: save
+    });
+    handle.addEventListener("dblclick", reset);
+    handle.addEventListener("keydown", event => {
+        const step = event.shiftKey ? 50 : 10;
+        switch (event.key) {
+            case "ArrowUp": save(resize(summary.offsetHeight - step)); break;
+            case "ArrowDown": save(resize(summary.offsetHeight + step)); break;
+            case "Home": save(resize(0)); break;
+            case "End": save(resize(getViewportHeight())); break;
+            case "Enter": reset(); break;
+            default: return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+    });
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === "local" && changes[COPILOT_HEIGHT_KEY]) apply(changes[COPILOT_HEIGHT_KEY].newValue);
+    });
+
+    // Le flex réduit temporairement la hauteur disponible sans modifier la préférence mémorisée.
+    const observer = new ResizeObserver(() => {
+        messages.inert = !messages.clientHeight;
+        if (!handle.offsetHeight) return;
+        const { min, max } = limits();
+        const current = summary.offsetHeight;
+        handle.setAttribute("aria-valuemin", Math.min(min, current));
+        handle.setAttribute("aria-valuemax", Math.max(max, current));
+        handle.setAttribute("aria-valuenow", current);
+        handle.setAttribute("aria-valuetext", current === max ? "Hauteur maximale" : current + " pixels");
+    });
+    observer.observe(summary);
+    observer.observe(messages);
 }

@@ -399,6 +399,7 @@ async function addAIChatClient() {
      */
     function renderHistoryFromState(history) {
         chatMessages.innerHTML = '';
+        chatMessages.classList.remove("show-reply");
         promptHistory = [];
         history.forEach(entry => {
             const textParts = Array.isArray(entry.content)
@@ -708,6 +709,11 @@ async function addAIChatClient() {
         }
     });
 
+    // Rendre la nouvelle réponse lisible sans modifier la hauteur mémorisée du Copilote.
+    function revealChatIfCollapsed() {
+        if (chatWindow.classList.contains("with-copilot") && chatMessages.clientHeight < 72) chatMessages.classList.add("show-reply");
+    }
+
     function appendMessage(role, text) {
         const msgDiv = document.createElement('div');
         msgDiv.classList.add('message', role === 'user' ? 'user' : 'bot');
@@ -799,6 +805,7 @@ async function addAIChatClient() {
         if (activeGeneration) return activeGeneration;
         const loadingMsg = appendMessage('bot', "L'IA réfléchit...");
         loadingMsg.classList.add('loading');
+        revealChatIfCollapsed();
         chatSubmitButton.style.display = 'none';
         chatStopButton.classList.add('visible');
         activeGeneration = {
@@ -1097,6 +1104,7 @@ async function addAIChatClient() {
 
     /** Affiche une bulle neutre d'information système (retour des commandes /...). */
     function showSystemNotice(text) {
+        revealChatIfCollapsed();
         const notice = appendMessage('bot', text);
         notice.classList.remove('bot');
         notice.classList.add('tool-call');
