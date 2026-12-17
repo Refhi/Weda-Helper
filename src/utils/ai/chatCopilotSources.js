@@ -452,7 +452,8 @@ function setupCopilotCitations({ panel, matches, patientId, current }) {
                         && target.ownerDocument.defaultView.frameElement?.ownerDocument !== frame.contentDocument) return missing();
                     reveal(frame, target, null);
                     const others = isolateCopilotDocument(target, item);
-                    const center = focusCopilotDocument(target, term);
+                    const line = item.bioLine && globalThis.copilotBioRow?.(target, term, item.bioLine);
+                    const center = focusCopilotDocument(line || target, term);
                     if (others.length) {
                         let isolated = false;
                         const toggle = action("", "source-context", () => {
