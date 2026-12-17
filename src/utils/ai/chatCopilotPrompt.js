@@ -1,5 +1,5 @@
 /** Édition locale du prompt partagé entre dossiers. Le texte du dossier ne passe jamais dans le réglage. */
-async function setupCopilotPrompt({ panel, defaultPrompt, clear, analyse, update }) {
+async function setupCopilotPrompt({ panel, defaultPrompt, clear, analyse, update, period }) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "edit";
@@ -21,12 +21,15 @@ async function setupCopilotPrompt({ panel, defaultPrompt, clear, analyse, update
     const dialog = panel.querySelector("dialog");
     const editor = dialog.querySelector("textarea");
     const error = dialog.querySelector("[role=alert]");
-    const storageKey = "IAassistantCopilotPrompt";
-    let custom = (await chrome.storage.local.get(storageKey))[storageKey];
+    const primary = "IAassistantCopilotPrompt";
+    const prompts = await chrome.storage.local.get(period ? [primary, period.promptKey] : [primary]);
+    const key = () => period?.prompt ? period.promptKey : primary;
     let original, openedPromptId;
     button.onclick = async () => {
         try {
             original = await defaultPrompt();
+            dialog.querySelector("strong").textContent = period?.prompt ? period.title : "Prompt de synthèse";
+            const custom = prompts[key()];
             openedPromptId = custom?.id;
             editor.value = custom?.text || original;
             editor.setSelectionRange(0, 0);
@@ -50,6 +53,8 @@ async function setupCopilotPrompt({ panel, defaultPrompt, clear, analyse, update
             return;
         }
         try {
+            const storageKey = key();
+            const custom = prompts[storageKey];
             if (editor.value !== (custom?.text || original)) {
                 if (custom?.id !== openedPromptId) {
                     openedPromptId = custom?.id;
@@ -58,7 +63,7 @@ async function setupCopilotPrompt({ panel, defaultPrompt, clear, analyse, update
                 }
                 const value = editor.value === original ? null : { text: editor.value, id: crypto.randomUUID() };
                 await chrome.storage.local.set({ [storageKey]: value });
-                custom = value;
+                prompts[storageKey] = value;
                 clear();
             }
             dialog.close();
@@ -70,15 +75,16 @@ async function setupCopilotPrompt({ panel, defaultPrompt, clear, analyse, update
     dialog.querySelector(".save").onclick = () => save(false);
     dialog.querySelector(".run").onclick = () => save(true);
     chrome.storage.onChanged.addListener((changes, area) => {
-        if (area !== "local" || !changes[storageKey]) return;
-        const next = changes[storageKey].newValue;
-        if (next?.id !== custom?.id) {
-            custom = next;
-            clear();
+        if (area !== "local") return;
+        for (const name of [primary, period?.promptKey]) {
+            if (!name || !changes[name]) continue;
+            const previous = prompts[name];
+            prompts[name] = changes[name].newValue;
+            if (name === key() && previous?.id !== prompts[name]?.id) clear();
         }
     });
     return {
-        get custom() { return custom; },
+        get custom() { return prompts[key()]; },
         setBusy(busy) { dialog.querySelector(".run").disabled = busy; }
     };
 }
