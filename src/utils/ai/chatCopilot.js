@@ -39,6 +39,15 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
         if (globalThis.createCopilotFollowup) period.addView(createCopilotFollowup());
         if (globalThis.createCopilotBiology) period.addView(createCopilotBiology());
     }
+    const warnings = citations?.open && period?.addView ? globalThis.createCopilotWarnings?.({
+        panel, period, patientId, matches, ready() {
+            if (collecting || !matches() || period.view !== warnings.item) return;
+            displayed = warnings.view;
+            summary.replaceChildren();
+            if (displayed) warnings.item.render(summary, displayed, citations);
+            update(warnings.item.status(displayed));
+        }
+    }) : null;
     const key = () => new Date().toLocaleDateString("fr-FR") + "/" + (editor?.custom?.id || "default") + (period?.key || "");
 
     async function defaultPrompt() {
@@ -63,7 +72,7 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
 
     function clear() {
         firstSync = false;
-        if (!matches()) period?.reset();
+        if (!matches()) { period?.reset(); warnings?.clear(); }
         collecting?.controller.abort();
         collecting = pending = displayed = null;
         citations?.sync();
@@ -79,6 +88,13 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
         if (isGenerating()) return update("Attendez la fin de la réponse du chat.");
         const interval = period?.start();
         if (interval === false) return;
+        if (warnings && (warnings.fallback || period.view === warnings.item)) {
+            if (!force && period.view === warnings.item && (warnings.view || warnings.busy && !warnings.fallback)) {
+                warnings.ready();
+                return;
+            }
+            warnings.cancel();
+        }
         const request = { key: key(), force, controller: new AbortController() };
         collecting = request;
         update("Lecture du dossier…");
@@ -98,6 +114,7 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
                 if (!current()) return clear();
                 collecting = null;
                 displayed = result;
+                if (view === warnings?.item) warnings.accept(result);
                 view.render(summary, result, citations);
                 update(view.status(result));
                 return;
@@ -116,7 +133,7 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
             const stillCurrent = () => request === collecting && matches() && request.key === key()
                 && (!interval || period.current());
             const result = await collect({
-                patientId, signal: request.controller.signal, stillCurrent, interval,
+                patientId, signal: request.controller.signal, stillCurrent, interval, prepare: warnings?.capture,
                 progress: message => { if (stillCurrent()) update(message); }
             });
             if (request !== collecting) return;
@@ -138,6 +155,7 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
                 collecting = null;
                 return update("Vérifiez le profil IA local puis relancez l’analyse.");
             }
+            if (result.localInput) result.sources.warningId = warnings.prepare(result.localInput);
             pending = request.key;
             update("Synthèse en cours…");
             sendOffscreenMessage({
@@ -161,6 +179,7 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
         const copilot = period ? period.select(state) : state.copilot;
         const start = firstSync && !liveGeneration;
         firstSync = false;
+        if (state.type) warnings?.sync(state);
         pending = copilotPending;
         if (period?.view) {
             if (!collecting) update(pending ? "Synthèse en cours dans un autre onglet…" : period.view.status(displayed));
@@ -199,7 +218,7 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
         fold.setAttribute("aria-expanded", String(!summary.hidden));
     };
     return {
-        sync, clear,
+        sync, clear, warningCount: warnings?.receive,
         get busy() { return !!(collecting || pending); },
         get viewContext() {
             if (period?.view && displayed && matches()) {

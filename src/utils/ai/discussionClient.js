@@ -960,6 +960,9 @@ async function addAIChatClient() {
         if (message.patientId !== chatPatientId && message.type !== 'toolCallRequest') return;
 
         switch (message.type) {
+            case "copilotWarningCount":
+                copilot?.warningCount?.(message);
+                break;
             case "copilotState":
                 copilot?.sync(message);
                 break;
