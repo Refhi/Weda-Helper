@@ -67,6 +67,7 @@
         "src/utils/dataInserters/dataInserterATCDConversion.js",
         "src/utils/ai/compactDataForIA.js",
         "src/utils/ai/callableFunctions.js",
+        "src/utils/ai/chatCopilotBiology.js",
         "src/utils/ai/modelSpecificArgs.js",
         "src/utils/ai/toolChainsDefinitions.js",
         "src/utils/ai/toolChains.js",

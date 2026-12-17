@@ -1904,6 +1904,14 @@ function toBioNumber(raw) {
     return Number.isFinite(value) ? value : null;
 }
 
+// L'icône d'aide du convertisseur ne fait pas partie de la valeur du laboratoire.
+function readHprimValue(cell) {
+    if (!cell?.querySelector(".unit-converter-icon")) return textOf(cell);
+    const copy = cell.cloneNode(true);
+    copy.querySelectorAll(".unit-converter-icon").forEach(icon => icon.remove());
+    return textOf(copy);
+}
+
 /**
  * Extrait les analyses biologiques depuis le tableau HPRIM (table.hprimgrid).
  * Retourne une structure indexée uniquement par libellé.
@@ -1932,20 +1940,26 @@ function parseBiologyResults(documentDiv, verbosity) {
         if (!hasExpectedColumns) return;
 
         hasValidHeader = true;
-        const dataRows = rows.slice(1); // 1ère ligne = en-têtes (Libellé, Valeur, Unité, Min, Max)
+        // Weda place parfois une date et la valeur antérieure après l'unité.
+        // Seuls les en-têtes explicites permettent d'identifier les bornes du laboratoire.
+        const minIndex = headerCells.findIndex(h => /\b(?:MIN(?:I|IMUM|IMALE?)?|INF(?:ERIEURE?)?|BAS(?:SE)?)\b/.test(h));
+        const maxIndex = headerCells.findIndex(h => /\b(?:MAX(?:I|IMUM|IMALE?)?|SUP(?:ERIEURE?)?|HAUT(?:E)?)\b/.test(h));
+        const dataRows = rows.slice(1);
 
         dataRows.forEach(row => {
             const cells = row.querySelectorAll(':scope > td');
             if (cells.length < 2) return;
 
             const libelle = textOf(cells[0]);
-            const valeur = textOf(cells[1]);
+            const valeur = readHprimValue(cells[1]);
             if (!libelle || !valeur) return;
 
             const unite = textOf(cells[2]);
-            const minimum = textOf(cells[3]);
-            const maximum = textOf(cells[4]);
-            const horsNormes = Array.from(cells).some(cell => /color\s*:\s*#CE0000/i.test(cell.getAttribute('style') || ''));
+            let minimum = textOf(cells[minIndex]);
+            let maximum = textOf(cells[maxIndex]);
+            if ([minimum, maximum].some(v => /\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/.test(v))) minimum = maximum = null;
+            const horsNormes = [cells[0], cells[1], cells[2], cells[minIndex], cells[maxIndex]]
+                .some(cell => /color\s*:\s*#CE0000/i.test(cell?.getAttribute('style') || ''));
 
             const analyse = {
                 valeur,

@@ -505,6 +505,113 @@ function injectChatWidgetStyles() {
             cursor: pointer;
             font-weight: bold;
         }
+        #wedaHelper-copilot .copilot-period { container: copilot-tabs / inline-size; }
+        @container copilot-tabs (min-width: 367px) and (max-width: 500px) {
+            #wedaHelper-copilot .period-switch button { padding-inline: 3px; letter-spacing: -0.15px; }
+        }
+        @container copilot-tabs (max-width: 366px) {
+            #wedaHelper-copilot .period-switch {
+                display: grid;
+                grid-template-columns: 1fr 1.35fr;
+            }
+        }
+        #wh-summary .bio-view {
+            margin-top: 6px;
+            container: biology / inline-size;
+            font: 13px/1.35 system-ui, sans-serif;
+            color: #233437;
+        }
+        #wh-summary .bio-title { font-weight: 700; font-size: 15px; color: #19584a; }
+        #wh-summary .bio-scope { margin: 3px 0 8px; color: #52616b; font-size: 12px; }
+        #wh-summary .bio-scope summary { color: #126551; cursor: pointer; }
+        #wh-summary .bio-scope p { margin: 6px 0; }
+        #wh-summary .bio-warning { color: #885105; }
+        #wh-summary .bio-toolbar { display: flex; gap: 6px; }
+        #wh-summary .bio-toolbar :is(input, select) {
+            box-sizing: border-box;
+            font: 12px system-ui, sans-serif;
+            min-width: 0;
+            color: #274c44;
+            background: white;
+            border: 1px solid #c4d6d1;
+            border-radius: 6px;
+            padding: 5px 7px;
+            height: 30px;
+        }
+        #wh-summary .bio-toolbar input { flex: 1 1 0; }
+        #wh-summary .bio-help {
+            margin: 7px 0;
+            color: #52616b;
+            font-size: 11px;
+        }
+        #wh-summary .bio-table {
+            width: 100%;
+            table-layout: fixed;
+            border-collapse: separate;
+            border-spacing: 0;
+            font: inherit;
+            font-variant-numeric: tabular-nums;
+        }
+        #wh-summary .bio-table :is(td, th) {
+            padding: 6px 3px;
+            vertical-align: middle;
+            text-align: center;
+            border: 0;
+            border-bottom: 1px solid #dfe9e6;
+            overflow-wrap: anywhere;
+        }
+        #wh-summary .bio-table thead th {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            background: #e9f2ef;
+            font-size: 12px;
+            font-weight: 600;
+            color: #2b5147;
+        }
+        #wh-summary .bio-table th:first-child { text-align: left; width: 38%; padding-left: 5px; }
+        #wh-summary .bio-table button {
+            display: block;
+            width: 100%;
+            padding: 2px 0;
+            border: 0;
+            background: none;
+            margin: 0;
+            color: #195b4d;
+            font: 600 13px/1.3 system-ui, sans-serif;
+            font-variant-numeric: tabular-nums;
+            overflow-wrap: anywhere;
+            white-space: normal;
+        }
+        #wh-summary .bio-table .bio-expand { font-size: 12px; text-align: left; }
+        #wh-summary .bio-number { text-decoration: underline; text-underline-offset: 2px; }
+        #wh-summary :is(.bio-date, .bio-unit, .bio-range) {
+            display: block;
+            color: #546571;
+            font-size: 11px;
+            font-weight: 400;
+            line-height: 1.35;
+        }
+        #wh-summary .bio-table .bio-unit { margin-top: 2px; color: #394f57; }
+        #wh-summary .bio-table tbody > tr:not(.bio-detail) .bio-unit { display: inline; margin-left: 4px; }
+        #wh-summary .bio-table .bio-detail td { text-align: left; background: #f3f8f6; padding: 9px; }
+        #wh-summary .bio-history { font-size: 12px; }
+        #wh-summary .bio-entry { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; }
+        #wh-summary .bio-entry .bio-result {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: baseline;
+            gap: 5px;
+            width: auto;
+            padding: 5px 3px;
+        }
+        #wh-summary .bio-entry .bio-date { order: -1; }
+        @container biology (max-width: 350px) {
+            #wh-summary .bio-table :is(th, td) { padding-inline: 1px; }
+            #wh-summary .bio-table th:first-child { width: 34%; padding-left: 1px; }
+            #wh-summary .bio-table :is(thead th, .bio-expand) { font-size: 11px; }
+            #wh-summary .bio-table :is(.bio-date, .bio-unit) { font-size: 10px; }
+        }
         #wedaHelper-chat-stop:hover { background: #c23f3f; }
         #wedaHelper-chat-stop.visible { display: block; }
         #wedaHelper-chat-shortcuts {
