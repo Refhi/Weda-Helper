@@ -2,7 +2,7 @@
  * Lecture surveillée de l'historique, commune au lancement automatique et à « Analyser ».
  * Les références Weda et le texte des pièces restent en mémoire le temps de la requête.
  */
-async function collectCopilotDossier({ patientId, signal, stillCurrent, progress, category, fileId, mount }) {
+async function collectCopilotDossier({ patientId, signal, stillCurrent, progress, category, fileId, mount, interval }) {
     const labels = {
         etatCivil: "Âge et civilité", antecedents: "Antécédents", resultatsExamens: "Examens et biologie",
         courriers: "Courriers", consultations: "Consultations", vaccins: "Vaccins", arretsTravail: "Arrêts de travail",
@@ -36,13 +36,17 @@ async function collectCopilotDossier({ patientId, signal, stillCurrent, progress
                 })]);
             } finally { clearTimeout(timer); }
         },
-        observe: attachments?.observe
+        observe(doc, entries, key) {
+            if (key === "consultations") interval?.observe(doc);
+            attachments?.observe(doc, entries);
+        }
     };
 
     let data;
     try {
         data = await recoverData({
-            patientId, categories: category ? [category] : Object.keys(labels), fullPage: true, refreshMode: "fullRefresh", reading
+            patientId, categories: category ? [category] : interval?.categories || Object.keys(labels),
+            fullPage: true, refreshMode: "fullRefresh", reading
         });
     } finally {
         if (!reading.mount) {
@@ -51,8 +55,14 @@ async function collectCopilotDossier({ patientId, signal, stillCurrent, progress
         } else if (history) history.removeAttribute("id");
     }
     check();
-    const { age, civilite } = data.etatCivil?.identite || {};
+    const { age, civilite } = interval ? {} : data.etatCivil?.identite || {};
     delete data.etatCivil;
+
+    if (interval) {
+        const ready = interval.filter(data, missing);
+        interval.incomplete = missing.size > 0;
+        if (!ready) return null;
+    }
 
     // La vérification manuelle ne porte que sur la rubrique ou la pièce choisie.
     const documents = attachments && (!category || fileId) ? await attachments.read(data, fileId) : null;
@@ -60,6 +70,7 @@ async function collectCopilotDossier({ patientId, signal, stillCurrent, progress
     if (category) return { age, civilite, data, links: attachments?.links, check };
     const index = globalThis.createCopilotSourceIndex?.(age, civilite);
     const result = buildCopilotContext({ age, civilite, data, missing: [...missing], labels, documents, index });
+    if (!result && interval && documents?.reperes) interval.incomplete = true;
     if (result && index) await index.finish(result, documents);
     check();
     return result;
