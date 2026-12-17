@@ -35,6 +35,9 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
 
     const matches = () => patientId === getCurrentPatientId() && patientId === getPatientId();
     const citations = globalThis.setupCopilotCitations?.({ panel, matches, patientId, current: () => displayed });
+    if (citations?.open && period?.addView && globalThis.createCopilotFollowup) {
+        period.addView(createCopilotFollowup());
+    }
     const key = () => new Date().toLocaleDateString("fr-FR") + "/" + (editor?.custom?.id || "default") + (period?.key || "");
 
     async function defaultPrompt() {
@@ -50,7 +53,7 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
     function update(message) {
         panel.hidden = !matches();
         const busy = !!(collecting || pending);
-        run.textContent = busy ? "Arrêter" : "Analyser";
+        run.textContent = busy ? "Arrêter" : period?.view ? "Actualiser" : "Analyser";
         submit.disabled = busy;
         period?.setBusy(busy);
         editor?.setBusy(busy);
@@ -79,6 +82,25 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
         collecting = request;
         update("Lecture du dossier…");
         try {
+            // Vue locale calculée directement sur les données du dossier, sans requête au modèle.
+            const view = period?.view;
+            if (view) {
+                displayed = null;
+                summary.replaceChildren();
+                citations.sync();
+                const current = () => collecting === request && matches() && view === period.view;
+                const result = await collect({
+                    patientId, signal: request.controller.signal, stillCurrent: current, view,
+                    progress: message => { if (current()) update(message); }
+                });
+                if (collecting !== request) return;
+                if (!current()) return clear();
+                collecting = null;
+                displayed = result;
+                view.render(summary, result, citations);
+                update(view.status(result));
+                return;
+            }
             const { baseUrl } = await getAiParams();
             if (!isLocalAiServer(baseUrl)) {
                 if (collecting === request) {
@@ -139,6 +161,10 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
         const start = firstSync && !liveGeneration;
         firstSync = false;
         pending = copilotPending;
+        if (period?.view) {
+            if (!collecting) update(pending ? "Synthèse en cours dans un autre onglet…" : period.view.status(displayed));
+            return;
+        }
         if (pending && collecting) { collecting.controller.abort(); collecting = null; }
         const valid = copilot?.key === key();
         if (!valid || displayed?.key !== copilot.key || displayed?.time !== copilot.time) {
@@ -174,6 +200,11 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
     return {
         sync, clear,
         get busy() { return !!(collecting || pending); },
+        get viewContext() {
+            if (period?.view && displayed && matches()) {
+                return { patientId, text: period.view.context(displayed), question: period.view.question };
+            }
+        },
         get summaryKey() { return matches() && (!period || period.current()) && displayed?.key === key() ? displayed.key : undefined; }
     };
 }

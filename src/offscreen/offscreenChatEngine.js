@@ -242,7 +242,7 @@ async function generateCopilotSummary(conversation, { tabId, patientId, copilot,
  * `copilot` demande une synthèse. `copilotKey` identifie celle affichée lors d'une question.
  * `chaine` : chaîne d'outils à démarrer depuis le code avant la première requête (@see toolChains.js).
  */
-async function processUserMessage({ tabId, patientId, content, model, chaine, copilot, copilotKey }) {
+async function processUserMessage({ tabId, patientId, content, model, chaine, copilot, copilotKey, viewContext }) {
     if (copilot && (!patientId || patientId === "0")) return;
     const conversation = await getOrCreateConversation(patientId);
     if (copilot) return generateCopilotSummary(conversation, { tabId, patientId, copilot, content, model });
@@ -270,10 +270,11 @@ async function processUserMessage({ tabId, patientId, content, model, chaine, co
         // Contexte éphémère pour les questions posées sous la synthèse affichée.
         const active = copilotKey && [conversation.copilot, conversation.copilotSince].find(item => item?.key === copilotKey);
         const ignored = active?.dates && new Set([...active.dates.review, ...active.dates.emptyHeadings]);
+        const view = !chaine && patientId && viewContext?.patientId === patientId ? viewContext : null;
         const summary = ignored
             ? active.text.split("\n").filter((_, i) => !ignored.has(i)).join("\n") || "Dates hors période, à vérifier dans les sources."
-            : active?.text;
-        const question = active?.since ? "Résume les nouveautés documentées après le " + active.since + " (jour exclu)." : "Synthétise ce dossier.";
+            : active?.text || view?.text;
+        const question = view?.question || (active?.since ? "Résume les nouveautés documentées après le " + active.since + " (jour exclu)." : "Synthétise ce dossier.");
         const [system, ...history] = conversation.chatHistory;
         const finalContent = await openAiClient({
             messages: summary ? [system, { role: "user", content: question },

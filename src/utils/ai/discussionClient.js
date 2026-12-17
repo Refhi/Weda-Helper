@@ -1202,6 +1202,7 @@ async function addAIChatClient() {
             type: 'userMessage',
             patientId: chatPatientId,
             model: getCurrentModel(),
+            viewContext: !chaine && !externalWarning.classList.contains("visible") ? copilot?.viewContext : undefined,
             copilotKey: !chaine && !externalWarning.classList.contains("visible") ? copilot?.summaryKey : undefined,
             content: buildUserMessageContent(userText, attachmentsForThisMessage),
             chaine
