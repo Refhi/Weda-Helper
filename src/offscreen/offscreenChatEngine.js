@@ -210,7 +210,10 @@ async function generateCopilotSummary(conversation, { tabId, patientId, copilot,
         const result = await request({ model, content, copilot, signal: controller.signal });
         if (controller.signal.aborted) error = "Analyse arrêtée.";
         else if (result.error) error = result.error;
-        else conversation.copilot = { key: copilot.key, text: result.text, time: Date.now(), sources: copilot.sources };
+        else {
+            const summary = globalThis.sourceCopilotSummary?.(result.text, content, copilot.sources) ?? { text: result.text };
+            conversation.copilot = { key: copilot.key, ...summary, time: Date.now(), sources: copilot.sources };
+        }
     } catch (e) {
         error = controller.signal.aborted ? "Analyse arrêtée."
             : /context|contexte/i.test(e.message) ? "Contexte du modèle insuffisant. Réduisez le prompt ou augmentez le contexte dans LM Studio."

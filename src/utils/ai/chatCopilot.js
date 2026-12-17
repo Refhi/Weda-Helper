@@ -31,6 +31,7 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
     const collect = globalThis.collectCopilotDossier ?? collectRecentCopilotData;
 
     const matches = () => patientId === getCurrentPatientId() && patientId === getPatientId();
+    const citations = globalThis.setupCopilotCitations?.({ panel, matches, patientId, current: () => displayed });
     const key = () => new Date().toLocaleDateString("fr-FR") + "/" + (editor?.custom?.id || "default");
 
     async function defaultPrompt() {
@@ -55,6 +56,7 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
         firstSync = false;
         collecting?.controller.abort();
         collecting = pending = displayed = null;
+        citations?.sync();
         sources?.render(null);
         summary.replaceChildren();
         update("Cliquez sur Analyser pour générer la synthèse.");
@@ -123,9 +125,12 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
         pending = copilotPending;
         if (pending && collecting) { collecting.controller.abort(); collecting = null; }
         const valid = copilot?.key === key();
-        if (valid && displayed?.time !== copilot.time) renderCopilotSummary(summary, copilot.text);
-        if (!valid) summary.replaceChildren();
-        displayed = valid ? copilot : null;
+        if (!valid || displayed?.time !== copilot.time) {
+            displayed = valid ? copilot : null;
+            if (displayed) renderCopilotSummary(summary, displayed.text);
+            else summary.replaceChildren();
+            citations?.sync(displayed);
+        }
         sources?.render(displayed?.sources);
         const time = valid && new Date(copilot.time).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
         const label = valid ? "Synthèse de " + time + " · À vérifier dans le dossier" : "Synthèse à générer";
