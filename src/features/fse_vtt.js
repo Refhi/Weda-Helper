@@ -277,6 +277,23 @@ addTweak(vttFseUrl, 'defaultCotation', function tweakFSECotationDefaut() {
 });
 
 /**
+ * Clique sur la lecture de la carte vitale puis, si la fenêtre s'ouvre avec le lien
+ * "Lire la carte vitale" juste après, clique aussi dessus (attente max ~1 s).
+ */
+async function clickCarteVitaleEtRelance() {
+    clickCarteVitale(); // cf. keyCommands.js
+    for (let i = 0; i < 10; i++) {
+        await sleep(100);
+        const relance = document.querySelector('vtt-lecture-cv a[title="Relance une lecture de la carte vitale"]');
+        if (relance) {
+            relance.click();
+            recordMetrics({ clicks: 1, drags: 1 });
+            return;
+        }
+    }
+}
+
+/**
  * Lecture automatique de la carte vitale quand le widget indique "Carte Vitale non lue"
  * (ou une incohérence nom/prénom/date de naissance), puis sélection du patient.
  */
@@ -291,7 +308,7 @@ addTweak(vttFseUrl, 'TweakFSECreation', function tweakFSECarteVitaleVtt() {
         if (carteVitaleLue) return;
         carteVitaleLue = true;
         await sleep(500); // laisse le temps au système de se stabiliser
-        clickCarteVitale(); // cf. keyCommands.js, clique sur [mattooltip="Lire la Carte Vitale"]
+        await clickCarteVitaleEtRelance();
         selectPatientFromCV();
     }
 
@@ -437,7 +454,7 @@ addTweak(vttFseUrl, 'autoSelectPatientCV', function () {
                     console.log('Onglet inactif, je ne clique pas sur la carte vitale');
                     return;
                 }
-                clickCarteVitale();
+                await clickCarteVitaleEtRelance();
             }
         }
     });
