@@ -1057,7 +1057,6 @@ addTweak('/FolderMedical/ConsultationForm.aspx', 'autoSaveConsultations', functi
 
     // Fonction pour mettre à jour le temps de la dernière action utilisateur
     function updateLastUserActionTime() {
-        console.log('[AutoSaveConsultation] Action utilisateur détectée, mise à jour du temps de la dernière action');
         lastUserActionTime = Date.now();
     }
 

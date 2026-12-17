@@ -25,7 +25,7 @@ function getRecoverData() { // Encapsulation de recoverData dans une Promise pou
     return recoverDataPromise;
 }
 
-addTweak('/vitalzen/fse.aspx', 'showECGCotationAlert', async function () {
+addTweak(['/vitalzen/fse.aspx', '/vtt/fse.aspx'], 'showECGCotationAlert', async function () {
 
     if (window.location.href.includes('Buffer=')) {
         console.log('[showECGCotationAlert] Buffer mode detected, skipping ECG Cotation display to avoid conflicts with other features like omnidoc facturation');
@@ -93,8 +93,8 @@ function showECGAlert() {
     alertDiv.style = "padding: .75rem 1.25rem; color: #721c24; background-color: #f8d7da; border: 1px solid #f5c6cb; border-radius: .25rem; margin-bottom: 1rem; margin-top: 1rem;  margin-right: 1rem;"
     alertDiv.textContent = 'ECG détecté dans la consultation du jour, pensez à le coter !';
 
-    const actesSection = document.querySelector("vz-actes");
-    actesSection.appendChild(alertDiv);
+    const actesSection = document.querySelector("vz-actes, vtt-actes, .ActesContainer");
+    if (actesSection) actesSection.appendChild(alertDiv);
 
 }
 

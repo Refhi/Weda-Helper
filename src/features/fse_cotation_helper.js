@@ -7,15 +7,15 @@
  * @requires tweaks.js (addTweak)
  * @requires storage.js (getOptionPromise)
  * @requires notifications.js (sendWedaNotif)
- * @requires fse.js (patientAgeInFSE, patientAgeInDaysAndMonthsInFSE, estMTdeclareOuReferent)
+ * @requires fse_common.js (patientAgeInFSE, patientAgeInDaysAndMonthsInFSE, estMTdeclareOuReferent)
  * @requires fse_history.js (getHiddenBillingData)
  * @requires dom-helpers.js (getConnectedDoctorName)
  */
 
-addTweak('/vitalzen/fse.aspx', 'cotationHelper2', function () {
+addTweak(['/vitalzen/fse.aspx', '/vtt/fse.aspx'], 'cotationHelper2', function () {
     let isFirstDetection = true;
     waitForElement({
-        selector: '[vz-acte]',
+        selector: '[vz-acte], [vtt-acte]',
         justOnce: false,
         callback: function (element) {
             if (isFirstDetection) {
@@ -30,7 +30,8 @@ addTweak('/vitalzen/fse.aspx', 'cotationHelper2', function () {
 });
 
 function watchForMtSituationChange() {
-    let mtSituationList = document.querySelector('vz-orientation select');
+    let mtSituationList = document.querySelector('vz-orientation select, vtt-orientation select');
+    if (!mtSituationList) return;
     mtSituationList.addEventListener('change', function () {
         checkPossibleHelp();
     });
@@ -62,6 +63,10 @@ function greenLightRefractoryPeriodCotationHelper(customKey = '') {
  * @returns {Promise<void>}
  */
 async function checkPossibleHelp() {
+    let wishedTestList = await getOptionPromise('cotationHelper2');
+    // La liste est au format "MCG, SHE, MHP, RDV, MOP, PAV"
+    wishedTestList = wishedTestList.split(',').map(item => item.trim());
+
     const cotationContext = {
         cotation: getActualCotation(), // retourne un array de cotation
         mtSituation: getActualMTSituation(),
@@ -70,10 +75,6 @@ async function checkPossibleHelp() {
         dayOfWeek: new Date().getDay(), // Sunday = 0, Monday = 1, etc.
         billingData: getHiddenBillingData()
     };
-
-    let wishedTestList = await getOptionPromise('cotationHelper2');
-    // La liste est au format "MCG, SHE, MHP, RDV, MOP, PAV"
-    wishedTestList = wishedTestList.split(',').map(item => item.trim());
     console.log('wishedTestList', wishedTestList);
 
     cotationHelper.forEach(helper => {
@@ -265,7 +266,7 @@ function totalAmount() {
 }
 
 function getActualCotation() {
-    let actes = document.querySelectorAll('[vz-acte]');
+    let actes = document.querySelectorAll('[vz-acte], [vtt-acte]');
     let cotationArray = [];
     actes.forEach(acte => {
         let acteText = acte.querySelector('.acteCell input.mat-input-element');
@@ -277,8 +278,8 @@ function getActualCotation() {
 }
 
 function getActualMTSituation() {
-    let mtSituationList = document.querySelector('vz-orientation select');
-    return mtSituationList.value;
+    let mtSituationList = document.querySelector('vz-orientation select, vtt-orientation select');
+    return mtSituationList ? mtSituationList.value : '';
 }
 
 const mtSituationOptions = {

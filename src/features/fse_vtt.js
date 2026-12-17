@@ -276,6 +276,97 @@ addTweak(vttFseUrl, 'defaultCotation', function tweakFSECotationDefaut() {
     });
 });
 
+/**
+ * Lecture automatique de la carte vitale quand le widget indique "Carte Vitale non lue"
+ * (ou une incohérence nom/prénom/date de naissance), puis sélection du patient.
+ */
+addTweak(vttFseUrl, 'TweakFSECreation', function tweakFSECarteVitaleVtt() {
+    if (window.location.href.includes('Buffer=')) {
+        console.log('[TweakFSECreation] Buffer mode detected, skipping carte vitale handling');
+        return;
+    }
+    let carteVitaleLue = false;
+
+    async function lireCarteVitale() {
+        if (carteVitaleLue) return;
+        carteVitaleLue = true;
+        await sleep(200); // laisse le temps au système de se stabiliser
+        clickCarteVitale(); // cf. keyCommands.js, clique sur [mattooltip="Lire la Carte Vitale"]
+        selectPatientFromCV();
+    }
+
+    function selectPatientFromCV() {
+        const patientNameElement = document.querySelector('[title="Prénom du patient"]');
+        if (!patientNameElement) return;
+        const specialChars = { 'à': 'a', 'â': 'a', 'ä': 'a', 'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e', 'î': 'i', 'ï': 'i', 'ô': 'o', 'ö': 'o', 'ù': 'u', 'û': 'u', 'ü': 'u', 'ç': 'c', 'œ': 'oe', 'æ': 'ae', 'ÿ': 'y' };
+        const patientName = patientNameElement.textContent
+            .replace(/[àâäéèêëîïôöùûüçœæÿ]/g, c => specialChars[c])
+            .toUpperCase();
+        waitForElement({
+            selector: '[class="grid-item pointer"]',
+            justOnce: true,
+            callback: function (elements) {
+                const match = Array.from(elements).find(el => el.textContent.includes(patientName));
+                if (match) {
+                    match.click();
+                    recordMetrics({ clicks: 1, drags: 1 });
+                }
+            }
+        });
+    }
+
+    waitForElement({
+        selector: 'vtt-lecture-cv-widget span',
+        textContent: 'Carte Vitale non lue',
+        justOnce: true,
+        triggerOnInit: true,
+        callback: lireCarteVitale
+    });
+    waitForElement({
+        selector: 'span',
+        textContent: 'Le nom, le prénom et/ou la date de naissance sont différents entre les données du bénéficiaire et celles contenues dans le dossier patient Weda.',
+        justOnce: true,
+        triggerOnInit: true,
+        callback: lireCarteVitale
+    });
+});
+
+/**
+ * Lit automatiquement la carte vitale dès qu'elle est insérée (notification "Vitale insérée"),
+ * comme sur la page d'accueil.
+ */
+addTweak(vttFseUrl, 'autoSelectPatientCV', function () {
+    async function isCurrentTabActive() {
+        if (!await getOptionPromise('autoSelectPatientCV_OnlyOnActiveTab')) return true;
+        try {
+            if (!await checkPermission('tabs')) return true;
+            const [currentTab, activeTab] = await Promise.all([
+                handleTabsFeature({ action: 'getCurrentTab', info: 'Vérification onglet CV' }),
+                handleTabsFeature({ action: 'getActiveTab', info: 'Vérification onglet CV' })
+            ]);
+            return !!currentTab && !!activeTab && currentTab.id === activeTab.id;
+        } catch (error) {
+            console.error('Erreur vérification onglet actif:', error);
+            return true;
+        }
+    }
+
+    waitForElement({
+        selector: 'weda-notification-container ng-component mat-card div p',
+        callback: async function (elements) {
+            for (const cvElement of elements) {
+                if (!cvElement.textContent.includes('Vitale insérée')) continue;
+                recordMetrics({ clicks: 1, drags: 1 });
+                if (!await isCurrentTabActive()) {
+                    console.log('Onglet inactif, je ne clique pas sur la carte vitale');
+                    return;
+                }
+                clickCarteVitale();
+            }
+        }
+    });
+});
+
 // Envoie automatiquement le montant de la FSE au TPE lors de la validation de la FSE
 addTweak(vttFseUrl, '!RemoveLocalCompanionTPE', function () {
     waitForElement({
@@ -288,3 +379,4 @@ addTweak(vttFseUrl, '!RemoveLocalCompanionTPE', function () {
         }
     });
 });
+
