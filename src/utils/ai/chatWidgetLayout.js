@@ -37,7 +37,8 @@ function setupChatWidgetLayout({ widget, chatWindow, chatHeader, chatToggle, cha
         suppressClickOnDrag: true
     });
 
-    attachPersistentFloatingPanel(chatWindow, {
+    // La barre latérale conserve la position et la taille mémorisées du chat flottant.
+    if (!chatWindow.classList.contains("with-copilot")) attachPersistentFloatingPanel(chatWindow, {
         id: CHAT_WINDOW_ID,
         initialGeometry: initialData.window,
         dragHandle: chatHeader,

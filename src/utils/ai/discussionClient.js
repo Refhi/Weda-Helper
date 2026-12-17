@@ -129,6 +129,10 @@ async function addAIChatClient() {
         domPurifyAvailable: !!domPurifyApi
     });
 
+    const copilot = await setupChatCopilot({
+        widget, getPatientId: () => chatPatientId, getCurrentModel, isGenerating: () => !!activeGeneration
+    });
+
     // Insertion dans le DOM puis application de la géométrie dans le même tick : la bulle n'est jamais peinte à la position par défaut.
     if (document.getElementById('wedaHelper-chat-widget')) return;
     document.body.appendChild(widget);
@@ -323,8 +327,9 @@ async function addAIChatClient() {
         let isExternal = false;
         let externalProviderName = '';
         try {
-            const { hostname } = new URL((await getAiParams()).baseUrl);
-            isExternal = !['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+            const { baseUrl } = await getAiParams();
+            const { hostname } = new URL(baseUrl);
+            isExternal = !isLocalAiServer(baseUrl);
             // Domaine principal (ex: "xxx.openai.azure.com" -> "azure.com"), hôte complet pour une adresse IP
             const labels = hostname.split('.');
             externalProviderName = /^[\d.]+$/.test(hostname) || labels.length <= 2 ? hostname : labels.slice(-2).join('.');
@@ -346,6 +351,7 @@ async function addAIChatClient() {
 
     /** Réinitialise la conversation en cours (utilisé par le bouton ↺ et la commande /clear). */
     function resetConversation() {
+        copilot?.clear();
         sendOffscreenMessage({ type: 'resetChat', patientId: chatPatientId });
         pendingAttachments = [];
         renderAttachmentsPreview();
@@ -380,6 +386,7 @@ async function addAIChatClient() {
         const targetPatientId = normalizePatientId(newPatientId);
         if (targetPatientId === chatPatientId) return false;
         chatPatientId = targetPatientId;
+        copilot?.clear();
         pendingAttachments = [];
         renderAttachmentsPreview();
         chatMessages.innerHTML = '';
@@ -580,7 +587,7 @@ async function addAIChatClient() {
     async function runPromptShortcut(index) {
         const { promptShortcuts } = await getAiParams();
         const promptText = promptShortcuts?.[index];
-        if (!promptText?.trim() || activeGeneration) return false;
+        if (!promptText?.trim() || activeGeneration || copilot?.busy) return false;
         const attachmentsForThisMessage = pendingAttachments;
         pendingAttachments = [];
         renderAttachmentsPreview();
@@ -590,13 +597,13 @@ async function addAIChatClient() {
 
 
     let isOpen = false;
-    function toggleChat() {
+    function toggleChat(focus = true) {
         isOpen = !isOpen;
         if (isOpen) {
             chatWindow.classList.add('open');
             updateExternalWarning(); // l'URL a pu être modifiée dans les options depuis le dernier affichage
             chatToggle.style.display = 'none';
-            chatInput.focus();
+            if (focus) chatInput.focus();
             shortcutsPanel.classList.add('open');
             startShortcutsSyncLoop();
         } else {
@@ -953,9 +960,13 @@ async function addAIChatClient() {
         if (message.patientId !== chatPatientId && message.type !== 'toolCallRequest') return;
 
         switch (message.type) {
+            case "copilotState":
+                copilot?.sync(message);
+                break;
             case 'stateSync':
                 selectedModel = message.selectedModel || selectedModel;
                 refreshHeaderModel();
+                copilot?.sync(message);
                 // Ne reconstruit l'affichage qu'une seule fois (premier chargement / changement de
                 // patient) : les resyncs suivants (reconnexion du port) ne doivent pas effacer les
                 // notices système et bulles de réflexion déjà affichées, absentes de l'historique persisté.
@@ -1191,6 +1202,7 @@ async function addAIChatClient() {
             type: 'userMessage',
             patientId: chatPatientId,
             model: getCurrentModel(),
+            copilotKey: !chaine && !externalWarning.classList.contains("visible") ? copilot?.summaryKey : undefined,
             content: buildUserMessageContent(userText, attachmentsForThisMessage),
             chaine
         });
@@ -1198,6 +1210,7 @@ async function addAIChatClient() {
 
     chatForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (copilot?.busy) return;
 
         const userText = chatInput.value.trim();
         if (!userText) return;
@@ -1235,6 +1248,7 @@ async function addAIChatClient() {
         stop: stopGeneration,
         open: () => { if (!isOpen) toggleChat(); }
     });
+    if (copilot && !isOpen) toggleChat(false); // Ouvrir la barre sans prendre le focus à Weda.
 }
 
 

@@ -6,6 +6,15 @@
 // Délai (ms) au-delà duquel la vérification de disponibilité du serveur est considérée comme échouée.
 const AI_PROBE_TIMEOUT_MS = 5000;
 
+function isLocalAiServer(baseUrl) {
+    try {
+        const url = new URL(baseUrl);
+        return ["http:", "https:"].includes(url.protocol) && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    } catch {
+        return false;
+    }
+}
+
 /**
  * Convertit une valeur en entier strictement positif, sinon renvoie la valeur de repli.
  * @param {unknown} value
@@ -291,6 +300,7 @@ async function openAiClient({
     tools = null,          // Liste de définitions de fonctions (format OpenAI). Si non fourni et useTools=true, utilise availableFunctions.
     toolChoice = null,     // "auto", "none", ou un objet ciblant une fonction précise
     useTools = true,       // Active le function calling avec le registre availableFunctions (combiné avec l'option utilisateur IAassistantToolCalling)
+    localOnly = false,     // Refuser un changement de profil vers un serveur distant pendant le traitement.
 
     // --- 6. Streaming temps réel ---
     onChunk = null,        // Callback appelé à chaque fragment reçu en streaming : ({ contentDelta, reasoningDelta }) => void
@@ -340,7 +350,8 @@ async function openAiClient({
     if (reasoningEffort && reasoningEffort !== 'auto') modelArgs.reasoning_effort = reasoningEffort;
     applyModelSpecificArgChanges(model, modelArgs);
 
-    const apiUrl = (await getAiParams()).baseUrl;
+    const { baseUrl: apiUrl, apiKey } = await getAiParams();
+    if (localOnly && !isLocalAiServer(apiUrl)) throw new Error("Le Copilote nécessite un serveur IA local.");
 
     // Permet de faire un appel simple sans avoir à construire un tableau de messages
     if (typeof messages === 'string') {
@@ -396,10 +407,10 @@ async function openAiClient({
         toolChoice: politiqueChaine?.toolChoice ?? toolChoice
     });
 
-    console.log("[openAiClient] Requête construite :", requestBody);
+    if (!localOnly) console.log("[openAiClient] Requête construite :", requestBody);
 
     try { // Appel réseau vers l'API OpenAI/Ollama
-        const data = await fetchChatCompletion(requestBody, apiUrl, signal, (await getAiParams()).apiKey);
+        const data = await fetchChatCompletion(requestBody, apiUrl, signal, apiKey, localOnly);
 
         let responseMessage;
 
@@ -428,6 +439,7 @@ async function openAiClient({
         // Gestion du function/tool calling : si le modèle demande à appeler une ou plusieurs fonctions
         // le LLM peut en effet renvoyer un message assistant avec un ou plusieurs tool_calls, qu'il faut exécuter et renvoyer au modèle pour obtenir la réponse finale.
         if (responseMessage.tool_calls && responseMessage.tool_calls.length > 0) {
+            if (!useTools) throw new Error("Appel d’outil inattendu pendant une requête sans outils.");
             console.log(`[openAiClient] Function calls reçus:`, responseMessage.tool_calls.map(tc => ({ name: tc.function?.name, args: tc.function?.arguments })));
 
             if (_toolCallDepth >= (await getAiParams()).MAX_TOOL_CALL_DEPTH) {
@@ -454,6 +466,7 @@ async function openAiClient({
                 tools: resolvedTools,
                 toolChoice,
                 useTools,
+                localOnly,
                 reasoningEffort,
                 onChunk,
                 onToolCall,
@@ -478,7 +491,7 @@ async function openAiClient({
             return await openAiClient({
                 messages: messagesSuite,
                 model, maxTokens, temperature, topP, frequencyPenalty, presencePenalty, stop, stream, responseFormat, seed,
-                tools: resolvedTools, toolChoice, useTools, reasoningEffort, onChunk, onToolCall, onWarning, executeToolCall,
+                tools: resolvedTools, toolChoice, useTools, localOnly, reasoningEffort, onChunk, onToolCall, onWarning, executeToolCall,
                 _toolCallDepth,
                 _chaine: chaine,
                 _suite: suiteEnAttente,
@@ -500,7 +513,7 @@ async function openAiClient({
                     { role: 'user', content: `Tu dois appeler maintenant ${attendus} (obligatoire, aucune réponse en texte).` }
                 ],
                 model, maxTokens, temperature, topP, frequencyPenalty, presencePenalty, stop, stream, responseFormat, seed,
-                tools: resolvedTools, toolChoice, useTools, reasoningEffort, onChunk, onToolCall, onWarning, executeToolCall,
+                tools: resolvedTools, toolChoice, useTools, localOnly, reasoningEffort, onChunk, onToolCall, onWarning, executeToolCall,
                 _toolCallDepth: _toolCallDepth + 1,
                 _chaine,
                 signal
@@ -708,7 +721,7 @@ function buildRequestBody({
  * Effectue l'appel réseau vers l'API de chat completions et gère les erreurs HTTP.
  * Renvoie soit le ReadableStream (si `requestBody.stream` est vrai), soit le JSON parsé de la réponse.
  */
-async function fetchChatCompletion(requestBody, apiUrl, signal, apiKey) {
+async function fetchChatCompletion(requestBody, apiUrl, signal, apiKey, localOnly = false) {
     console.log("[openAiClient] Tentative de connexion à :", `${apiUrl}/chat/completions`);
 
     const fetchOptions = {
@@ -719,6 +732,7 @@ async function fetchChatCompletion(requestBody, apiUrl, signal, apiKey) {
             ...(apiKey && { 'Authorization': `Bearer ${apiKey}` }),
         },
         body: JSON.stringify(requestBody),
+        redirect: localOnly ? "error" : "follow",
         ...(signal && { signal })
     };
 

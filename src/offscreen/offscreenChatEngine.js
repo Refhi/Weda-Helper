@@ -40,6 +40,7 @@ async function getOrCreateConversation(patientId) {
     if (conversations.has(key)) return conversations.get(key);
 
     const aiParams = await getAiParams();
+    if (conversations.has(key)) return conversations.get(key); // Autre onglet ouvert pendant la lecture des options.
     const conversation = {
         chatHistory: [{ role: 'system', content: aiParams.basicSystemPrompt }],
         selectedModel: aiParams.defaultModel,
@@ -54,6 +55,9 @@ async function getOrCreateConversation(patientId) {
 }
 
 function resetConversation(patientId) {
+    const conversation = conversations.get(getConversationKey(patientId));
+    if (conversation?.copilotPending) conversation.generationController.abort();
+    if (conversation?.copilot || conversation?.copilotPending) broadcastToPatient(patientId, { type: "copilotState" });
     conversations.delete(getConversationKey(patientId));
 }
 
@@ -77,6 +81,8 @@ async function sendStateSync(tabId, patientId) {
         // Le message système (prompt de base) n'a pas sa place dans l'affichage, on ne renvoie que
         // les tours user/assistant.
         history: conversation.chatHistory.filter(m => m.role !== 'system'),
+        copilot: conversation.copilot,
+        copilotPending: conversation.copilotPending,
         selectedModel: conversation.selectedModel,
         // Permet à l'onglet qui se connecte de rattraper immédiatement une génération déjà en cours
         // (lancée depuis un autre onglet sur ce même patient).
@@ -171,14 +177,57 @@ function rejectPendingToolCallsForTab(tabId) {
 }
 
 /**
+ * Un tour de synthèse utilise le verrou, le modèle et l'arrêt du chat de ce patient.
+ * La conversation ne conserve que la réponse complète.
+ */
+async function generateCopilotSummary(conversation, { tabId, patientId, copilot, content, model }) {
+    const state = () => ({
+        type: "copilotState", patientId, copilot: conversation.copilot, copilotPending: conversation.copilotPending
+    });
+    if (conversation.generationController || (!copilot.force && conversation.copilot?.key === copilot.key)) {
+        const busy = conversation.generationController && !conversation.copilotPending;
+        sendToTab(tabId, { ...state(), error: busy ? "Une discussion est en cours. Relancez ensuite la synthèse." : null });
+        return;
+    }
+
+    const controller = new AbortController();
+    conversation.generationController = controller;
+    conversation.copilotPending = copilot.key;
+    broadcastToPatient(patientId, state());
+    let error, finish;
+    try {
+        const text = await openAiClient({
+            messages: [{ role: "system", content: copilot.prompt }, { role: "user", content }],
+            model, localOnly: true, useTools: false, temperature: 0.15, signal: controller.signal,
+            onChunk: chunk => { if (chunk.finishReason) finish = chunk.finishReason; }
+        });
+        if (controller.signal.aborted) error = "Analyse arrêtée.";
+        else if (finish !== "stop" || !text?.trim()) error = "Réponse incomplète. Vérifiez la limite de jetons du modèle.";
+        else conversation.copilot = { key: copilot.key, text, time: Date.now() };
+    } catch {
+        error = controller.signal.aborted ? "Analyse arrêtée." : "Synthèse impossible. Vérifiez le profil IA local et le contexte disponible.";
+    } finally {
+        conversation.generationController = null;
+        conversation.copilotPending = null;
+        if (conversations.get(getConversationKey(patientId)) === conversation) {
+            broadcastToPatient(patientId, { ...state(), error });
+        }
+    }
+}
+
+/**
  * Traite un nouveau message utilisateur : l'ajoute à l'historique, interroge le modèle (avec
  * streaming et function calling délégué à l'onglet), et notifie l'onglet d'origine au fur et à
  * mesure via des messages relayés par le background.
- * @param {{tabId: number, patientId: string|null, content: string|Array, model?: string, chaine?: {nom: string, entree?: object}}} message
+ * @param {{tabId: number, patientId: string|null, content: string|Array, model?: string, chaine?: {nom: string, entree?: object},
+ *   copilot?: {key: string, prompt: string, force: boolean}, copilotKey?: string}} message
+ * `copilot` demande une synthèse. `copilotKey` identifie celle affichée lors d'une question.
  * `chaine` : chaîne d'outils à démarrer depuis le code avant la première requête (@see toolChains.js).
  */
-async function processUserMessage({ tabId, patientId, content, model, chaine }) {
+async function processUserMessage({ tabId, patientId, content, model, chaine, copilot, copilotKey }) {
+    if (copilot && (!patientId || patientId === "0")) return;
     const conversation = await getOrCreateConversation(patientId);
+    if (copilot) return generateCopilotSummary(conversation, { tabId, patientId, copilot, content, model });
     if (model) conversation.selectedModel = model;
 
     if (conversation.generationController) {
@@ -200,8 +249,13 @@ async function processUserMessage({ tabId, patientId, content, model, chaine }) 
     let lastFinishReason = null;
 
     try {
+        // Contexte éphémère pour les questions posées sous la synthèse affichée.
+        const summary = copilotKey && conversation.copilot?.key === copilotKey ? conversation.copilot.text : null;
+        const [system, ...history] = conversation.chatHistory;
         const finalContent = await openAiClient({
-            messages: conversation.chatHistory,
+            messages: summary ? [system, { role: "user", content: "Synthétise ce dossier." },
+                { role: "assistant", content: summary }, ...history] : conversation.chatHistory,
+            localOnly: !!summary,
             model: conversation.selectedModel,
             tools: await listerDefinitionsOutils(),
             chaineInitiale: chaine,
