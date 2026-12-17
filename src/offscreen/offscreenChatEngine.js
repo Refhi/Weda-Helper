@@ -176,6 +176,16 @@ function rejectPendingToolCallsForTab(tabId) {
     }
 }
 
+async function requestBasicSummary({ model, content, copilot, signal }) {
+    let finish;
+    const text = await openAiClient({
+        messages: [{ role: "system", content: copilot.prompt }, { role: "user", content }],
+        model, localOnly: true, expectedServer: copilot.server, useTools: false, temperature: 0.15, signal,
+        onChunk: chunk => { if (chunk.finishReason) finish = chunk.finishReason; }
+    });
+    return finish === "stop" && text?.trim() ? { text } : { error: "Réponse incomplète. Vérifiez la limite de sortie du modèle." };
+}
+
 /**
  * Un tour de synthèse utilise le verrou, le modèle et l'arrêt du chat de ce patient.
  * La conversation ne conserve que la réponse complète.
@@ -194,18 +204,17 @@ async function generateCopilotSummary(conversation, { tabId, patientId, copilot,
     conversation.generationController = controller;
     conversation.copilotPending = copilot.key;
     broadcastToPatient(patientId, state());
-    let error, finish;
+    let error;
     try {
-        const text = await openAiClient({
-            messages: [{ role: "system", content: copilot.prompt }, { role: "user", content }],
-            model, localOnly: true, useTools: false, temperature: 0.15, signal: controller.signal,
-            onChunk: chunk => { if (chunk.finishReason) finish = chunk.finishReason; }
-        });
+        const request = globalThis.requestCopilotSummary ?? requestBasicSummary;
+        const result = await request({ model, content, copilot, signal: controller.signal });
         if (controller.signal.aborted) error = "Analyse arrêtée.";
-        else if (finish !== "stop" || !text?.trim()) error = "Réponse incomplète. Vérifiez la limite de jetons du modèle.";
-        else conversation.copilot = { key: copilot.key, text, time: Date.now() };
-    } catch {
-        error = controller.signal.aborted ? "Analyse arrêtée." : "Synthèse impossible. Vérifiez le profil IA local et le contexte disponible.";
+        else if (result.error) error = result.error;
+        else conversation.copilot = { key: copilot.key, text: result.text, time: Date.now(), sources: copilot.sources };
+    } catch (e) {
+        error = controller.signal.aborted ? "Analyse arrêtée."
+            : /context|contexte/i.test(e.message) ? "Contexte du modèle insuffisant. Réduisez le prompt ou augmentez le contexte dans LM Studio."
+            : "Synthèse impossible. Vérifiez le profil IA local et le modèle chargé.";
     } finally {
         conversation.generationController = null;
         conversation.copilotPending = null;
@@ -220,7 +229,7 @@ async function generateCopilotSummary(conversation, { tabId, patientId, copilot,
  * streaming et function calling délégué à l'onglet), et notifie l'onglet d'origine au fur et à
  * mesure via des messages relayés par le background.
  * @param {{tabId: number, patientId: string|null, content: string|Array, model?: string, chaine?: {nom: string, entree?: object},
- *   copilot?: {key: string, prompt: string, force: boolean}, copilotKey?: string}} message
+ *   copilot?: {key: string, prompt: string, force: boolean, server: string, sources?: object}, copilotKey?: string}} message
  * `copilot` demande une synthèse. `copilotKey` identifie celle affichée lors d'une question.
  * `chaine` : chaîne d'outils à démarrer depuis le code avant la première requête (@see toolChains.js).
  */

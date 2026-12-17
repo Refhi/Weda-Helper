@@ -1010,7 +1010,7 @@ var advancedDefaultSettings = [
                 "name": "IAassistantCopilot",
                 "type": TYPE_BOOL,
                 "description": "Ouvrir le chat en barre latérale et générer automatiquement une synthèse sur l’accueil du dossier.",
-                "longDescription": "Nécessite l’assistant IA et un serveur sur cet ordinateur. Le Copilote lit l’âge, la civilité, les antécédents, les vaccins et l’historique récent des consultations, examens et courriers, sans ouvrir les pièces jointes. Le bouton Prompt permet de personnaliser les consignes. La synthèse reste en mémoire pendant la session du chat.",
+                "longDescription": "Nécessite l’assistant IA et un serveur local. La synthèse repose sur l’historique du dossier et reste en mémoire pendant la session du chat. Si la lecture des pièces jointes est disponible, elle est limitée par le réglage de l’assistant. Vérifiez les documents originaux.",
                 "default": false
             }]
         }, {

@@ -127,21 +127,6 @@ function injectChatWidgetStyles() {
         #wh-summary [data-level=JAUNE] { border-color: #d7af12; background: #fff9db; }
         #wh-summary [data-level=ORANGE] { border-color: #d07515; background: #fff0dd; }
         #wh-summary [data-level=ROUGE] { border-color: #c22736; background: #ffeaeb; }
-        #wedaHelper-copilot dialog[open] {
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-            margin: auto;
-            width: min(940px, 90vw);
-            height: 86vh;
-            border: 0;
-            border-radius: 10px;
-            color: #233437;
-        }
-        #wedaHelper-copilot dialog::backdrop { background: #15243166; }
-        #wedaHelper-copilot dialog textarea { flex: 1; padding: 12px; font: 14px/1.45 monospace; resize: none; }
-        #wedaHelper-copilot [role=alert] { color: #ae1829; }
-        #wedaHelper-copilot [role=alert]:empty { display: none; }
         @media (max-width: 492px) {
             #wedaHelper-chat-window.with-copilot #wedaHelper-header-model { display: none; }
             #wedaHelper-chat-window.with-copilot #wedaHelper-input-wrapper { min-width: 0; }

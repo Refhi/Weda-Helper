@@ -300,6 +300,7 @@ async function openAiClient({
     tools = null,          // Liste de définitions de fonctions (format OpenAI). Si non fourni et useTools=true, utilise availableFunctions.
     toolChoice = null,     // "auto", "none", ou un objet ciblant une fonction précise
     useTools = true,       // Active le function calling avec le registre availableFunctions (combiné avec l'option utilisateur IAassistantToolCalling)
+    expectedServer = null, // Serveur sélectionné au début de la lecture du dossier.
     localOnly = false,     // Refuser un changement de profil vers un serveur distant pendant le traitement.
 
     // --- 6. Streaming temps réel ---
@@ -351,7 +352,7 @@ async function openAiClient({
     applyModelSpecificArgChanges(model, modelArgs);
 
     const { baseUrl: apiUrl, apiKey } = await getAiParams();
-    if (localOnly && !isLocalAiServer(apiUrl)) throw new Error("Le Copilote nécessite un serveur IA local.");
+    if (localOnly && (!isLocalAiServer(apiUrl) || (expectedServer && expectedServer !== apiUrl))) throw new Error("Le Copilote nécessite un serveur IA local.");
 
     // Permet de faire un appel simple sans avoir à construire un tableau de messages
     if (typeof messages === 'string') {
@@ -410,7 +411,7 @@ async function openAiClient({
     if (!localOnly) console.log("[openAiClient] Requête construite :", requestBody);
 
     try { // Appel réseau vers l'API OpenAI/Ollama
-        const data = await fetchChatCompletion(requestBody, apiUrl, signal, apiKey, localOnly);
+        const data = await fetchChatCompletion(requestBody, apiUrl + "/chat/completions", signal, apiKey, localOnly);
 
         let responseMessage;
 
@@ -523,6 +524,7 @@ async function openAiClient({
         return responseMessage.content;
 
     } catch (error) {
+        if (localOnly) throw error;
         console.error("[openAiClient] Erreur lors de l'appel OpenAI :", error.message || error);
         console.error("[openAiClient] Stack :", error.stack);
         console.error("[openAiClient] Vérifiez que le serveur est accessible sur :", apiUrl);
@@ -721,8 +723,8 @@ function buildRequestBody({
  * Effectue l'appel réseau vers l'API de chat completions et gère les erreurs HTTP.
  * Renvoie soit le ReadableStream (si `requestBody.stream` est vrai), soit le JSON parsé de la réponse.
  */
-async function fetchChatCompletion(requestBody, apiUrl, signal, apiKey, localOnly = false) {
-    console.log("[openAiClient] Tentative de connexion à :", `${apiUrl}/chat/completions`);
+async function fetchChatCompletion(requestBody, endpoint, signal, apiKey, localOnly = false) {
+    console.log("[openAiClient] Tentative de connexion à :", endpoint);
 
     const fetchOptions = {
         method: 'POST',
@@ -732,17 +734,17 @@ async function fetchChatCompletion(requestBody, apiUrl, signal, apiKey, localOnl
             ...(apiKey && { 'Authorization': `Bearer ${apiKey}` }),
         },
         body: JSON.stringify(requestBody),
-        redirect: localOnly ? "error" : "follow",
+        ...(localOnly && { redirect: "error", credentials: "omit", cache: "no-store" }),
         ...(signal && { signal })
     };
 
-    const response = await fetch(`${apiUrl}/chat/completions`, fetchOptions);
+    const response = await fetch(endpoint, fetchOptions);
 
     if (!response.ok) {
         let errorMessage = `Erreur API ${response.status}`;
         try {
             const rawBody = await response.text();
-            console.error(`[openAiClient] Corps de l'erreur API ${response.status} :`, rawBody);
+            if (!localOnly) console.error(`[openAiClient] Corps de l'erreur API ${response.status} :`, rawBody);
             try {
                 const errorData = JSON.parse(rawBody);
                 const err = errorData.error;
@@ -753,6 +755,12 @@ async function fetchChatCompletion(requestBody, apiUrl, signal, apiKey, localOnl
             }
         } catch (e) {
             // Si la réponse n'est pas du JSON (ex: erreur HTML du serveur), on garde le message par défaut
+        }
+        if (localOnly) {
+            const error = new Error(/context|contexte/i.test(errorMessage) ? "Contexte insuffisant" : "Erreur API " + response.status);
+            error.unsupportedReasoning = [400, 422].includes(response.status) && /reasoning[_ -]?effort/i.test(errorMessage)
+                && /not supported|unsupported|unknown|invalid|not allowed|supported values|unrecognized|must be/i.test(errorMessage);
+            throw error;
         }
         throw new Error(errorMessage);
     }

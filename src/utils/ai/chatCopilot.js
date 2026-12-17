@@ -14,39 +14,24 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
     panel.innerHTML = `
         <div class="copilot-actions">
             <button type="button" aria-expanded="true" aria-controls="wh-summary">Copilote</button>
-            <button type="button" class="edit">Prompt</button>
             <button type="button" class="run">Analyser</button>
         </div>
         <div role="status"></div>
-        <div id="wh-summary" tabindex="0" aria-label="Synthèse du dossier"></div>
-        <dialog aria-label="Prompt de synthèse du Copilote">
-            <strong>Prompt de synthèse</strong>
-            <span>Consignes communes à tous les dossiers. Ne saisissez aucune donnée patient.</span>
-            <textarea aria-label="Prompt de synthèse" spellcheck="false" data-auto-hh-panel-input="1" autofocus></textarea>
-            <div role="alert"></div>
-            <div class="copilot-actions">
-                <button type="button" class="reset">Restaurer l’original</button>
-                <button type="button" class="cancel">Annuler</button>
-                <button type="button" class="save">Enregistrer</button>
-                <button type="button" class="run">Enregistrer et analyser</button>
-            </div>
-        </dialog>`;
+        <div id="wh-summary" tabindex="0" aria-label="Synthèse du dossier"></div>`;
     chat.querySelector("#wedaHelper-chat-messages").before(panel);
     const summary = panel.querySelector("#wh-summary");
     const status = panel.querySelector("[role=status]");
+    const sources = globalThis.setupCopilotSources?.(summary);
     const run = panel.querySelector(".run");
     const fold = panel.querySelector("[aria-expanded]");
-    const dialog = panel.querySelector("dialog");
-    const editor = dialog.querySelector("textarea");
-    const error = dialog.querySelector("[role=alert]");
     const submit = chat.querySelector("#wedaHelper-chat-submit");
-    const storageKey = "IAassistantCopilotPrompt";
-    let custom = (await chrome.storage.local.get(storageKey))[storageKey];
-    let original, openedPromptId, collecting, pending, displayed;
+    let original, collecting, pending, displayed;
     let firstSync = true;
+    const editor = await globalThis.setupCopilotPrompt?.({ panel, defaultPrompt, clear, analyse, update });
+    const collect = globalThis.collectCopilotDossier ?? collectRecentCopilotData;
 
     const matches = () => patientId === getCurrentPatientId() && patientId === getPatientId();
-    const key = () => new Date().toLocaleDateString("fr-FR") + "/" + (custom?.id || "default");
+    const key = () => new Date().toLocaleDateString("fr-FR") + "/" + (editor?.custom?.id || "default");
 
     async function defaultPrompt() {
         if (!original) {
@@ -61,13 +46,16 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
         panel.hidden = !matches();
         const busy = !!(collecting || pending);
         run.textContent = busy ? "Arrêter" : "Analyser";
-        submit.disabled = dialog.querySelector(".run").disabled = busy;
+        submit.disabled = busy;
+        editor?.setBusy(busy);
         status.textContent = message;
     }
 
     function clear() {
         firstSync = false;
+        collecting?.controller.abort();
         collecting = pending = displayed = null;
+        sources?.render(null);
         summary.replaceChildren();
         update("Cliquez sur Analyser pour générer la synthèse.");
     }
@@ -77,43 +65,52 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
     async function analyse(force) {
         if (!matches() || pending || collecting) return;
         if (isGenerating()) return update("Attendez la fin de la réponse du chat.");
-        const request = { key: key(), force };
+        const request = { key: key(), force, controller: new AbortController() };
         collecting = request;
         update("Lecture du dossier…");
         try {
-            if (!isLocalAiServer((await getAiParams()).baseUrl)) {
+            const { baseUrl } = await getAiParams();
+            if (!isLocalAiServer(baseUrl)) {
                 if (collecting === request) {
                     collecting = null;
                     update("Choisissez un profil IA local pour utiliser le Copilote.");
                 }
                 return;
             }
-            request.prompt = custom?.text || await defaultPrompt();
+            request.prompt = editor?.custom?.text || await defaultPrompt();
             if (request !== collecting) return;
             if (!matches()) return clear();
-            const { etatCivil, ...data } = await recoverData({
-                patientId, categories: ["etatCivil", "antecedents", "vaccins", "consultations", "resultatsExamens", "courriers"]
+            const stillCurrent = () => request === collecting && matches() && request.key === key();
+            const result = await collect({
+                patientId, signal: request.controller.signal, stillCurrent,
+                progress: message => { if (stillCurrent()) update(message); }
             });
             if (request !== collecting) return;
-            if (!matches() || request.key !== key()) return clear();
-            if (!Object.values(data).some(items => items && Object.keys(items).length)) {
+            if (!stillCurrent()) return clear();
+            if (!result) {
                 collecting = null;
                 update("Aucune donnée clinique à synthétiser.");
                 return;
             }
-            const { age, civilite } = etatCivil?.identite || {};
-            const dossier = compactDataForAI({ age, civilite, ...data });
+            const active = await getAiParams();
+            if (request !== collecting) return;
+            if (!stillCurrent()) return clear();
+            if (active.baseUrl !== baseUrl) {
+                collecting = null;
+                return update("Vérifiez le profil IA local puis relancez l’analyse.");
+            }
             pending = request.key;
             update("Synthèse en cours…");
             sendOffscreenMessage({
-                type: "userMessage", patientId, model: getCurrentModel(), copilot: request,
-                content: `Dossier Weda du ${new Date().toLocaleDateString("fr-FR")} (historique récent, sans pièces jointes)\n${JSON.stringify(dossier)}`
+                type: "userMessage", patientId, model: getCurrentModel(), content: result.content,
+                copilot: { key: request.key, force, prompt: request.prompt, server: baseUrl, sources: result.sources }
             });
-        } catch {
+        } catch (e) {
             if (request !== collecting) return;
-            pending = null;
-            collecting = null;
-            update("Lecture impossible. Réessayez depuis l’accueil du dossier.");
+            if (!matches()) return clear();
+            collecting = pending = null;
+            update(e.message === "Historique non vérifié" ? "Dossier de l’historique non vérifié. Analyse annulée."
+                : "Lecture impossible. Réessayez depuis l’accueil du dossier.");
         } finally {
             if (request === collecting) collecting = null;
         }
@@ -124,13 +121,14 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
         const start = firstSync && !liveGeneration;
         firstSync = false;
         pending = copilotPending;
-        if (pending) collecting = null;
+        if (pending && collecting) { collecting.controller.abort(); collecting = null; }
         const valid = copilot?.key === key();
         if (valid && displayed?.time !== copilot.time) renderCopilotSummary(summary, copilot.text);
         if (!valid) summary.replaceChildren();
         displayed = valid ? copilot : null;
+        sources?.render(displayed?.sources);
         const time = valid && new Date(copilot.time).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-        const label = valid ? "Synthèse de " + time + " · Historique récent" : "Synthèse à générer";
+        const label = valid ? "Synthèse de " + time + " · À vérifier dans le dossier" : "Synthèse à générer";
         const progress = error || (pending ? "Synthèse en cours…" : "");
         update(progress && valid ? progress + " Synthèse précédente de " + time + "." : progress || label);
         if (start && !pending && !valid && !error) analyse(false);
@@ -138,6 +136,7 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
 
     run.onclick = () => {
         if (collecting) {
+            collecting.controller.abort();
             collecting = null;
             update("Lecture arrêtée.");
         } else if (pending) {
@@ -146,66 +145,26 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
     };
     fold.onclick = () => {
         summary.hidden = !summary.hidden;
+        if (summary.hidden) sources?.collapse();
         fold.setAttribute("aria-expanded", String(!summary.hidden));
     };
-    panel.querySelector(".edit").onclick = async () => {
-        try {
-            await defaultPrompt();
-            openedPromptId = custom?.id;
-            editor.value = custom?.text || original;
-            editor.setSelectionRange(0, 0);
-            error.textContent = "";
-            dialog.showModal();
-        } catch {
-            update("Impossible de charger le prompt.");
-        }
-    };
-    dialog.onkeydown = event => event.stopPropagation();
-    dialog.querySelector(".cancel").onclick = () => dialog.close();
-    dialog.querySelector(".reset").onclick = () => {
-        editor.value = original;
-        editor.setSelectionRange(0, 0);
-        error.textContent = "";
-        editor.focus();
-    };
-    async function save(analyseNow) {
-        if (!editor.value.trim()) {
-            error.textContent = "Le prompt ne peut pas être vide.";
-            return;
-        }
-        try {
-            if (editor.value !== (custom?.text || original)) {
-                if (custom?.id !== openedPromptId) {
-                    openedPromptId = custom?.id;
-                    error.textContent = "Le prompt a changé dans un autre onglet. Enregistrez à nouveau pour le remplacer.";
-                    return;
-                }
-                const value = editor.value === original ? null : { text: editor.value, id: crypto.randomUUID() };
-                await chrome.storage.local.set({ [storageKey]: value });
-                custom = value;
-                clear();
-            }
-            dialog.close();
-            if (analyseNow) analyse(true);
-        } catch {
-            error.textContent = "Impossible d’enregistrer le prompt.";
-        }
-    }
-    dialog.querySelector(".save").onclick = () => save(false);
-    dialog.querySelector(".run").onclick = () => save(true);
-    chrome.storage.onChanged.addListener((changes, area) => {
-        if (area !== "local" || !changes[storageKey]) return;
-        const next = changes[storageKey].newValue;
-        if (next?.id !== custom?.id) {
-            custom = next;
-            clear();
-        }
-    });
     return {
         sync, clear,
         get busy() { return !!(collecting || pending); },
         get summaryKey() { return matches() && displayed?.key === key() ? displayed.key : undefined; }
     };
+}
+
+/** Synthèse de l'historique récent quand la lecture approfondie n'est pas chargée. */
+async function collectRecentCopilotData({ patientId }) {
+    const { etatCivil, ...data } = await recoverData({
+        patientId, categories: ["etatCivil", "antecedents", "vaccins", "consultations", "resultatsExamens", "courriers"]
+    });
+    if (!Object.values(data).some(items => items && Object.keys(items).length)) return null;
+    const { age, civilite } = etatCivil?.identite || {};
+    const dossier = compactDataForAI({ age, civilite, ...data });
+    const date = new Date().toLocaleDateString("fr-FR");
+    return { content: "Dossier Weda du " + date + " (historique récent, sans pièces jointes)\n" + JSON.stringify(dossier) };
 }
 
 // Les marqueurs du prompt restent du texte, sans injection HTML ni chargement de ressources.
