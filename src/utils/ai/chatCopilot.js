@@ -27,14 +27,18 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
     const submit = chat.querySelector("#wedaHelper-chat-submit");
     let original, collecting, pending, displayed;
     let firstSync = true;
-    const editor = await globalThis.setupCopilotPrompt?.({ panel, defaultPrompt, clear, analyse, update });
+    const period = globalThis.collectCopilotDossier && globalThis.setupCopilotPeriod?.({
+        panel, clear, update, analyse, sync, isGenerating, visible: () => !!displayed
+    });
+    const editor = await globalThis.setupCopilotPrompt?.({ panel, defaultPrompt, clear, analyse, update, period });
     const collect = globalThis.collectCopilotDossier ?? collectRecentCopilotData;
 
     const matches = () => patientId === getCurrentPatientId() && patientId === getPatientId();
     const citations = globalThis.setupCopilotCitations?.({ panel, matches, patientId, current: () => displayed });
-    const key = () => new Date().toLocaleDateString("fr-FR") + "/" + (editor?.custom?.id || "default");
+    const key = () => new Date().toLocaleDateString("fr-FR") + "/" + (editor?.custom?.id || "default") + (period?.key || "");
 
     async function defaultPrompt() {
+        if (period?.prompt) return period.prompt;
         if (!original) {
             const response = await fetch(chrome.runtime.getURL("ressources/copilote.txt"));
             if (!response.ok) throw new Error("Prompt indisponible");
@@ -48,12 +52,14 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
         const busy = !!(collecting || pending);
         run.textContent = busy ? "Arrêter" : "Analyser";
         submit.disabled = busy;
+        period?.setBusy(busy);
         editor?.setBusy(busy);
         status.textContent = message;
     }
 
     function clear() {
         firstSync = false;
+        if (!matches()) period?.reset();
         collecting?.controller.abort();
         collecting = pending = displayed = null;
         citations?.sync();
@@ -67,6 +73,8 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
     async function analyse(force) {
         if (!matches() || pending || collecting) return;
         if (isGenerating()) return update("Attendez la fin de la réponse du chat.");
+        const interval = period?.start();
+        if (interval === false) return;
         const request = { key: key(), force, controller: new AbortController() };
         collecting = request;
         update("Lecture du dossier…");
@@ -82,13 +90,19 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
             request.prompt = editor?.custom?.text || await defaultPrompt();
             if (request !== collecting) return;
             if (!matches()) return clear();
-            const stillCurrent = () => request === collecting && matches() && request.key === key();
+            const stillCurrent = () => request === collecting && matches() && request.key === key()
+                && (!interval || period.current());
             const result = await collect({
-                patientId, signal: request.controller.signal, stillCurrent,
+                patientId, signal: request.controller.signal, stillCurrent, interval,
                 progress: message => { if (stillCurrent()) update(message); }
             });
             if (request !== collecting) return;
             if (!stillCurrent()) return clear();
+            if (interval) {
+                const message = period.complete(interval, result);
+                if (message) { clear(); return update(message); }
+                request.key = key();
+            }
             if (!result) {
                 collecting = null;
                 update("Aucune donnée clinique à synthétiser.");
@@ -105,7 +119,7 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
             update("Synthèse en cours…");
             sendOffscreenMessage({
                 type: "userMessage", patientId, model: getCurrentModel(), content: result.content,
-                copilot: { key: request.key, force, prompt: request.prompt, server: baseUrl, sources: result.sources }
+                copilot: { key: request.key, force, prompt: request.prompt, server: baseUrl, sources: result.sources, since: interval?.label }
             });
         } catch (e) {
             if (request !== collecting) return;
@@ -118,18 +132,21 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
         }
     }
 
-    function sync({ copilot, copilotPending, liveGeneration, error }) {
+    function sync(state) {
         if (!matches()) return clear();
+        const { copilotPending, liveGeneration, error } = state;
+        const copilot = period ? period.select(state) : state.copilot;
         const start = firstSync && !liveGeneration;
         firstSync = false;
         pending = copilotPending;
         if (pending && collecting) { collecting.controller.abort(); collecting = null; }
         const valid = copilot?.key === key();
-        if (!valid || displayed?.time !== copilot.time) {
+        if (!valid || displayed?.key !== copilot.key || displayed?.time !== copilot.time) {
             displayed = valid ? copilot : null;
             if (displayed) renderCopilotSummary(summary, displayed.text);
             else summary.replaceChildren();
             citations?.sync(displayed);
+            if (displayed?.dates) period?.review(summary, displayed.dates);
         }
         sources?.render(displayed?.sources);
         const time = valid && new Date(copilot.time).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
@@ -150,13 +167,14 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
     };
     fold.onclick = () => {
         summary.hidden = !summary.hidden;
+        if (period) period.element.hidden = summary.hidden;
         if (summary.hidden) sources?.collapse();
         fold.setAttribute("aria-expanded", String(!summary.hidden));
     };
     return {
         sync, clear,
         get busy() { return !!(collecting || pending); },
-        get summaryKey() { return matches() && displayed?.key === key() ? displayed.key : undefined; }
+        get summaryKey() { return matches() && (!period || period.current()) && displayed?.key === key() ? displayed.key : undefined; }
     };
 }
 

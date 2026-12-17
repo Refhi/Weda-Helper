@@ -57,7 +57,7 @@ async function getOrCreateConversation(patientId) {
 function resetConversation(patientId) {
     const conversation = conversations.get(getConversationKey(patientId));
     if (conversation?.copilotPending) conversation.generationController.abort();
-    if (conversation?.copilot || conversation?.copilotPending) broadcastToPatient(patientId, { type: "copilotState" });
+    if (conversation?.copilot || conversation?.copilotSince || conversation?.copilotPending) broadcastToPatient(patientId, { type: "copilotState" });
     conversations.delete(getConversationKey(patientId));
 }
 
@@ -82,6 +82,7 @@ async function sendStateSync(tabId, patientId) {
         // les tours user/assistant.
         history: conversation.chatHistory.filter(m => m.role !== 'system'),
         copilot: conversation.copilot,
+        copilotSince: conversation.copilotSince,
         copilotPending: conversation.copilotPending,
         selectedModel: conversation.selectedModel,
         // Permet à l'onglet qui se connecte de rattraper immédiatement une génération déjà en cours
@@ -191,10 +192,13 @@ async function requestBasicSummary({ model, content, copilot, signal }) {
  * La conversation ne conserve que la réponse complète.
  */
 async function generateCopilotSummary(conversation, { tabId, patientId, copilot, content, model }) {
+    // Un résultat ciblé ne remplace jamais la synthèse complète du dossier.
+    const slot = copilot.since ? "copilotSince" : "copilot";
     const state = () => ({
-        type: "copilotState", patientId, copilot: conversation.copilot, copilotPending: conversation.copilotPending
+        type: "copilotState", patientId, copilot: conversation.copilot,
+        copilotSince: conversation.copilotSince, copilotPending: conversation.copilotPending
     });
-    if (conversation.generationController || (!copilot.force && conversation.copilot?.key === copilot.key)) {
+    if (conversation.generationController || (!copilot.force && conversation[slot]?.key === copilot.key)) {
         const busy = conversation.generationController && !conversation.copilotPending;
         sendToTab(tabId, { ...state(), error: busy ? "Une discussion est en cours. Relancez ensuite la synthèse." : null });
         return;
@@ -212,7 +216,9 @@ async function generateCopilotSummary(conversation, { tabId, patientId, copilot,
         else if (result.error) error = result.error;
         else {
             const summary = globalThis.sourceCopilotSummary?.(result.text, content, copilot.sources) ?? { text: result.text };
-            conversation.copilot = { key: copilot.key, ...summary, time: Date.now(), sources: copilot.sources };
+            if (copilot.since) summary.dates = globalThis.copilotDateReview?.(summary.text, copilot.since);
+            conversation[slot] = { key: copilot.key, ...summary, time: Date.now(),
+                sources: copilot.sources, since: copilot.since };
         }
     } catch (e) {
         error = controller.signal.aborted ? "Analyse arrêtée."
@@ -262,10 +268,15 @@ async function processUserMessage({ tabId, patientId, content, model, chaine, co
 
     try {
         // Contexte éphémère pour les questions posées sous la synthèse affichée.
-        const summary = copilotKey && conversation.copilot?.key === copilotKey ? conversation.copilot.text : null;
+        const active = copilotKey && [conversation.copilot, conversation.copilotSince].find(item => item?.key === copilotKey);
+        const ignored = active?.dates && new Set([...active.dates.review, ...active.dates.emptyHeadings]);
+        const summary = ignored
+            ? active.text.split("\n").filter((_, i) => !ignored.has(i)).join("\n") || "Dates hors période, à vérifier dans les sources."
+            : active?.text;
+        const question = active?.since ? "Résume les nouveautés documentées après le " + active.since + " (jour exclu)." : "Synthétise ce dossier.";
         const [system, ...history] = conversation.chatHistory;
         const finalContent = await openAiClient({
-            messages: summary ? [system, { role: "user", content: "Synthétise ce dossier." },
+            messages: summary ? [system, { role: "user", content: question },
                 { role: "assistant", content: summary }, ...history] : conversation.chatHistory,
             localOnly: !!summary,
             model: conversation.selectedModel,
