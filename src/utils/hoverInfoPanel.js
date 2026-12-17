@@ -109,6 +109,11 @@ function attachHoverInfo(element, {
 
     function position() {
         if (!panel) return;
+        // Élément retiré de la page : son rectangle serait nul et le panneau partirait en haut à gauche
+        if (!element.isConnected) {
+            hide();
+            return;
+        }
         const { left, top } = computePosition(element.getBoundingClientRect(), panel.getBoundingClientRect());
         panel.style.left = `${left}px`;
         panel.style.top = `${top}px`;
@@ -215,16 +220,14 @@ function attachHoverInfo(element, {
 
         window.addEventListener('scroll', position, true);
         window.addEventListener('resize', position);
-        if (refreshMs > 0 && typeof content === 'function') {
-            refreshTimer = setInterval(() => {
-                // L'élément a disparu (ou a été désactivé) sans mouseleave : le panneau ne doit pas rester orphelin
-                if (!element.isConnected) hide();
-                else {
-                    update();
-                    position();
-                }
-            }, refreshMs);
-        }
+        refreshTimer = setInterval(() => {
+            // L'élément a disparu sans mouseleave : le panneau ne doit pas rester orphelin
+            if (!element.isConnected) hide();
+            else if (refreshMs > 0 && typeof content === 'function') {
+                update();
+                position();
+            }
+        }, refreshMs > 0 && typeof content === 'function' ? refreshMs : 300);
     }
 
     element.wedaHoverInfo?.destroy();
