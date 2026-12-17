@@ -113,12 +113,39 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
         });
     }
 
+    /**
+     * Vérifie que l'année (chiffres 2-3) et le mois (4-5) du NIR correspondent à la date de naissance.
+     * Le mois n'est contrôlé que s'il est valide (01-12) : les NIR provisoires/spéciaux (20-42, 50+) en sont exclus.
+     * @param {string} nir - 13 chiffres
+     * @param {string} birthDate - date ISO (ex. "1955-06-15T00:00:00")
+     */
+    function nirMatchesBirthDate(nir, birthDate) {
+        const birth = String(birthDate || "").match(/^(\d{4})-(\d{2})/);
+        if (!birth || !/^\d{13}$/.test(nir)) return false;
+        if (nir.slice(1, 3) !== birth[1].slice(2)) return false;
+        const nirMonth = Number(nir.slice(3, 5));
+        return nirMonth < 1 || nirMonth > 12 || nirMonth === Number(birth[2]);
+    }
+
     async function start() {
         state = { status: "Lancement de la récupération…", error: "", data: null };
         render();
         try {
-            const patientInfo = await getPatientInfo(patientId);
-            const ins = patientInfo?.nir && patientInfo?.nirCle ? `${patientInfo.nir}${patientInfo.nirCle}` : "";
+            // INS (13 chiffres + clé) affiché dans la partie verte "Identité Qualifiée" de l'état civil, déjà lu par accueil.js
+            const insText = document.querySelector('#ContentPlaceHolder1_EtatCivilUCForm1_insiContainer span.label')?.textContent || "";
+            let ins = insText.match(/(\d{13}) ?(\d{2})/)?.slice(1).join("") || "";
+            // Sans INS affiché : repli sur le NIR de l'API patient, à condition qu'il soit cohérent avec la date de naissance
+            if (!ins) {
+                const patientInfo = await getPatientInfo(patientId);
+                if (patientInfo?.nir && patientInfo?.nirCle) {
+                    if (!nirMatchesBirthDate(patientInfo.nir, patientInfo.birthDate)) {
+                        state = { status: "", error: "Échec : le NIR fourni par l'API Weda ne correspond pas à la date de naissance du patient.", data: null };
+                        render();
+                        return;
+                    }
+                    ins = `${patientInfo.nir}${patientInfo.nirCle}`;
+                }
+            }
             const response = await chrome.runtime.sendMessage({ action: "ameliPreventionStart", nir: ins, patientId });
             if (response?.error) state = { status: "", error: response.error, data: null };
         } catch (error) {
