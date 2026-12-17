@@ -259,6 +259,11 @@ function injectChatWidgetStyles() {
             flex-direction: column;
             gap: 10px;
         }
+        #wedaHelper-copilot .copilot-sources { margin-top: 3px; font-size: 12px; color: #355b61; }
+        #wedaHelper-copilot .copilot-sources summary { cursor: pointer; color: #126551; font-weight: 600; }
+        #wedaHelper-copilot .copilot-sources[data-partial=true] summary { color: #854509; }
+        #wedaHelper-copilot .copilot-sources div { padding: 6px 8px; margin: 4px 0; background: #f3f6f7; border-radius: 4px; max-height: min(105px, 16vh); overflow-y: auto; white-space: pre-line; line-height: 1.5; }
+        #wedaHelper-copilot .copilot-sources[open] + #wh-summary { max-height: clamp(70px, 100vh - 485px, 41vh); }
         #wedaHelper-chat-messages .message {
             max-width: 80%;
             padding: 10px 15px;
@@ -587,4 +592,29 @@ function createChatWidgetElement() {
         <button id="wedaHelper-tool-result-btn" type="button">?</button>
     `;
     return widget;
+}
+
+/** Décompte des éléments effectivement retenus dans le contexte de la synthèse. */
+function setupCopilotSources(summary) {
+    const sources = document.createElement("details");
+    sources.className = "copilot-sources";
+    sources.hidden = true;
+    sources.innerHTML = "<summary>Sources de la synthèse</summary><div></div>";
+    summary.before(sources);
+    function render(data) {
+        sources.hidden = !data;
+        if (!data) {
+            sources.open = false;
+            sources.querySelector("div").textContent = "";
+            return;
+        }
+        const { bios, sent, total, partial } = data;
+        const parts = ["Sources", bios + (bios > 1 ? " bilans bio" : " bilan bio")];
+        if (total) parts.push(sent + "/" + total + (total > 1 ? " pièces" : " pièce"));
+        if (partial) parts.push("lecture partielle");
+        sources.dataset.partial = String(partial);
+        sources.querySelector("summary").textContent = parts.join(" · ");
+        sources.querySelector("div").textContent = data.details.join("\n");
+    }
+    return { render, collapse: () => { sources.open = false; } };
 }
