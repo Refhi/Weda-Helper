@@ -44,7 +44,7 @@ async function getOrCreateConversation(patientId) {
         chatHistory: [{ role: 'system', content: aiParams.basicSystemPrompt }],
         selectedModel: aiParams.defaultModel,
         generationController: null, // AbortController de la génération en cours, pour permettre son arrêt (stopGeneration)
-        // Instantané de la génération en cours (reasoning/contenu/appels de fonction), pour qu'un
+        // Instantané de la réponse visible et des appels de fonction, pour qu'un
         // onglet qui se connecte en cours de route (changement d'onglet, rechargement) puisse
         // immédiatement afficher l'état courant plutôt que d'attendre le prochain événement.
         liveGeneration: null
@@ -194,7 +194,8 @@ async function processUserMessage({ tabId, patientId, content, model, chaine }) 
 
     conversation.chatHistory.push({ role: 'user', content });
     conversation.generationController = new AbortController();
-    conversation.liveGeneration = { reasoning: '', content: '', toolCalls: [] };
+    conversation.liveGeneration = { content: '', toolCalls: [] };
+    let visibleReply = createChatReplyFilter();
 
     let accumulatedContent = ''; // Permet, en cas d'arrêt volontaire (stopGeneration), de conserver le texte déjà généré
     let lastFinishReason = null;
@@ -207,18 +208,20 @@ async function processUserMessage({ tabId, patientId, content, model, chaine }) 
             chaineInitiale: chaine,
             signal: conversation.generationController.signal,
             executeToolCall: (name, args) => executeToolCallOnTab(tabId, name, args, patientId),
-            onChunk: (chunk) => {
-                if (chunk.contentDelta) {
-                    accumulatedContent += chunk.contentDelta;
-                    conversation.liveGeneration.content += chunk.contentDelta;
-                }
-                if (chunk.reasoningDelta) conversation.liveGeneration.reasoning += chunk.reasoningDelta;
-                if (chunk.finishReason) lastFinishReason = chunk.finishReason;
-                broadcastToPatient(patientId, { type: 'assistantChunk', ...chunk });
+            // Les champs de raisonnement restent dans le client du modèle. La diffusion
+            // et la resynchronisation ne reçoivent que les caractères destinés au chat.
+            onChunk: ({ contentDelta, finishReason }) => {
+                if (!contentDelta && !finishReason) return;
+                const text = visibleReply(contentDelta || '', !!finishReason);
+                if (finishReason) lastFinishReason = finishReason;
+                if (!text && !finishReason) return;
+                accumulatedContent += text;
+                conversation.liveGeneration.content = accumulatedContent;
+                broadcastToPatient(patientId, { type: 'assistantChunk', contentDelta: text, finishReason });
             },
             onToolCall: (event) => {
                 if (event.status === 'start') {
-                    conversation.liveGeneration.reasoning = ''; // une nouvelle bulle de raisonnement pourra suivre
+                    visibleReply = createChatReplyFilter();
                     // Le texte précédant l'appel est figé côté client : la bulle suivante repart de zéro.
                     conversation.liveGeneration.content = '';
                     accumulatedContent = '';
@@ -232,7 +235,9 @@ async function processUserMessage({ tabId, patientId, content, model, chaine }) 
             onWarning: (warning) => broadcastToPatient(patientId, { type: 'assistantWarning', warning })
         });
 
-        if (!finalContent || !finalContent.trim()) {
+        // Même filtrage pour le JSON sans streaming, le rendu final et les prochains tours.
+        const visibleContent = createChatReplyFilter()(finalContent || "", true);
+        if (!visibleContent.trim()) {
             // Le modèle s'est arrêté sans produire de réponse finale (limite de tokens, filtre de
             // contenu...) : on retire le message utilisateur pour permettre de reformuler proprement.
             conversation.chatHistory.pop();
@@ -240,8 +245,8 @@ async function processUserMessage({ tabId, patientId, content, model, chaine }) 
             return;
         }
 
-        conversation.chatHistory.push({ role: 'assistant', content: finalContent });
-        broadcastToPatient(patientId, { type: 'assistantDone', content: finalContent, finishReason: lastFinishReason });
+        conversation.chatHistory.push({ role: 'assistant', content: visibleContent });
+        broadcastToPatient(patientId, { type: 'assistantDone', content: visibleContent, finishReason: lastFinishReason });
     } catch (error) {
         if (error.name === 'AbortError' && accumulatedContent.trim()) {
             // Arrêt volontaire (bouton Stop) : le contenu partiel déjà généré est conservé comme réponse.

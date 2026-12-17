@@ -356,13 +356,6 @@ function injectChatWidgetStyles() {
             font-weight: 600;
         }
         #wedaHelper-chat-messages .message.loading { color: #888; font-style: italic; }
-        #wedaHelper-chat-messages .message.reasoning {
-            background: #f0f0f0;
-            color: #666;
-            font-size: 12px;
-            font-style: italic;
-            border: 1px dashed #ccc;
-        }
         #wedaHelper-chat-messages .message.tool-call {
             background: #eef6ff;
             color: #2f6f9e;

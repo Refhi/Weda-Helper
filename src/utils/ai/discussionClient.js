@@ -59,7 +59,7 @@ async function addAIChatClient() {
 
     // Passe à true après le premier rendu complet de l'historique (stateSync) : évite qu'un resync
     // ultérieur (déclenché à chaque reconnexion du port, ex: réveil du service worker toutes les
-    // ~30s) n'efface les notices système et bulles de réflexion, absentes de l'historique persisté.
+    // ~30s) n'efface les notices système et bulles d’outils, absentes de l'historique persisté.
     let hasRenderedInitialState = false;
 
     // Historique des messages tapés par l'utilisateur (repris de l'historique offpage au chargement,
@@ -394,7 +394,7 @@ async function addAIChatClient() {
     /**
      * Reconstruit l'affichage à partir de l'historique conversationnel renvoyé par l'offpage (voir
      * 'stateSync'), suite à un rechargement de page : seuls les tours user/assistant sont rejoués
-     * (le détail du raisonnement et des appels de fonction d'origine n'est pas conservé par l'offpage).
+     * (le détail des appels de fonction d'origine n'est pas conservé par l'offpage).
      * @param {Array} history
      */
     function renderHistoryFromState(history) {
@@ -797,13 +797,12 @@ async function addAIChatClient() {
      */
     function ensureActiveGeneration() {
         if (activeGeneration) return activeGeneration;
-        const loadingMsg = appendMessage('bot', "L'IA réfléchit...");
+        const loadingMsg = appendMessage('bot', "Réponse en cours…");
         loadingMsg.classList.add('loading');
         chatSubmitButton.style.display = 'none';
         chatStopButton.classList.add('visible');
         activeGeneration = {
             loadingMsg,
-            reasoningMsg: null,
             contentStarted: false,
             lastFinishReason: null,
             contextWarningShown: false,
@@ -828,25 +827,14 @@ async function addAIChatClient() {
      * @param {object} message
      */
     /**
-     * Applique un fragment de réponse en streaming (reasoning/contenu) à l'état de génération
+     * Applique un fragment de réponse en streaming à l'état de génération
      * courant. Factorisé pour être rejoué tel quel lors d'un rattrapage d'état (stateSync).
      * @param {object} gen
-     * @param {{contentDelta?: string, reasoningDelta?: string, finishReason?: string}} chunk
+     * @param {{contentDelta?: string, finishReason?: string}} chunk
      */
-    function applyAssistantChunk(gen, { contentDelta, reasoningDelta, finishReason }) {
+    function applyAssistantChunk(gen, { contentDelta, finishReason }) {
         if (finishReason) gen.lastFinishReason = finishReason;
 
-        if (reasoningDelta) {
-            if (!gen.reasoningMsg) {
-                gen.reasoningMsg = appendMessage('bot', '');
-                gen.reasoningMsg.classList.remove('bot');
-                gen.reasoningMsg.classList.add('reasoning');
-                // Le message de "réflexion" doit apparaître avant la réponse en cours
-                chatMessages.insertBefore(gen.reasoningMsg, gen.loadingMsg);
-            }
-            gen.reasoningMsg.textContent += reasoningDelta;
-            scrollChatToBottom();
-        }
         if (contentDelta) {
             if (!gen.contentStarted) {
                 gen.contentStarted = true;
@@ -901,9 +889,6 @@ async function addAIChatClient() {
      * @param {{id: string, name: string, args: object, status: string, result?: *, error?: string}} event
      */
     function applyToolCallEvent(gen, { id, name, args, status, result, error }) {
-        // Une nouvelle étape de raisonnement pourra suivre cet appel : on force une nouvelle bulle.
-        gen.reasoningMsg = null;
-
         if (status === 'start') {
             // Le texte déjà écrit par le modèle avant cet appel reste dans sa bulle, figée à sa place : la suite
             // (outils, puis réponse suivante) s'affiche en dessous au lieu de l'écraser ou de s'y accumuler.
@@ -958,7 +943,7 @@ async function addAIChatClient() {
                 refreshHeaderModel();
                 // Ne reconstruit l'affichage qu'une seule fois (premier chargement / changement de
                 // patient) : les resyncs suivants (reconnexion du port) ne doivent pas effacer les
-                // notices système et bulles de réflexion déjà affichées, absentes de l'historique persisté.
+                // notices système et bulles d’outils déjà affichées, absentes de l'historique persisté.
                 if (!hasRenderedInitialState) {
                     hasRenderedInitialState = true;
                     renderHistoryFromState(message.history || []);
@@ -973,7 +958,6 @@ async function addAIChatClient() {
                     // instantané pour rattraper immédiatement l'affichage, sans attendre le prochain événement.
                     const gen = ensureActiveGeneration();
                     for (const toolCall of message.liveGeneration.toolCalls) applyToolCallEvent(gen, toolCall);
-                    if (message.liveGeneration.reasoning) applyAssistantChunk(gen, { reasoningDelta: message.liveGeneration.reasoning });
                     if (message.liveGeneration.content) applyAssistantChunk(gen, { contentDelta: message.liveGeneration.content });
                 }
                 break;
@@ -1009,28 +993,17 @@ async function addAIChatClient() {
                 break;
 
             case 'assistantEmpty': {
-                // Le modèle s'est arrêté (souvent après une phase de réflexion) sans produire de réponse finale
                 const gen = ensureActiveGeneration();
                 const finishReason = message.finishReason;
-                let reason;
-                if (finishReason === 'length') {
-                    reason = "la limite de tokens (maxTokens) a été atteinte avant la fin de sa réflexion — augmentez maxTokens ou raccourcissez le prompt système/l'historique.";
-                } else if (finishReason === 'content_filter') {
-                    reason = "la réponse a été bloquée par un filtre de contenu côté serveur.";
-                } else if (finishReason) {
-                    reason = `le serveur a renvoyé un arrêt inhabituel (finish_reason = "${finishReason}"), consultez les logs du serveur hébergeant le LLM pour plus de détails.`;
-                } else {
-                    reason = "aucune raison d'arrêt n'a été transmise par le serveur (connexion interrompue ?), consultez les logs du serveur hébergeant le LLM pour plus de détails.";
-                }
-                gen.loadingMsg.textContent = `⚠️ Le modèle n'a renvoyé aucune réponse : ${reason}`;
+                gen.loadingMsg.textContent = finishReason === 'length'
+                    ? "Limite de sortie atteinte avant la réponse finale. Essayez une question plus courte."
+                    : finishReason === 'content_filter'
+                        ? "Réponse bloquée par le serveur."
+                        : "Le modèle n’a pas fourni de réponse finale. Réessayez ou reformulez la question.";
                 gen.loadingMsg.classList.remove('loading');
                 gen.loadingMsg.classList.add('tool-call', 'error');
                 console.warn("[discussionClient] Réponse vide reçue du modèle.", { finishReason });
 
-                if (gen.reasoningMsg) {
-                    gen.reasoningMsg.title = "La réflexion s'est arrêtée sans aboutir à une réponse.";
-                    gen.reasoningMsg.classList.add('error');
-                }
                 endActiveGeneration();
                 break;
             }
