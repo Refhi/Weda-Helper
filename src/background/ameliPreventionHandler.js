@@ -23,11 +23,16 @@
     // Rémanence par patient : chrome.storage.session est en mémoire (effacé à la fermeture du navigateur) et partagé entre onglets
     const CACHE_KEY = "ameliPreventionCache";
     const CACHE_MAX_AGE = 10 * 60 * 60 * 1000;
-    async function saveCache(patientId, entryData) {
-        const cache = (await chrome.storage.session.get(CACHE_KEY))[CACHE_KEY] || {};
-        for (const id of Object.keys(cache)) if (Date.now() - cache[id].at > CACHE_MAX_AGE) delete cache[id];
-        cache[patientId] = { at: Date.now(), ...entryData };
-        await chrome.storage.session.set({ [CACHE_KEY]: cache });
+    // Écritures sérialisées : deux récupérations qui se terminent ensemble s'écraseraient mutuellement (lecture-modification-écriture)
+    let cacheWriteQueue = Promise.resolve();
+    function saveCache(patientId, entryData) {
+        cacheWriteQueue = cacheWriteQueue.catch(() => {}).then(async () => {
+            const cache = (await chrome.storage.session.get(CACHE_KEY))[CACHE_KEY] || {};
+            for (const id of Object.keys(cache)) if (Date.now() - cache[id].at > CACHE_MAX_AGE) delete cache[id];
+            cache[patientId] = { at: Date.now(), ...entryData };
+            await chrome.storage.session.set({ [CACHE_KEY]: cache });
+        });
+        return cacheWriteQueue;
     }
     /** Renvoie {data} si un résultat (y compris « patient non éligible ») est en cache, sinon null. */
     async function readCache(patientId) {
@@ -407,7 +412,7 @@
         (async () => {
             try {
                 const result = await runPrevention(request.nir, patientKey, (status) => send({ status }));
-                if (result.data) await saveCache(patientKey, { data: result.data });
+                if (result.data) await saveCache(patientKey, { data: result.data }).catch(e => console.error(LOG, "cache", e));
                 await send(result);
             } catch (error) {
                 console.error(LOG, error);
