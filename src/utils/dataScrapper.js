@@ -519,7 +519,7 @@ async function recoverData({
         const urlToLoad = await constructPatientHistoryUrl(patientId);
         reading?.check();
         if (reading && document.getElementById("dataScrapperIframe")) throw new Error("Lecture déjà en cours");
-        const loading = createHiddenIframe(urlToLoad, debug, 'dataScrapperIframe');
+        const loading = createHiddenIframe(urlToLoad, debug, 'dataScrapperIframe', reading?.mount);
         iframe = reading ? await reading.open(loading, document.getElementById("dataScrapperIframe")) : await loading;
     }
 
@@ -660,7 +660,7 @@ async function recoverData({
     }
 
     // Nettoyage : supprimer l'iframe si on n'est pas en mode debug
-    if (iframe && !debug) { iframe.remove(); }
+    if (iframe && !debug && !reading?.mount) { iframe.remove(); }
 
     if (!reading) console.log('[dataScrapper] Données récupérées pour les catégories :', Object.keys(data), data);
 
