@@ -332,6 +332,66 @@ function injectChatWidgetStyles() {
             border-radius: 0;
             font-size: 0.9em;
         }
+        #wedaHelper-copilot .period-switch button.period-check.has-warnings {
+            color: white;
+            background: #b42330;
+            border-color: #9c1927;
+            font-weight: 700;
+        }
+        #wedaHelper-copilot .period-switch button.period-check.has-warnings:hover { background: #941927; }
+        #wedaHelper-copilot .period-switch button.period-check.has-warnings[aria-pressed="true"] {
+            box-shadow: inset 0 0 0 2px white;
+        }
+        #wedaHelper-copilot .copilot-period { container: copilot-tabs / inline-size; }
+        #wedaHelper-copilot .period-short { display: none; }
+        @container copilot-tabs (max-width: 552px) {
+            #wedaHelper-copilot .period-long { display: none; }
+            #wedaHelper-copilot .period-short { display: inline; }
+            #wedaHelper-copilot .period-switch:has(.period-check) button { padding-inline: 3px; letter-spacing: -0.15px; }
+        }
+        @container copilot-tabs (max-width: 385px) {
+            #wedaHelper-copilot .period-switch:has(.period-check) {
+                display: grid;
+                grid-template-columns: repeat(6, minmax(0, 1fr));
+            }
+            #wedaHelper-copilot .period-switch:has(.period-check) button { grid-column: span 2; }
+            #wedaHelper-copilot .period-switch:has(.period-check) button:nth-child(-n+2) { grid-column: span 3; }
+            #wedaHelper-copilot .period-switch .period-check:last-child:nth-child(3) { grid-column: span 6; }
+            #wedaHelper-copilot .period-switch:has(.period-check:nth-child(4)) button { grid-column: span 3; }
+        }
+        #wh-summary .consistency-panel { overflow-wrap: anywhere; }
+        #wh-summary .consistency-source { margin-top: 5px; line-height: 1.45; }
+        #wh-summary .consistency-source + .consistency-source {
+            border-top: 1px solid #e4ece9;
+            padding-top: 4px;
+        }
+        #wh-summary .consistency-source button { text-align: left; }
+        #wh-summary .consistency-panel { margin-top: 6px; font-size: 13px; color: #233437; }
+        #wh-summary .consistency-panel .follow-caption { color: #19584a; font-weight: 700; font-size: 15px; }
+        #wh-summary .consistency-panel .follow-scope { margin: 3px 0 7px; color: #546571; font-size: 12px; }
+        #wh-summary .consistency-panel .follow-scope summary { color: #126551; cursor: pointer; }
+        #wh-summary .consistency-panel .follow-scope p { margin: 6px 0; }
+        #wh-summary .consistency-panel .follow-help { margin: 7px 0; color: #546571; font-size: 12px; }
+        #wh-summary .consistency-panel .follow-item {
+            padding: 8px 10px;
+            margin: 7px 0;
+            border: 1px solid #dfe6e4;
+            border-left: 3px solid #ad7527;
+            border-radius: 6px;
+            background: #fff;
+        }
+        #wh-summary .consistency-panel .follow-heading, #wh-summary .consistency-panel .follow-links { display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; }
+        #wh-summary .consistency-panel .follow-heading { justify-content: space-between; font-size: 14px; }
+        #wh-summary .consistency-panel .follow-heading span { font-size: 11px; font-weight: 600; color: #865512; background: #fff3dc; padding: 2px 6px; border-radius: 4px; }
+        #wh-summary .consistency-panel button.follow-link {
+            margin: 0;
+            padding: 2px 0;
+            font-size: 12px;
+            text-decoration: underline;
+            text-underline-offset: 3px;
+            color: #146652;
+            border: 0;
+        }
         #wedaHelper-chat-messages .message.bot.markdown-rendered a {
             color: #0d6abf;
             text-decoration: underline;

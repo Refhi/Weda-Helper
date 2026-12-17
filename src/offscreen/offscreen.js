@@ -13,6 +13,14 @@ const OFFSCREEN_PORT_NAME = 'wedaHelper-offscreen';
 // s'arrête (ce qui arrive après une longue inactivité ou en cours de streaming).
 let backgroundPort;
 
+// Conserver seulement le compteur de la synthèse complète en mémoire.
+function setCopilotWarningCount({ patientId, warningId, count }) {
+    const summary = conversations.get(getConversationKey(patientId))?.copilot;
+    if (!warningId || summary?.sources?.warningId !== warningId || !Number.isSafeInteger(count) || count < 0) return;
+    summary.warningCount = count;
+    broadcastToPatient(patientId, { type: "copilotWarningCount", warningId, count });
+}
+
 function connectToBackground() {
     backgroundPort = chrome.runtime.connect({ name: OFFSCREEN_PORT_NAME });
 
@@ -26,6 +34,9 @@ function connectToBackground() {
                 break;
             case 'toolCallKeepalive':
                 keepaliveToolCall(message);
+                break;
+            case 'copilotWarningCount':
+                setCopilotWarningCount(message);
                 break;
             case 'resetChat':
                 resetConversation(message.patientId);
