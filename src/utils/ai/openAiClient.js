@@ -941,3 +941,61 @@ async function handleToolCalls(responseMessage, messages, onToolCall, executeToo
 
     return { messages: updatedMessages, chaine, progres, suiteEnAttente };
 }
+
+// Les réglages du chat restent indépendants de ceux de la synthèse.
+// Un flux interrompu, un raisonnement seul ou une sortie coupée ne remplacent jamais le cache.
+async function requestCopilotSummary({ model, content, copilot, signal }) {
+    const params = await getAiParams();
+    if (!isLocalAiServer(params.baseUrl) || params.baseUrl !== copilot.server) throw new Error("profil local modifié");
+    const lmStudio = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):1234\/v1$/i.test(params.baseUrl);
+    const maxTokens = lmStudio ? 8192 : params.maxTokensOutput;
+    let finish, thinking = false;
+    const run = reasoningEffort => openAiClient({
+        messages: [{ role: "system", content: copilot.prompt }, { role: "user", content }],
+        model, localOnly: true, expectedServer: params.baseUrl, useTools: false,
+        temperature: 0.15, maxTokens, reasoningEffort, signal,
+        onChunk: chunk => {
+            if (chunk.finishReason) finish = chunk.finishReason;
+            if (chunk.reasoningDelta) thinking = true;
+        }
+    });
+    let text;
+    try {
+        text = await run("none");
+    } catch (e) {
+        signal.throwIfAborted();
+        // Un seul essai de compatibilité, uniquement pour un paramètre explicitement refusé.
+        if (!e.unsupportedReasoning) throw e;
+        finish = undefined;
+        thinking = false;
+        text = await run("auto");
+    }
+    signal.throwIfAborted();
+    if (finish === "stop" && text?.trim()) return { text: text.trim() };
+
+    // Le moteur de LM Studio peut encore consommer le budget en raisonnement.
+    // Demander une nouvelle réponse directe sans historique, sans outil et sans stockage.
+    if (lmStudio && (finish === "length" || (finish === "stop" && thinking))) {
+        const active = await getAiParams();
+        signal.throwIfAborted();
+        if (active.baseUrl !== params.baseUrl || active.preferredModel !== params.preferredModel) throw new Error("profil modifié");
+        const body = {
+            model, input: content, system_prompt: copilot.prompt, stream: false,
+            reasoning: "off", max_output_tokens: maxTokens, temperature: 0.15, integrations: [], store: false
+        };
+        const endpoint = new URL("/api/v1/chat", active.baseUrl);
+        const { output, stats } = await fetchChatCompletion(body, endpoint, signal, active.apiKey, true);
+        signal.throwIfAborted();
+        const tokens = stats?.total_output_tokens;
+        if (Number.isInteger(tokens) && tokens > 0 && tokens < maxTokens && output?.length === 1 &&
+            output[0].type === "message" && typeof output[0].content === "string" && output[0].content.trim()) {
+            return { text: output[0].content.trim() };
+        }
+    }
+    if (!finish) return { error: "Flux interrompu avant confirmation de fin. Relancez l’analyse." };
+    if (finish === "length") return { error: thinking && !text?.trim()
+        ? "Le modèle a épuisé sa sortie en raisonnement, sans produire de synthèse."
+        : "Synthèse coupée à la limite de sortie du modèle. Essayez un prompt plus court." };
+    if (finish === "stop") return { error: "Le modèle n’a fourni aucun texte de synthèse." };
+    return { error: "Le modèle a interrompu la synthèse sans la terminer." };
+}
