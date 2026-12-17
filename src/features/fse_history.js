@@ -88,14 +88,12 @@ function detectECG(consultation) {
 }
 
 function showECGAlert() {
-
-    const alertDiv = document.createElement("div");
-    alertDiv.style = "padding: .75rem 1.25rem; color: #721c24; background-color: #f8d7da; border: 1px solid #f5c6cb; border-radius: .25rem; margin-bottom: 1rem; margin-top: 1rem;  margin-right: 1rem;"
-    alertDiv.textContent = 'ECG détecté dans la consultation du jour, pensez à le coter !';
-
-    const actesSection = document.querySelector("vz-actes, vtt-actes, .ActesContainer");
-    if (actesSection) actesSection.appendChild(alertDiv);
-
+    sendWedaNotif({
+        message: 'ECG détecté dans la consultation du jour, pensez à le coter !',
+        type: 'undefined',
+        icon: 'info',
+        duration: 10000
+    });
 }
 
 addTweak(['/vitalzen/fse.aspx', '/vtt/fse.aspx', '/FolderGestion/ReglementForm.aspx'], '*showBillingHistory', async function () {
