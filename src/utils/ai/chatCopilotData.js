@@ -2,7 +2,7 @@
  * Lecture surveillée de l'historique, commune au lancement automatique et à « Analyser ».
  * Les références Weda et le texte des pièces restent en mémoire le temps de la requête.
  */
-async function collectCopilotDossier({ patientId, signal, stillCurrent, progress, category, fileId, mount, interval, view }) {
+async function collectCopilotDossier({ patientId, signal, stillCurrent, progress, category, fileId, mount, interval, view, prepare }) {
     const labels = {
         etatCivil: "Âge et civilité", antecedents: "Antécédents", resultatsExamens: "Examens et biologie",
         courriers: "Courriers", consultations: "Consultations", vaccins: "Vaccins", arretsTravail: "Arrêts de travail",
@@ -74,6 +74,8 @@ async function collectCopilotDossier({ patientId, signal, stillCurrent, progress
     const result = buildCopilotContext({ age, civilite, data, missing: [...missing], labels, documents, index });
     if (!result && interval && documents?.reperes) interval.incomplete = true;
     if (result && index) await index.finish(result, documents);
+    // Le volet peut réutiliser cette lecture après la synthèse, dans l’onglet uniquement.
+    if (result && !interval && prepare) result.localInput = prepare({ data, missing, documents });
     check();
     return result;
 }
