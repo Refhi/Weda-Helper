@@ -35,8 +35,9 @@ async function setupChatCopilot({ widget, getPatientId, getCurrentModel, isGener
 
     const matches = () => patientId === getCurrentPatientId() && patientId === getPatientId();
     const citations = globalThis.setupCopilotCitations?.({ panel, matches, patientId, current: () => displayed });
-    if (citations?.open && period?.addView && globalThis.createCopilotFollowup) {
-        period.addView(createCopilotFollowup());
+    if (citations?.open && period?.addView) {
+        if (globalThis.createCopilotFollowup) period.addView(createCopilotFollowup());
+        if (globalThis.createCopilotBiology) period.addView(createCopilotBiology());
     }
     const key = () => new Date().toLocaleDateString("fr-FR") + "/" + (editor?.custom?.id || "default") + (period?.key || "");
 
