@@ -94,7 +94,7 @@ const copilotSincePrompt = [
 function setupCopilotPeriod({ panel, clear, update, analyse, sync, isGenerating, visible }) {
     panel.querySelector("[role=status]").insertAdjacentHTML("beforebegin", `
         <div class="copilot-period">
-            <div class="period-switch" role="group" aria-label="Période de la synthèse">
+            <div class="period-switch" role="group" aria-label="Vue du Copilote">
                 <button type="button" class="period-all" aria-pressed="true">Dossier complet</button>
                 <button type="button" class="period-since" aria-pressed="false">Depuis ma dernière consultation</button>
             </div>
@@ -150,12 +150,31 @@ function setupCopilotPeriod({ panel, clear, update, analyse, sync, isGenerating,
         result.sources.details.unshift(period);
     }
 
-    function selectPeriod(since) {
-        if (recent === since || fullButton.disabled) return;
+    const views = new Map();
+    let view;
+    function addView(item) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = item.className;
+        button.textContent = item.label;
+        button.title = item.title;
+        button.setAttribute("aria-label", item.title);
+        button.setAttribute("aria-pressed", "false");
+        button.onclick = () => selectPeriod(false, item);
+        views.set(item, button);
+        fullButton.parentElement.append(button);
+    }
+    function selectPeriod(since, next) {
+        if ((recent === since && view === next) || fullButton.disabled) return;
         if (isGenerating()) return update("Attendez la fin de la réponse du chat.");
         clear();
         recent = since;
-        fullButton.setAttribute("aria-pressed", String(!recent));
+        view = next;
+        const edit = panel.querySelector(".edit");
+        if (edit) edit.hidden = !!view;
+        panel.querySelector("#wh-summary").setAttribute("aria-label", view?.title || "Synthèse du dossier");
+        for (const [item, button] of views) button.setAttribute("aria-pressed", String(item === view));
+        fullButton.setAttribute("aria-pressed", String(!recent && !view));
         sinceButton.setAttribute("aria-pressed", String(recent));
         filter.hidden = !recent;
         if (recent && doctor !== copilotDoctorKey()) dateField.value = manualDate = origin.textContent = "";
@@ -197,6 +216,7 @@ function setupCopilotPeriod({ panel, clear, update, analyse, sync, isGenerating,
     }
     const current = () => !recent || doctor === copilotDoctorKey();
     return {
+        addView, get view() { return view; },
         element: period, start, complete, reset, review, current,
         promptKey: "IAassistantCopilotSincePrompt",
         title: "Prompt · Depuis ma dernière consultation",
@@ -207,7 +227,7 @@ function setupCopilotPeriod({ panel, clear, update, analyse, sync, isGenerating,
             return recent ? current() && state.copilotSince : state.copilot;
         },
         setBusy(busy) {
-            for (const control of [fullButton, sinceButton, dateField, auto]) control.disabled = busy;
+            for (const control of [fullButton, sinceButton, dateField, auto, ...views.values()]) control.disabled = busy;
         }
     };
 }
