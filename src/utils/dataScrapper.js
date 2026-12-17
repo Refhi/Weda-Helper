@@ -444,6 +444,7 @@ async function recoverData({
     patientId = null, // Patient explicitement ciblé (ex: appel depuis le chat IA via /patient) ; sinon déduit de l'URL courante
     resolveAttachmentFileIds = [], // Liste de fileId dont on veut résoudre l'URL réelle du pdf (voir doc ci-dessus)
     resolveAllAttachments = false, // Résout l'URL de toutes les pièces jointes de la plage dateRange (voir doc ci-dessus)
+    reading = null, // Collecte surveillée du Copilote, sans persistance des pièces ni du dossier.
     verbosity = "normal", // Verbosité "normal" ou "low"
 } = {}) {
     // Préparation de l'objet de données à retourner
@@ -469,7 +470,7 @@ async function recoverData({
     if (!patientId) {
         console.warn('[dataScrapper] Impossible de déterminer le patient courant, le cache sera ignoré');
     }
-    const cache = patientId ? readDataScrapperCache(patientId) : {};
+    const cache = patientId && !reading ? readDataScrapperCache(patientId) : {};
     let cacheChanged = false;
 
     // Détermination, pour chaque catégorie demandée, du plan de récupération (cache réutilisable
@@ -516,7 +517,10 @@ async function recoverData({
     if (categoriesNeedingFetch.length > 0) {
         await loadPersistentInitialsToAuthorMap();
         const urlToLoad = await constructPatientHistoryUrl(patientId);
-        iframe = await createHiddenIframe(urlToLoad, debug, 'dataScrapperIframe');
+        reading?.check();
+        if (reading && document.getElementById("dataScrapperIframe")) throw new Error("Lecture déjà en cours");
+        const loading = createHiddenIframe(urlToLoad, debug, 'dataScrapperIframe');
+        iframe = reading ? await reading.open(loading, document.getElementById("dataScrapperIframe")) : await loading;
     }
 
     // On traite chaque catégorie demandée, en servant le cache quand c'est possible. La résolution
@@ -528,6 +532,8 @@ async function recoverData({
     // Les catégories dont le cache contient les fileId demandés passent en premier (tri stable).
     const orderedCategories = Object.keys(plans).sort((a, b) => categoriesWithRequestedFileIds.has(b) - categoriesWithRequestedFileIds.has(a));
     for (const category of orderedCategories) {
+        reading?.check(iframe);
+        reading?.progress(category);
         const plan = plans[category];
         const categorySelectors = SELECTORS.categories[category];
 
@@ -552,11 +558,21 @@ async function recoverData({
         const isAlreadyLoaded = isCategoryLoaded(iframe, category);
         if (categorySelectors.button && !isAlreadyLoaded) {
             const button = iframeDocument.querySelector(categorySelectors.button);
+            if (reading && (!button || button.disabled || button.hidden)) {
+                reading.missing(category);
+                continue;
+            }
             if (button) {
                 console.log(`[dataScrapper] Bouton cliqué pour la catégorie : ${category}`, button);
                 button.click();
                 await loadingIsComplete(iframe, `chargement UI après clic catégorie ${category}`);
-                await categoryLoadingComplete(iframe, category);
+                reading?.check(iframe);
+                await categoryLoadingComplete(iframe, category, reading ? 60 : 200);
+                reading?.check(iframe);
+                if (reading && !isCategoryLoaded(iframe, category)) {
+                    reading.missing(category);
+                    continue;
+                }
                 console.log(`[dataScrapper] Données chargées pour la catégorie : ${category}`);
             } else {
                 console.warn(`[dataScrapper] Bouton introuvable pour la catégorie : ${category}`);
@@ -575,7 +591,8 @@ async function recoverData({
         // car Weda revient souvent à une vue partielle après changement de catégorie. Il peut
         // être inhibé par rapport au fullPage demandé si la partie "extra" est déjà en cache
         // (voir resolveCategoryCachePlan).
-        if (effectiveFullPage) {
+        if (effectiveFullPage && (!reading || (plan.isDaily &&
+            iframe.contentDocument.querySelector('#HistoriqueUCForm1_LinkButtonSuiteWeda')))) {
             iframeDocument = iframe.contentDocument || iframe.contentWindow.document;
             await loadFullPage(iframeDocument);
             console.log(`[dataScrapper] Page complète chargée pour la catégorie : ${category}`);
@@ -584,7 +601,21 @@ async function recoverData({
 
         // Le document peut être remplacé après un postback ASP.NET : on le relit juste avant le parse.
         iframeDocument = iframe.contentDocument || iframe.contentWindow.document;
-        const freshData = recoverMainViewData(iframeDocument, categorySelectors, includeLegacy, category, verbosity);
+        reading?.check(iframe);
+        if (reading && (!iframeDocument.querySelector(categorySelectors.mainContainer)
+            || (categorySelectors.button && !isCategoryLoaded(iframe, category)))) {
+            reading.missing(category);
+            continue;
+        }
+        let freshData;
+        try {
+            freshData = recoverMainViewData(iframeDocument, categorySelectors, includeLegacy, category, verbosity);
+        } catch (error) {
+            if (!reading) throw error;
+            reading.missing(category);
+            continue;
+        }
+        reading?.observe?.(iframeDocument, freshData, category);
 
         // Résolution des fileId demandés présents dans cette catégorie, pendant qu'elle est encore
         // affichée dans l'iframe (voir resolveAttachmentUrls : nécessite que le lien soit dans le DOM).
@@ -615,7 +646,7 @@ async function recoverData({
     // Persistance du cache sessionStorage si des données ont été rafraîchies. Avant l'injection
     // ci-dessous, car les entrées de `data` sont partagées avec le cache : le champ url
     // (propre à cet appel) ne doit pas y être persisté.
-    if (patientId && cacheChanged) {
+    if (!reading && patientId && cacheChanged) {
         writeDataScrapperCache(patientId, cache);
     }
 
@@ -631,7 +662,7 @@ async function recoverData({
     // Nettoyage : supprimer l'iframe si on n'est pas en mode debug
     if (iframe && !debug) { iframe.remove(); }
 
-    console.log('[dataScrapper] Données récupérées pour les catégories :', Object.keys(data), data);
+    if (!reading) console.log('[dataScrapper] Données récupérées pour les catégories :', Object.keys(data), data);
 
     return await excludeAIGeneratedFields(data);
 }
@@ -918,7 +949,7 @@ function isCategoryLoaded(iframe, category) {
     return !!(titleElement && titleElement.textContent.includes(categorySelectors.loadedCheck));
 }
 
-async function categoryLoadingComplete(iframe, category) {
+async function categoryLoadingComplete(iframe, category, retries = 200) {
     const categorySelectors = SELECTORS.categories[category];
     console.log(`[dataScrapper] Attente du chargement de la catégorie ${category}`, `de loadedCheck : ${categorySelectors?.loadedCheck}`);
     if (!categorySelectors) {
@@ -927,7 +958,7 @@ async function categoryLoadingComplete(iframe, category) {
     }
 
     const chargee = await waitUntil(() => isCategoryLoaded(iframe, category), {
-        maxRetry: 200, // 200 * 50ms = 10s max
+        maxRetry: retries,
         label: `chargement de la catégorie ${category}`,
     });
     if (chargee) {
@@ -943,6 +974,7 @@ async function categoryLoadingComplete(iframe, category) {
  */
 function chartsLoadedCheck(iframe) {
     const mainContainer = iframe.contentDocument.querySelector(SELECTORS.categories.charts.mainContainer);
+    if (mainContainer?.querySelector('.suivicollection')) return true;
     const nestedIframe = mainContainer?.querySelector('iframe');
     const nestedDoc = nestedIframe?.contentDocument || nestedIframe?.contentWindow?.document;
     return !!nestedDoc?.querySelector('.suivicollection');
