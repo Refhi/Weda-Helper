@@ -98,6 +98,36 @@ function injectChatWidgetStyles() {
             user-select: none;
             touch-action: none;
         }
+        #wedaHelper-copilot-resize { display: none; }
+        #wedaHelper-chat-window.with-copilot #wedaHelper-copilot-resize {
+            display: block;
+            position: absolute;
+            inset: 0 auto 0 0;
+            width: 10px;
+            z-index: 3;
+            touch-action: none;
+            user-select: none;
+            cursor: ew-resize;
+        }
+        #wedaHelper-copilot-resize::before {
+            content: '';
+            position: absolute;
+            left: 2px;
+            top: 68px;
+            width: 4px;
+            height: 36px;
+            border-radius: 3px;
+            background: #83b3a8;
+        }
+        #wedaHelper-copilot-resize:is(:hover, :focus-visible, :active) {
+            outline: none;
+            box-shadow: inset 3px 0 #087960;
+            background: #10a37f18;
+        }
+        #wedaHelper-copilot-resize:is(:hover, :focus-visible, :active)::before { background: #087960; }
+        #wedaHelper-chat-window.with-copilot #wedaHelper-input-wrapper { min-width: 0; }
+        #wedaHelper-chat-window.copilot-narrow #wedaHelper-header-model { display: none; }
+        #wedaHelper-chat-window.with-copilot { min-width: 0; max-width: calc(100% - 32px); }
         #wedaHelper-close-chat { background: none; border: none; color: white; cursor: pointer; font-size: 20px; }
         #wedaHelper-info-chat {
             background: white;
@@ -517,6 +547,8 @@ function injectChatWidgetStyles() {
             pointer-events: none;
         }
         #wedaHelper-chat-shortcuts.open { display: flex; }
+        /* Réserver le bord gauche au glissement, y compris devant les raccourcis. */
+        #wedaHelper-chat-shortcuts:has(+ #wedaHelper-chat-window.with-copilot) { transform: translateX(-50%); }
         #wedaHelper-chat-shortcuts button {
             pointer-events: auto;
             width: 32px;
@@ -551,6 +583,9 @@ function createChatWidgetElement() {
     widget.innerHTML = `
         <div id="wedaHelper-chat-shortcuts"></div>
         <div id="wedaHelper-chat-window">
+            <div id="wedaHelper-copilot-resize" role="separator" aria-orientation="vertical" tabindex="0"
+                aria-label="Largeur du volet Copilote" aria-controls="wedaHelper-chat-window"
+                title="Glisser pour ajuster la largeur du volet. Double-cliquer pour rétablir la largeur initiale."></div>
             <div id="wedaHelper-chat-header">
                 <div style="display:flex;align-items:center;"><span id="wedaHelper-header-title">Assistant Local (Beta)</span>
                 <button id="wedaHelper-profile-toggle" type="button" role="switch" title="Basculer entre le serveur/modèle 1 et 2"><span class="knob">1</span></button>
