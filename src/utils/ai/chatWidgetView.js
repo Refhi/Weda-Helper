@@ -34,6 +34,21 @@ function injectChatWidgetStyles() {
             position: relative;
             touch-action: none;
         }
+        #wedaHelper-copilot dialog[open] {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin: auto;
+            width: min(940px, 90vw);
+            height: 86vh;
+            border: 0;
+            border-radius: 10px;
+            color: #233437;
+        }
+        #wedaHelper-copilot dialog::backdrop { background: #15243166; }
+        #wedaHelper-copilot dialog textarea { flex: 1; padding: 12px; font: 14px/1.45 monospace; resize: none; }
+        #wedaHelper-copilot [role=alert] { color: #ae1829; }
+        #wedaHelper-copilot [role=alert]:empty { display: none; }
         #wedaHelper-chat-toggle:hover { transform: scale(1.05); }
         #wedaHelper-chat-toggle .wedaHelper-chat-toggle-main {
             position: absolute;
