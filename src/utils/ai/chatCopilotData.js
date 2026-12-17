@@ -2,7 +2,7 @@
  * Lecture surveillée de l'historique, commune au lancement automatique et à « Analyser ».
  * Les références Weda et le texte des pièces restent en mémoire le temps de la requête.
  */
-async function collectCopilotDossier({ patientId, signal, stillCurrent, progress, category, fileId, mount, interval }) {
+async function collectCopilotDossier({ patientId, signal, stillCurrent, progress, category, fileId, mount, interval, view }) {
     const labels = {
         etatCivil: "Âge et civilité", antecedents: "Antécédents", resultatsExamens: "Examens et biologie",
         courriers: "Courriers", consultations: "Consultations", vaccins: "Vaccins", arretsTravail: "Arrêts de travail",
@@ -45,7 +45,7 @@ async function collectCopilotDossier({ patientId, signal, stillCurrent, progress
     let data;
     try {
         data = await recoverData({
-            patientId, categories: category ? [category] : interval?.categories || Object.keys(labels),
+            patientId, categories: category ? [category] : view?.categories || interval?.categories || Object.keys(labels),
             fullPage: true, refreshMode: "fullRefresh", reading
         });
     } finally {
@@ -68,6 +68,7 @@ async function collectCopilotDossier({ patientId, signal, stillCurrent, progress
     const documents = attachments && (!category || fileId) ? await attachments.read(data, fileId) : null;
     check();
     if (category) return { age, civilite, data, links: attachments?.links, check };
+    if (view) return view.build({ data, missing, documents, check });
     const index = globalThis.createCopilotSourceIndex?.(age, civilite);
     const result = buildCopilotContext({ age, civilite, data, missing: [...missing], labels, documents, index });
     if (!result && interval && documents?.reperes) interval.incomplete = true;
