@@ -281,9 +281,10 @@ addTweak(vttFseUrl, '!RemoveLocalCompanionTPE', function () {
     waitForElement({
         selector: 'button',
         textContent: 'Sécuriser',
-        callback: function (element) {
-            console.log('bouton Sécuriser trouvé, je lui ajoute un écouteur de click');
-            element[0].addEventListener('click', tpesender);
+        triggerOnInit: true,
+        callback: function (elements) {
+            console.log('bouton(s) Sécuriser trouvé(s), j\'ajoute un écouteur de click');
+            elements.forEach(button => button.addEventListener('click', tpesender));
         }
     });
 });

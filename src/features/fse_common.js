@@ -74,13 +74,18 @@ function estMTdeclareOuReferent(userName) {
  * Surveille les boutons de sécurisation et facturation pour déclencher l'envoi TPE.
  */
 async function tpesender() {
-    let modeReglement = document.querySelector("vz-facturation select").value;
+    // Sans le sélecteur de mode de règlement (interface VTT), on ne peut pas filtrer : on envoie
+    let modeReglement = document.querySelector("vz-facturation select")?.value;
     let TPEOnlyForCB = await getOptionPromise('TPEOnlyForCB');
-    if (TPEOnlyForCB && modeReglement != "CB") {
+    if (TPEOnlyForCB && modeReglement && modeReglement != "CB") {
         return;
     }
     console.log('tpe_sender activé');
     var montantElement = document.querySelector('input[placeholder="Montant"]');
+    if (!montantElement) {
+        console.warn('tpe_sender : champ Montant introuvable, rien envoyé au TPE');
+        return;
+    }
     // extraire le montant de l'élément
     var amount = montantElement.value;
     // retirer la virgule de amount
