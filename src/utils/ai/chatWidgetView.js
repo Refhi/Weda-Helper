@@ -288,6 +288,86 @@ function injectChatWidgetStyles() {
         }
         #wedaHelper-copy-message-btn:hover,
         #wedaHelper-tool-result-btn:hover { background: #f0f0f0; }
+        #wedaHelper-copilot #wh-summary .source-link {
+            display: inline;
+            padding: 0;
+            margin: 0;
+            border: 0;
+            border-radius: 2px;
+            font: inherit;
+            color: inherit;
+            text-align: inherit;
+            background: transparent;
+            cursor: pointer;
+            text-decoration: underline solid #207567;
+            text-decoration-thickness: 1.5px;
+            text-underline-offset: 3px;
+        }
+        #wedaHelper-copilot #wh-summary .source-link:is(:hover, :focus-visible) {
+            color: #0e574a;
+            background: #d3eee7;
+            text-decoration-thickness: 2px;
+        }
+        #wedaHelper-copilot .browse-sources { margin: 0 0 5px; font-size: 12px; }
+        #wedaHelper-copilot dialog.wh-source-view::backdrop { background: #15243166; }
+        #wedaHelper-copilot dialog.wh-source-view[open] {
+            display: flex;
+            flex-direction: column;
+            margin: auto;
+            border-radius: 10px;
+            color: #233437;
+            width: min(660px, 94vw);
+            max-height: 92vh;
+            height: fit-content;
+            padding: 0;
+            gap: 0;
+            border: 1px solid #d5dfdc;
+            box-shadow: 0 10px 40px #102f3340;
+            background: white;
+            font: 14px/1.5 system-ui, sans-serif;
+            overflow: hidden;
+        }
+        #wedaHelper-copilot dialog.wh-source-view.with-document[open] {
+            width: min(1480px, 96vw);
+            height: 92vh;
+            max-width: 96vw;
+        }
+        #wedaHelper-copilot .wh-source-view header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 16px;
+            color: #245c50;
+            background: #f1f8f6;
+            border-bottom: 1px solid #dfece8;
+            font-weight: 600;
+            font-size: 16px;
+            overflow-wrap: anywhere;
+        }
+        #wedaHelper-copilot .wh-source-view header span { flex: 1 1 180px; }
+        #wedaHelper-copilot .wh-source-view .source-navigation {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+        }
+        #wedaHelper-copilot .source-navigation button:first-child { margin: 0; }
+        #wedaHelper-copilot .source-navigation .source-edit { background: #087960; color: white; }
+        #wedaHelper-copilot .source-navigation .source-edit:hover { background: #05604d; color: white; }
+        #wedaHelper-copilot .source-navigation [hidden] { display: none; }
+        #wedaHelper-copilot .wh-source-view .source-body {
+            overflow: auto;
+            padding: 16px 18px;
+            min-height: 0;
+        }
+        #wedaHelper-copilot .wh-source-view.with-document .source-body { flex: 1; padding: 0; overflow: hidden; }
+        #wedaHelper-copilot .wh-source-view .source-body iframe { width: 100%; height: 100%; border: 0; }
+        #wedaHelper-copilot .wh-source-view .source-body p { margin: 0 0 12px; }
+        #wedaHelper-copilot .wh-source-view input { font: inherit; width: 100%; padding: 7px; margin-bottom: 10px; border: 1px solid #b7d2ca; border-radius: 6px; box-sizing: border-box; }
+        #wedaHelper-copilot .wh-source-view .source-list { display: grid; gap: 5px; }
+        #wedaHelper-copilot .wh-source-view .source-choice { text-align: left; margin: 0; padding: 9px; }
         #wedaHelper-chat-messages .message.user {
             background: #10a37f;
             color: white;

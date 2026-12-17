@@ -68,6 +68,7 @@
         "src/utils/ai/compactDataForIA.js",
         "src/utils/ai/callableFunctions.js",
         "src/utils/ai/modelSpecificArgs.js",
+        "src/utils/ai/chatCopilotSources.js",
         "src/utils/ai/toolChainsDefinitions.js",
         "src/utils/ai/toolChains.js",
         "src/utils/ai/openAiClient.js",

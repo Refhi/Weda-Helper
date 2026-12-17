@@ -14,9 +14,10 @@
  * @param {string} url - URL à charger dans l'iframe
  * @param {boolean} [debug=false] - Si true, affiche l'iframe en plein écran pour faciliter le debug
  * @param {string} [iframeId='WedaHelperHiddenIframe'] - id à attribuer à l'iframe créée
+ * @param {HTMLElement} [parent] - Conteneur final pour éviter de recharger la page en déplaçant l’iframe.
  * @returns {Promise<HTMLIFrameElement>}
  */
-function createHiddenIframe(url, debug = false, iframeId = 'WedaHelperHiddenIframe') {
+function createHiddenIframe(url, debug = false, iframeId = 'WedaHelperHiddenIframe', parent = document.body) {
     return new Promise((resolve, reject) => {
         const iframe = document.createElement('iframe');
         if (debug) {
@@ -36,7 +37,7 @@ function createHiddenIframe(url, debug = false, iframeId = 'WedaHelperHiddenIfra
         iframe.id = iframeId;
         iframe.onload = () => resolve(iframe);
         iframe.onerror = err => reject(err);
-        document.body.appendChild(iframe);
+        parent.appendChild(iframe);
     });
 }
 

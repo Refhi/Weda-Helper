@@ -1221,6 +1221,11 @@ function estAntecedentLibre(element) {
  * @returns {Array<Object>} Liste des sections avec items structurés (sans doublons de données)
  */
 function parseAntecedents(container) {
+    return parseAntecedentsWithTargets(container);
+}
+
+// Correspondance temporaire pour rouvrir l’élément précis dans l’historique Weda.
+function parseAntecedentsWithTargets(container, targets) {
     const block = container.querySelector('.sc') || container;
     const children = Array.from(block.children);
 
@@ -1250,6 +1255,7 @@ function parseAntecedents(container) {
                 // Un antécédent libre est signalé par l'icône "Non pris en compte dans la sécurisation"
                 item.libre = estAntecedentLibre(child);
                 currentSection.items.push(item);
+                targets?.set(item, child);
             }
         }
     }
