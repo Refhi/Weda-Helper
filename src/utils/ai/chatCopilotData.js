@@ -19,7 +19,8 @@ async function collectCopilotDossier({ patientId, signal, stillCurrent, progress
                 || extractPatDkFromUrl(url.href) !== patientId) throw new Error("Historique non vérifié");
         }
     };
-    const attachments = globalThis.createCopilotAttachments?.({ patientId, check, signal, progress, labels });
+    const attachments = view?.attachments === false ? null
+        : globalThis.createCopilotAttachments?.({ patientId, check, signal, progress, labels });
     let history;
     const removeHistory = () => history?.remove();
     const reading = {
