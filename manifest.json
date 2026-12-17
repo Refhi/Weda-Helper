@@ -69,6 +69,7 @@
         "src/utils/ai/callableFunctions.js",
         "src/utils/ai/modelSpecificArgs.js",
         "src/utils/ai/toolChainsDefinitions.js",
+        "src/utils/ai/chatCopilotSince.js",
         "src/utils/ai/toolChains.js",
         "src/utils/ai/openAiClient.js",
         "src/utils/ai/pdfAttachmentHelper.js",

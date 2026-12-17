@@ -294,6 +294,58 @@ function injectChatWidgetStyles() {
             align-self: flex-end;
             border-bottom-right-radius: 5px;
         }
+        #wh-summary .period-review { margin-top: 9px; font-size: 13px; }
+        #wh-summary .period-review summary { cursor: pointer; font-weight: 600; color: #825110; }
+        #wh-summary:not([hidden]):has(.period-review) {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            grid-auto-rows: max-content;
+            align-content: start;
+        }
+        #wh-summary .outside-period { order: 1; }
+        #wh-summary:not(:has(.period-review[open])) .outside-period { display: none; }
+        #wedaHelper-copilot .copilot-period { margin-top: 7px; }
+        #wedaHelper-copilot .period-switch {
+            display: flex;
+            padding: 3px;
+            border-radius: 8px;
+            background: #eaf2ef;
+            gap: 3px;
+        }
+        #wedaHelper-copilot .period-switch button {
+            flex: 1 1 auto;
+            padding: 5px 6px;
+            font-size: 12px;
+            line-height: 1.25;
+            margin: 0;
+            color: #355d54;
+            background: transparent;
+            border-color: transparent;
+        }
+        #wedaHelper-copilot .period-switch button[aria-pressed="true"] {
+            background: white;
+            border-color: #b7d2ca;
+            color: #105544;
+            box-shadow: 0 1px 3px #174e4212;
+        }
+        #wedaHelper-copilot .period-filter:not([hidden]) {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 5px 9px;
+            margin-top: 6px;
+            color: #355b61;
+            font-size: 12px;
+        }
+        #wedaHelper-copilot .period-filter input {
+            font: inherit;
+            color: #214f44;
+            background: white;
+            border: 1px solid #b7d2ca;
+            border-radius: 5px;
+            padding: 3px 4px;
+        }
+        #wedaHelper-copilot .period-filter .period-auto { margin-left: auto; font-size: 12px; padding: 3px 7px; }
         #wedaHelper-chat-messages .message.bot {
             background: #ffffff;
             color: #333;
