@@ -18,7 +18,7 @@ function createCopilotAttachments({ patientId, check, signal, progress, labels }
         }
     }
 
-    async function read(data) {
+    async function read(data, selectedFileId) {
         // Un même document est souvent présent dans le courrier, le résultat et l'onglet Documents.
         // Alterner les rubriques pour éviter que les examens n'épuisent tout le quota.
         const lists = ["courriers", "resultatsExamens", "documents", "consultations", "arretsTravail"].map(category =>
@@ -36,31 +36,34 @@ function createCopilotAttachments({ patientId, check, signal, progress, labels }
         const limit = Number.isFinite(quota) ? Math.min(10, Math.max(0, Math.floor(quota))) : 0;
         const attachments = [];
         const deadline = Date.now() + 30000;
-        let tried = 0, incomplete = 0;
+        let tried = 0, incomplete = 0, noLink = 0, unreadable = 0, errors = 0;
         for (const [fileId, entry] of candidates) {
             check();
+            if (selectedFileId && String(fileId) !== selectedFileId) continue;
             if (tried >= limit || Date.now() >= deadline) break;
-            if (!links.has(fileId)) continue;
+            if (!links.has(fileId)) { noLink++; continue; }
             progress("Lecture des pièces jointes · " + (++tried) + "/" + Math.min(limit, candidates.size));
             try {
                 const result = await readCopilotAttachment(links.get(fileId), patientId, check, signal);
                 check();
                 if (result?.text?.trim()) {
-                    attachments.push({ date: entry.date, source: labels[entry.category], description: entry.item.description,
+                    attachments.push({ fileId: String(fileId), group: entry.category, date: entry.date,
+                        source: labels[entry.category], description: entry.item.description,
                         texte: result.text, ...(result.partial && {lecturePartielle:true}) });
                     if (result.partial) incomplete++;
-                }
-            } catch { check(); } // Une pièce illisible ne bloque pas la synthèse du reste du dossier.
+                } else unreadable++;
+            } catch { check(); errors++; } // Une pièce illisible ne bloque pas la synthèse du reste du dossier.
         }
         check();
         const cleaned = await excludeAIGeneratedFields({ piecesJointes: attachments });
         check();
         data.piecesJointes = cleaned.piecesJointes.filter(item => item.texte);
         const count = data.piecesJointes.length;
-        return { lus: count, reperes: candidates.size, partiels: incomplete };
+        return { lus: count, reperes: candidates.size, partiels: incomplete, noLink, unreadable, errors,
+            notTried: candidates.size - tried - noLink, readCount: attachments.length };
     }
 
-    return { observe, read };
+    return { observe, read, links };
 }
 
 /** Lecteurs de Weda Helper, sans clic dans le dossier ni fenêtre de visualisation au premier plan. */
