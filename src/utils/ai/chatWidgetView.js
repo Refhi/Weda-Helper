@@ -391,6 +391,7 @@ function injectChatWidgetStyles() {
             padding-left: 18px;
         }
         #wedaHelper-chat-form {
+            container: chat-form / inline-size;
             display: flex;
             flex-direction: column;
             padding: 15px;
@@ -434,6 +435,8 @@ function injectChatWidgetStyles() {
         .wedaHelper-attachment-chip button:hover { color: #b3261e; }
         #wedaHelper-chat-input-row {
             display: flex;
+            flex-wrap: wrap;
+            row-gap: 8px;
         }
         #wedaHelper-attach-file {
             background: #f0f0f0;
@@ -449,7 +452,8 @@ function injectChatWidgetStyles() {
         #wedaHelper-attach-file:hover { background: #e5e5e5; }
         #wedaHelper-input-wrapper {
             position: relative;
-            flex-grow: 1;
+            flex: 1 1 0;
+            min-width: 0;
         }
         #wedaHelper-input-resize-handle {
             position: absolute;
@@ -507,32 +511,43 @@ function injectChatWidgetStyles() {
         }
         #wedaHelper-chat-stop:hover { background: #c23f3f; }
         #wedaHelper-chat-stop.visible { display: block; }
+        /* Les raccourcis restent dans la barre de saisie, même quand le volet se déplace. */
+        #wedaHelper-chat-shortcuts.open:empty { display: none; }
         #wedaHelper-chat-shortcuts {
-            position: fixed;
             display: none;
-            flex-direction: column;
-            align-items: center;
-            gap: 8px;
-            z-index: 9998;
-            pointer-events: none;
+            flex: 0 0 100%;
+            flex-wrap: wrap;
+            align-self: center;
+            gap: 4px;
+        }
+        /* Une ou deux colonnes à côté du trombone quand il reste assez de place pour écrire. */
+        @container chat-form (min-width: 320px) {
+            #wedaHelper-chat-shortcuts.open:not(:empty):not(:has(button:nth-child(5))) {
+                display: grid;
+                grid-auto-flow: column;
+                flex-basis: auto;
+                margin-right: 8px;
+            }
+            #wedaHelper-chat-shortcuts:has(button:nth-child(2)) {
+                grid-template-rows: repeat(2, 26px);
+            }
         }
         #wedaHelper-chat-shortcuts.open { display: flex; }
         #wedaHelper-chat-shortcuts button {
-            pointer-events: auto;
-            width: 32px;
-            height: 32px;
-            min-width: 32px;
+            box-sizing: border-box;
+            width: 26px;
+            height: 26px;
+            min-width: 26px;
             border-radius: 50%;
-            background: #10a37f;
+            background: #22765f;
             color: white;
-            border: 2px solid #ffffff;
-            box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+            border: 0;
             font-size: 13px;
             font-weight: bold;
             cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
+            display: grid;
+            place-items: center;
+            margin: 0;
             padding: 0;
         }
         #wedaHelper-chat-shortcuts button:hover { background: #0d8c6d; }
@@ -549,7 +564,6 @@ function createChatWidgetElement() {
     const widget = document.createElement('div');
     widget.id = 'wedaHelper-chat-widget';
     widget.innerHTML = `
-        <div id="wedaHelper-chat-shortcuts"></div>
         <div id="wedaHelper-chat-window">
             <div id="wedaHelper-chat-header">
                 <div style="display:flex;align-items:center;"><span id="wedaHelper-header-title">Assistant Local (Beta)</span>
@@ -567,6 +581,7 @@ function createChatWidgetElement() {
             <form id="wedaHelper-chat-form">
                 <div id="wedaHelper-attachments-preview"></div>
                 <div id="wedaHelper-chat-input-row">
+                    <div id="wedaHelper-chat-shortcuts" role="group" aria-label="Raccourcis de prompts du chat"></div>
                     <input type="file" id="wedaHelper-file-input" accept=".pdf,.txt,.md,.csv,.log,.json,image/*" multiple style="display:none;">
                     <button type="button" id="wedaHelper-attach-file" title="Joindre un ou plusieurs fichiers (PDF, texte, image)">📎</button>
                     <div id="wedaHelper-input-wrapper">

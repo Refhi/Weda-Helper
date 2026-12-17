@@ -510,36 +510,6 @@ async function addAIChatClient() {
     }
 
     /**
-     * Positionne la colonne de raccourcis à cheval du bord gauche de la fenêtre de chat (moitié dans,
-     * moitié dehors), verticalement centrée : appelée en boucle (requestAnimationFrame) tant que le
-     * chat est ouvert, pour suivre le déplacement/redimensionnement de la fenêtre sans dupliquer sa
-     * logique de drag/resize.
-     */
-    function syncShortcutsPanelPosition() {
-        const rect = chatWindow.getBoundingClientRect();
-        const buttonWidth = 32;
-        shortcutsPanel.style.left = `${Math.max(4, rect.left - buttonWidth / 2)}px`;
-        shortcutsPanel.style.top = `${rect.top}px`;
-        shortcutsPanel.style.right = 'auto';
-        shortcutsPanel.style.bottom = 'auto';
-        shortcutsPanel.style.height = `${rect.height}px`;
-        shortcutsPanel.style.justifyContent = 'center';
-    }
-
-    let shortcutsSyncRafId = null;
-    function startShortcutsSyncLoop() {
-        function loop() {
-            syncShortcutsPanelPosition();
-            shortcutsSyncRafId = requestAnimationFrame(loop);
-        }
-        loop();
-    }
-    function stopShortcutsSyncLoop() {
-        if (shortcutsSyncRafId) cancelAnimationFrame(shortcutsSyncRafId);
-        shortcutsSyncRafId = null;
-    }
-
-    /**
      * Construit les boutons ronds de raccourcis à partir des 10 prompts paramétrés dans les options
      * (@see aiParams.promptShortcuts, réglages "IAassistantPromptShortcut0" à "9"). Un bouton affiche
      * juste son numéro au repos, le texte complet du prompt dans un panneau d'information au survol
@@ -553,10 +523,11 @@ async function addAIChatClient() {
             const button = document.createElement('button');
             button.type = 'button';
             button.textContent = String(index);
+            button.setAttribute("aria-label", "Envoyer le prompt " + index);
             // Recharge le texte au survol plutôt que de fermer sur la valeur capturée au rendu,
             // pour refléter un raccourci modifié entre-temps depuis un autre onglet/les options.
             let shortcutText = promptText;
-            const shortcutHover = attachHoverInfo(button, { content: () => shortcutText, placement: 'right', maxWidth: '260px' });
+            const shortcutHover = attachHoverInfo(button, { content: () => shortcutText, placement: "top", maxWidth: "260px" });
             button.addEventListener('mouseenter', async () => {
                 const { promptShortcuts: freshShortcuts } = await getAiParams();
                 shortcutText = freshShortcuts?.[index] ?? promptText;
@@ -598,12 +569,10 @@ async function addAIChatClient() {
             chatToggle.style.display = 'none';
             chatInput.focus();
             shortcutsPanel.classList.add('open');
-            startShortcutsSyncLoop();
         } else {
             chatWindow.classList.remove('open');
             chatToggle.style.display = 'flex';
             shortcutsPanel.classList.remove('open');
-            stopShortcutsSyncLoop();
         }
     }
 
