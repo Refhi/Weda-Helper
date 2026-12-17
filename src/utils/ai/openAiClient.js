@@ -403,7 +403,7 @@ async function openAiClient({
 
         let responseMessage;
 
-        if (effectiveStream) {
+        if (effectiveStream && typeof data?.getReader === "function") {
             // Si aucun callback n'est fourni, on renvoie le ReadableStream brut pour un traitement manuel par l'appelant
             if (!onChunk) {
                 return data;
@@ -418,6 +418,7 @@ async function openAiClient({
             }
             responseMessage = data.choices[0].message;
             const finishReason = data.choices[0].finish_reason;
+            onChunk?.({ finishReason, reasoningDelta: responseMessage.reasoning_content || responseMessage.reasoning });
             if (finishReason === 'length') {
                 console.warn('[openAiClient] Le modèle a été interrompu par la limite de tokens (max_tokens atteint) avant de terminer sa réponse.');
             }
@@ -743,7 +744,7 @@ async function fetchChatCompletion(requestBody, apiUrl, signal, apiKey) {
         throw new Error(errorMessage);
     }
 
-    if (requestBody.stream) {
+    if (requestBody.stream && !response.headers.get("content-type")?.includes("application/json")) {
         return response.body; // Retourne un ReadableStream à traiter par l'appelant
     }
 
