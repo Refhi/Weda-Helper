@@ -446,6 +446,42 @@ function injectChatWidgetStyles() {
             cursor: pointer;
             font-size: 16px;
         }
+        #wh-summary .follow-panel { margin-top: 6px; font-size: 13px; color: #233437; }
+        #wh-summary .follow-caption { color: #19584a; font-weight: 700; font-size: 15px; }
+        #wh-summary .follow-scope { margin: 3px 0 7px; color: #546571; font-size: 12px; }
+        #wh-summary .follow-scope summary { color: #126551; cursor: pointer; }
+        #wh-summary .follow-scope p { margin: 6px 0; }
+        #wh-summary .follow-filters { display: flex; flex-wrap: wrap; gap: 5px; }
+        #wh-summary .follow-filters button { margin: 0; padding: 4px 8px; font-size: 12px; }
+        #wh-summary .follow-filters button[aria-pressed=true] { color: white; background: #186c58; border-color: #186c58; }
+        #wh-summary .follow-help { margin: 7px 0; color: #546571; font-size: 12px; }
+        #wh-summary .follow-item {
+            padding: 8px 10px;
+            margin: 7px 0;
+            border: 1px solid #dfe6e4;
+            border-left: 3px solid #ad7527;
+            border-radius: 6px;
+            background: #fff;
+        }
+        #wh-summary .follow-item[data-status=result] { border-left-color: #28775f; }
+        #wh-summary .follow-item[data-status=check] { border-left-color: #486f9c; }
+        #wh-summary .follow-heading, #wh-summary .follow-links { display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; }
+        #wh-summary .follow-heading { justify-content: space-between; font-size: 14px; }
+        #wh-summary .follow-heading span { font-size: 11px; font-weight: 600; color: #865512; background: #fff3dc; padding: 2px 6px; border-radius: 4px; }
+        #wh-summary [data-status=result] .follow-heading span { background: #e5f4ed; color: #17684d; }
+        #wh-summary [data-status=check] .follow-heading span { background: #eaf2fe; color: #30588b; }
+        #wh-summary .follow-links { margin: 3px 0; }
+        #wh-summary button.follow-link {
+            margin: 0;
+            padding: 2px 0;
+            font-size: 12px;
+            text-decoration: underline;
+            text-underline-offset: 3px;
+            color: #146652;
+            border: 0;
+        }
+        #wh-summary .follow-note, #wh-summary .follow-delay { font-size: 12px; color: #52616b; }
+        #wh-summary .follow-delay { color: #344a4d; margin-top: 3px; }
         #wedaHelper-attach-file:hover { background: #e5e5e5; }
         #wedaHelper-input-wrapper {
             position: relative;
