@@ -290,7 +290,7 @@ addTweak(vttFseUrl, 'TweakFSECreation', function tweakFSECarteVitaleVtt() {
     async function lireCarteVitale() {
         if (carteVitaleLue) return;
         carteVitaleLue = true;
-        await sleep(200); // laisse le temps au système de se stabiliser
+        await sleep(500); // laisse le temps au système de se stabiliser
         clickCarteVitale(); // cf. keyCommands.js, clique sur [mattooltip="Lire la Carte Vitale"]
         selectPatientFromCV();
     }
@@ -328,6 +328,82 @@ addTweak(vttFseUrl, 'TweakFSECreation', function tweakFSECarteVitaleVtt() {
         justOnce: true,
         triggerOnInit: true,
         callback: lireCarteVitale
+    });
+});
+
+/**
+ * Boutons FSE dégradée et téléconsultation, ajoutés dans la fenêtre de lecture de la carte vitale
+ * (mat-dialog > vtt-lecture-cv), à côté du lien « Lire la carte vitale ».
+ * Le clic ferme la fenêtre, ouvre les empreintes (icône fingerprint) puis clique sur « Dégradé » / « Téléconsultation ».
+ */
+addTweak(vttFseUrl, 'TweakFSECreation', function tweakFSEVariantButtonsVtt() {
+    function startFSEsansCV(type) {
+        const closeButton = document.querySelector('a[title="Fermer cette fenêtre"]');
+        if (closeButton) {
+            closeButton.click();
+            recordMetrics({ clicks: 1, drags: 1 });
+        }
+        // Ouvre la définition d'un bénéficiaire via l'icône "Empreintes cartes Vitale"
+        const fingerprint = document.querySelector('vtt-empreintes-icon a');
+        if (!fingerprint) {
+            console.warn('[fse_vtt] icône empreintes introuvable');
+            return;
+        }
+        fingerprint.click();
+        recordMetrics({ clicks: 1, drags: 1 });
+        // Bouton "Dégradé" / "Téléconsultation" de la fenêtre "Définition d'un bénéficiaire"
+        waitForElement({
+            selector: 'mat-dialog-container button',
+            textContent: type,
+            justOnce: true,
+            callback: function (elements) {
+                setTimeout(function () {
+                    elements[0].click();
+                    recordMetrics({ clicks: 1, drags: 1 });
+                }, 200); // un clic trop précoce semble avoir des effets de bord
+                // Puis clique sur le bouton "Adri"
+                setTimeout(function () {
+                    const adriElement = document.querySelector('img[src="/Images/adri.png"]');
+                    if (adriElement) {
+                        adriElement.click();
+                        recordMetrics({ clicks: 1, drags: 1 });
+                    }
+                }, 3000);
+            }
+        });
+    }
+
+    waitForElement({
+        selector: 'vtt-lecture-cv a[title="Relance une lecture de la carte vitale"]',
+        justOnce: false,
+        triggerOnInit: true,
+        callback: function (elements) {
+            const lireCarteVitaleElement = elements[0];
+            if (document.getElementById('targetValider') || document.getElementById('targetAnnuler')) return;
+
+            const commonStyle = {
+                backgroundColor: 'rgba(0, 0, 0, 0.32)',
+                color: 'white',
+                border: 'none',
+                padding: '8px 16px',
+                margin: '0 4px',
+                borderRadius: '4px',
+                cursor: 'pointer',
+                transition: 'background-color 0.3s ease'
+            };
+            const makeButton = (id, text, type) => {
+                const button = document.createElement('button');
+                button.id = id;
+                button.type = 'button';
+                button.classList.add('boutonCustonWH');
+                button.textContent = text;
+                Object.assign(button.style, commonStyle);
+                button.onclick = () => startFSEsansCV(type);
+                return button;
+            };
+            lireCarteVitaleElement.parentNode.insertBefore(makeButton('targetAnnuler', 'FSE Teleconsultation', 'Téléconsultation'), lireCarteVitaleElement);
+            lireCarteVitaleElement.parentNode.insertBefore(makeButton('targetValider', 'FSE dégradée', 'Dégradé'), lireCarteVitaleElement);
+        }
     });
 });
 
