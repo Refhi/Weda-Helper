@@ -1,0 +1,290 @@
+/**
+ * @file fse_vtt.js
+ * @description Fonctionnalités pour la nouvelle page de facturation /vtt/fse.aspx.
+ * Code repris à l'identique de fse.js (ancienne page /vitalzen/fse.aspx) :
+ * - Raccourcis n/o (accident causé par un tiers, ALD...) et t/c/Entrée
+ * - Cotations par défaut
+ * - Envoi du montant au TPE
+ *
+ * @requires fse_common.js (patientAgeInFSE, estMTdeclareOuReferent, tpesender)
+ */
+
+const vttFseUrl = '/vtt/fse.aspx';
+
+/**
+ * Gestion des raccourcis clavier n/o et des indices visuels pour les boutons radio
+ */
+addTweak(vttFseUrl, 'TweakFSECreation', function tweakFSENavigationNO() {
+    // Make a dictionnary with keystrokes and their corresponding actions
+    var index = {
+        'n': ['mat-radio-9-input', 'mat-radio-3-input'],
+        'o': ['mat-radio-8-input', 'mat-radio-2-input'],
+        't': ['mat-checkbox-1-input'],
+        'c': ['mat-checkbox-2-input'],
+        // add an entry for the enter key
+        'Enter': ['secure_FSE'],
+    }
+    var clue_index = {
+        'n': ['mat-radio-9', 'mat-radio-3'],
+        'o': ['mat-radio-8', 'mat-radio-2'],
+    }
+
+    // Vérifie si un bouton "oui" ou "non" est coché pour la question question_number
+    // Renvoie également true si la première question n'existe pas
+    function YesNoButtonChecked(question_number) {
+        var element1 = document.getElementById(index['n'][question_number]);
+        var element2 = document.getElementById(index['o'][question_number]);
+        // Si la première question n'existe pas, renvoie true
+        if (question_number == 0 && (!element1 || !element2)) {
+            return true;
+        }
+        // Sinon renvoie true si l'un des deux boutons est coché
+        if (element1.checked || element2.checked) {
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    // add a visual clue to the element with id element_id
+    function addVisualClue(element_id) {
+        var checkExist = setInterval(function () {
+            var radioButton = document.getElementById(element_id);
+            if (radioButton) {
+                clearInterval(checkExist); // Arrête de vérifier une fois que l'élément est trouvé
+                var labelContents = radioButton.getElementsByClassName('mat-radio-label-content');
+                console.log('labelContents', labelContents);
+                if (labelContents.length > 0) {
+                    var labelContent = labelContents[0];
+                    var text = labelContent.innerHTML;
+                    console.log('Texte à souligner', text);
+                    text = text.replace('N', '<span style="text-decoration: underline;">N</span>');
+                    text = text.replace('O', '<span style="text-decoration: underline;">O</span>');
+                    labelContent.innerHTML = text;
+                }
+            }
+        }, 100); // Vérifie l'existence de l'élément toutes les 100ms
+    }
+
+    function removeVisualClue(element_id) {
+        console.log('removeVisualClue', element_id);
+        var radioButton = document.getElementById(element_id);
+        if (radioButton) {
+            var labelContents = radioButton.getElementsByClassName('mat-radio-label-content');
+            console.log('labelContents', labelContents);
+            if (labelContents.length > 0) {
+                var labelContent = labelContents[0];
+                var text = labelContent.innerHTML;
+                console.log('Texte à de-souligner', text);
+                text = text.replace('<span style="text-decoration: underline;">N</span>', 'N');
+                text = text.replace('<span style="text-decoration: underline;">O</span>', 'O');
+                labelContent.innerHTML = text;
+            }
+        }
+    }
+
+    // Ajoute un indice visuel pour les touches "n" et "o"
+    // selon la présence ou non de la première question oui/non
+    let firstQuestionExist = document.getElementById('mat-radio-9-input');
+    if (firstQuestionExist) {
+        addVisualClue(clue_index['n'][0]);
+        addVisualClue(clue_index['o'][0]);
+    } else {
+        addVisualClue(clue_index['n'][1]);
+        addVisualClue(clue_index['o'][1]);
+    }
+
+    // Détecte les touches "n" et "o" et cochent les boutons correspondants
+    document.addEventListener('keydown', function (event) {
+        if (event.key in index) {
+            console.log('key pressed:', event.key);
+            var element = document.getElementById(index[event.key][0]);
+            if (event.key == 'n' || event.key == 'o') {
+                if (!YesNoButtonChecked(0)) {
+                    console.log('No button checked on first yes/no question');
+                    setTimeout(function () {
+                        addVisualClue(clue_index['n'][1]);
+                        addVisualClue(clue_index['o'][1]);
+                    }, 100);
+                    setTimeout(function () {
+                        removeVisualClue(clue_index['n'][0]);
+                        removeVisualClue(clue_index['o'][0]);
+                    }, 100);
+
+                } else if (YesNoButtonChecked(0) && !YesNoButtonChecked(1)) {
+                    element = document.getElementById(index[event.key][1]);
+                    console.log('A button is checked on first yes/no question but not the second one');
+                    setTimeout(function () {
+                        removeVisualClue(clue_index['n'][1]);
+                        removeVisualClue(clue_index['o'][1]);
+                    }, 100);
+                } else {
+                    console.log('Both yes/no questions have an answer');
+                }
+            }
+            console.log('element to act on is', element);
+
+            // Do nothing if the focus is in a text input field
+            let focusedElement = document.activeElement;
+            if (focusedElement && focusedElement.tagName.toLowerCase() === 'input' && focusedElement.type === 'text') {
+                console.log('Entrée clavier détectée dans un champ de texte, je ne fais rien');
+            } else {
+                if (element && element.type === 'radio') {
+                    console.log('trying to check element', element);
+                    element.checked = true;
+                    recordMetrics({ clicks: 1, drags: 1 });
+                    element.dispatchEvent(new Event('change'));
+                }
+                else if (element && element.type == 'checkbox' && !event.altKey) { //checked puis un event change ne fonctionnent pas sur une Checkbox donc on trigger un click()
+                    console.log('trying to click element', element);
+                    element.click();
+                    recordMetrics({ clicks: 1, drags: 1 });
+                }
+            }
+
+        }
+    });
+});
+
+/**
+ * Gestion des cotations par défaut en fonction des conditions (ALD, âge, téléconsultation, etc.)
+ */
+addTweak(vttFseUrl, 'defaultCotation', function tweakFSECotationDefaut() {
+    if (window.location.href.includes('Buffer=')) {
+        console.log('[defaultCotation] Buffer mode detected, skipping defaultCotation handling to avoid conflicts with other features like omnidoc facturation');
+        return;
+    }
+    let aDefaultCotationHasBeenApplied = false; // Flag pour éviter d'appliquer plusieurs cotations par défaut
+    function setDefaultValue() { // !! déclenche un rafraichissement partiel
+        // va parcourir dans l'ordre le tableau de conditions et appliquer la première qui est remplie
+        let conditionalCotations = [
+            {
+                condition: function () {
+                    let fseTypeElement = document.querySelector('vz-mode-teletrans > div, vtt-mode-teletrans > div');
+                    let isTeleconsultation = !!fseTypeElement && fseTypeElement.textContent.trim() === 'SV';
+                    return isTeleconsultation;
+                },
+                action: 'DéfautTC',
+                secondaryAction: function () {
+                    let teleconsultationElement = document.querySelector('option[value="VI"]');
+                    let menu = teleconsultationElement.parentElement;
+                    menu.value = 'VI';
+
+                    // Créez et déclenchez un événement 'change' sur le menu
+                    let changeEvent = new Event('change', { bubbles: true });
+                    menu.dispatchEvent(changeEvent);
+
+                    // Créez et déclenchez un événement 'input' sur le menu
+                    let inputEvent = new Event('input', { bubbles: true });
+                    menu.dispatchEvent(inputEvent);
+
+                    console.log('Teleconsultation sélectionnée');
+                }
+            },
+            {
+                condition: function () {
+                    let ageOK = patientAgeInFSE() >= 80;
+                    let isMT = estMTdeclareOuReferent(getConnectedDoctorName());
+                    return ageOK && !isMT
+                },
+                action: 'DéfautMOP'
+
+            },
+            {
+                condition: function () {
+                    let aldRadio = document.querySelector('#mat-radio-2-input');
+                    return !!aldRadio && aldRadio.checked;
+                },
+                action: 'DéfautALD'
+            },
+            {
+                condition: function () {
+                    // accident de travail
+                    // Chercher le menu contenant les choix possibles de type d'assurance
+                    // C'est le parent de l'élément contenant le texte "Accident du travail / Maladie professionnelle"
+                    let textToSearch = 'Accident du travail / Maladie professionnelle';
+                    let elements = document.querySelectorAll('.ng-star-inserted');
+                    let elementOptionAT = Array.from(elements).find(el => el.textContent === textToSearch);
+                    if (elementOptionAT) {
+                        let menu = elementOptionAT.parentElement;
+                        return menu.value === '41';
+                    }
+                },
+                action: 'DéfautALD'
+            },
+            {
+                condition: () => patientAgeInFSE() < 6,
+                action: 'DéfautPédia'
+            },
+            {
+                condition: function () {
+                    return true; // Cette condition sera toujours vraie pour la cotation "Défaut"
+                },
+                action: 'Défaut'
+            },
+        ];
+
+        // Définit la cotation par défaut
+        addTweak('*', 'defaultCotation', function () {
+            var elements = document.querySelectorAll('.flexRow.favoris.ng-star-inserted');
+            console.log('elements', elements);
+
+            for (let i = 0; i < conditionalCotations.length; i++) { // Loop dans le dico des cotations conditionnelles
+                if (conditionalCotations[i].condition()) {// Si la condition est remplie
+                    let action = conditionalCotations[i].action; // L'action c'est le nom du favori à appliquer
+                    // L'action secondaire est une fonction à exécuter après avoir cliqué sur le favori.
+                    // Par exemple, pour sélectionner le type de paiement "VI" pour les téléconsultations
+                    let secondaryAction = conditionalCotations[i].secondaryAction;
+                    // keyboard_arrow_right est nécessaire pour matcher le texte complet du favori qui contient ">" devant le nom
+                    let targetElement = Array.from(elements).find(el => el.textContent.trim() === 'keyboard_arrow_right' + action);
+                    if (targetElement) {
+                        // le gestionnaire de clic est sur le div .favorisName dans la page vtt
+                        (targetElement.querySelector('.favorisName') || targetElement).click();
+                        if (secondaryAction) {
+                            secondaryAction();
+                        }
+
+                        recordMetrics({ clicks: 1, drags: 1 });
+                        console.log('Cotation appliquée:', action);
+                        return; // Arrête la fonction après avoir appliqué une cotation
+                    } else if (action === 'Défaut') {
+                        console.log('Action "Défaut" spécifiée mais non trouvée parmi les éléments.');
+                        sendWedaNotifAllTabs({
+                            message: "\"cotation par défaut\" n\'est pas désactivé dans les options, mais aucune cotation favorite nommée \"Défaut\" n\'a été trouvé. Vous devez soit ajouter un favori nommé exactement \"Défaut\", soit désactiver l\'option `\"cotation par défaut\" dans les options de Weda-Helper. Vous pouvez également définir DéfautPédia et DéfautALD.",
+                            type: 'undefined',
+                            icon: 'error_outline'
+                        })
+                        return; // Arrête la fonction si "Défaut" est spécifié mais non trouvé
+                    }
+                }
+            }
+
+            // Si aucune condition n'est remplie, afficher un message d'erreur
+            console.log('Aucune condition remplie pour appliquer une cotation spécifique.');
+        });
+    }
+
+    // .ActesContainer est présent d'emblée : on applique la cotation dès que les favoris sont rendus
+    waitForElement({
+        selector: '.ActesContainer .flexRow.favoris',
+        justOnce: true,
+        callback: function () {
+            if (aDefaultCotationHasBeenApplied) return;
+            aDefaultCotationHasBeenApplied = true;
+            // petit délai pour laisser Angular finir de rendre toute la liste des favoris
+            setTimeout(setDefaultValue, 300);
+        }
+    });
+});
+
+// Envoie automatiquement le montant de la FSE au TPE lors de la validation de la FSE
+addTweak(vttFseUrl, '!RemoveLocalCompanionTPE', function () {
+    waitForElement({
+        selector: 'button',
+        textContent: 'Sécuriser',
+        callback: function (element) {
+            console.log('bouton Sécuriser trouvé, je lui ajoute un écouteur de click');
+            element[0].addEventListener('click', tpesender);
+        }
+    });
+});

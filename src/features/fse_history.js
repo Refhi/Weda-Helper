@@ -98,7 +98,7 @@ function showECGAlert() {
 
 }
 
-addTweak(['/vitalzen/fse.aspx','/FolderGestion/ReglementForm.aspx'], '*showBillingHistory', async function () {
+addTweak(['/vitalzen/fse.aspx', '/vtt/fse.aspx', '/FolderGestion/ReglementForm.aspx'], '*showBillingHistory', async function () {
     // Si l’option est désactivée, affiche un bouton simple pour déclencher tout de même l’affichage de l’historique des fse
     // sinon, fait l’affichage automatiquement
     const showBillingHistoryOption = await getOptionPromise('showBillingHistory');
