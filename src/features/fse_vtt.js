@@ -460,6 +460,30 @@ addTweak(vttFseUrl, 'autoSelectPatientCV', function () {
     });
 });
 
+// Validation automatique du PDF de la FSE dégradée en SCOR (bouton "Inclure" de la fenêtre d'aperçu, comme dans fse.js)
+addTweak(vttFseUrl, 'autoValidateSCOR', function () {
+    console.log('Activation de la validation automatique du PDF de la FSE dégradée en SCOR');
+    waitForElement({
+        selector: '.mat-dialog-actions button.mat-primary',
+        textContent: 'Inclure',
+        observerId: 'autoValidateSCOR',
+        callback: function (elements) {
+            // Pas de classe targetValider ici : elle n'est posée qu'ensuite (@see keyCommands.js).
+            const includeButton = elements[0];
+            // Délai pour qu'Angular ait fini de lier le clic du bouton
+            setTimeout(function () {
+                sendWedaNotif({
+                    message: "PDF de la FSE dégradée en SCOR validée automatiquement. Vous pouvez désactiver cette fonctionnalité si vous le souhaitez dans les options de Weda Helper.",
+                    type: 'success',
+                    icon: 'check_circle'
+                });
+                includeButton.click();
+                recordMetrics({ clicks: 1, drags: 1 });
+            }, 100);
+        }
+    });
+});
+
 // Envoie automatiquement le montant de la FSE au TPE lors de la validation de la FSE
 addTweak(vttFseUrl, '!RemoveLocalCompanionTPE', function () {
     waitForElement({
