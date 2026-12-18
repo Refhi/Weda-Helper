@@ -814,8 +814,11 @@ async function addAIChatClient() {
     }
 
     /** Termine l'état de génération courant : réactive le bouton d'envoi, masque le bouton Stop. */
-    function endActiveGeneration() {
+    function endActiveGeneration({ aborted = false } = {}) {
         activeGeneration = null;
+        // Les appelants en attente d'un tool call (@see checkAntecedentsAgainstDocument) sont prévenus que le modèle
+        // a fini sans l'appeler. Pas pour un arrêt (stop() préalable à une nouvelle demande : l'événement tardif viserait la nouvelle).
+        if (!aborted) document.dispatchEvent(new CustomEvent('wh-ai-generation-ended'));
         chatStopButton.classList.remove('visible');
         chatSubmitButton.style.display = '';
     }
@@ -1066,7 +1069,7 @@ async function addAIChatClient() {
                     gen.loadingMsg.textContent = message.content;
                 }
                 gen.loadingMsg.title = 'Génération interrompue par l’utilisateur';
-                endActiveGeneration();
+                endActiveGeneration({ aborted: true });
                 break;
             }
 

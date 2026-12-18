@@ -186,11 +186,21 @@ async function checkAntecedentsAgainstDocument(fullText, urlPDF = null, { messag
         const operations = await new Promise((resolve, reject) => {
             abortPendingAIWait = reject;
             pendingAntecedentsResolve = resolve;
-            setTimeout(() => {
+            // Abandonne l'attente, sauf si le résultat est déjà arrivé (le résolveur n'est alors plus le nôtre).
+            const abandonnerSiEnAttente = message => {
                 if (pendingAntecedentsResolve !== resolve) return;
                 pendingAntecedentsResolve = null;
-                reject(new Error("Délai dépassé en attendant l'appel de renseignerAntecedentsDiscordances"));
-            }, PDF_PARSER_AI_TIMEOUT_MS);
+                reject(new Error(message));
+            };
+            // Filet de sécurité : le modèle n'a jamais appelé la fonction.
+            setTimeout(() => abandonnerSiEnAttente("Délai dépassé en attendant l'appel de renseignerAntecedentsDiscordances"), PDF_PARSER_AI_TIMEOUT_MS);
+            // Fin de génération (@see discussionClient.js endActiveGeneration) : si la fonction n'a pas été appelée d'ici là
+            // (chaîne interrompue, modèle ayant répondu en texte), inutile d'attendre le délai complet. Les 3 s laissent
+            // le temps à un résultat d'outil encore en transit.
+            const DELAI_GRACE_FIN_GENERATION_MS = 3000;
+            document.addEventListener('wh-ai-generation-ended', () => {
+                setTimeout(() => abandonnerSiEnAttente("Génération terminée sans appel de renseignerAntecedentsDiscordances"), DELAI_GRACE_FIN_GENERATION_MS);
+            }, { once: true });
             sendToChatApi();
         });
         if (operations === 'erreur') console.warn('[pdfParserAIExtraction] Analyse des antécédents abandonnée (essais épuisés).');
