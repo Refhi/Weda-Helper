@@ -846,7 +846,7 @@ function returnQuickAccessConfig() {
      * ----------------------------------------------------------------------------------
      */
     const fseConfig = {
-        _urlPatterns: ['/vitalzen/fse.aspx'],
+        _urlPatterns: ['/vitalzen/fse.aspx', '/vtt/fse.aspx'],
         'amo_fse': {
             selector: '#mat-checkbox-1-input',
             onTap: 'clic'
@@ -879,18 +879,51 @@ function returnQuickAccessConfig() {
             }
         },
         'cotations': {
-            selector: 'vz-favoris-quick div',
+            selector: 'vz-favoris-quick div, vtt-favoris-quick div',
             inlineSubTooltips: true,
             subItems: function (element) {
                 return generateMultipleSelectorSubItems({
                     parentElement: element,
-                    selector: 'vz-favoris-quick > div > div.ng-star-inserted',
+                    selector: 'vz-favoris-quick > div > div.ng-star-inserted, vtt-favoris-quick > div > div.ng-star-inserted',
                     onTap: 'clic',
                 });
             }
         },
         'lecture_cps_fse': {
             selector: '[weda-test="vitalzen/cps/lire/button"]',
+            onTap: 'clic'
+        },
+        // ------------------ icônes du haut (page /vtt/fse.aspx) ------------------
+        'adri_fse': {
+            selector: 'vtt-lecture-cv-widget img[src*="adri"]',
+            onTap: 'clic'
+        },
+        'apcv_fse': {
+            selector: 'vtt-apcv-enabled > div',
+            onTap: 'clic'
+        },
+        'mode_teletrans_fse': {
+            selector: 'vtt-mode-teletrans > div',
+            onTap: 'clic'
+        },
+        'lecture_cv_fse': {
+            selector: 'vtt-lecture-cv-widget img[src*="vzvit"]',
+            onTap: 'clic'
+        },
+        'amc_button_fse': {
+            selector: 'vtt-amc-button .cartouche',
+            onTap: 'clic'
+        },
+        'empreintes_fse': {
+            selector: 'vtt-empreintes-icon a',
+            onTap: 'clic'
+        },
+        'config_pyxvital_fse': {
+            selector: 'vtt-widget-pyxvital-configuration a',
+            onTap: 'clic'
+        },
+        'import_mutuelles_fse': {
+            selector: 'vtt-mutuelles-upload-icon mat-icon',
             onTap: 'clic'
         }
     };
@@ -901,13 +934,13 @@ function returnQuickAccessConfig() {
         
         // Si l'élément n'existe pas, retourner une config vide (ou avec juste _urlPatterns)
         if (!actesListElement) {
-            return { _urlPatterns: ['/vitalzen/fse.aspx'] };
+            return { _urlPatterns: ['/vitalzen/fse.aspx', '/vtt/fse.aspx'] };
         }
         
         // Générer les items directement au premier niveau
         const items = generateMultipleSelectorSubItems({
             parentElement: actesListElement,
-            selector: 'vz-actes > table > tr',
+            selector: 'vz-actes > table > tr, vtt-actes > table > tr',
             inlineSubTooltips: true,
             keyPrefix: 'cotation_appliquee',
             subItems: function (vzActesElement) {
@@ -935,7 +968,7 @@ function returnQuickAccessConfig() {
         });
         
         return {
-            _urlPatterns: ['/vitalzen/fse.aspx'],
+            _urlPatterns: ['/vitalzen/fse.aspx', '/vtt/fse.aspx'],
             ...items
         };
     }
