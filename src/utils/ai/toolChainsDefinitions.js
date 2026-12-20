@@ -66,7 +66,8 @@ const toolChains = (() => {
         ctx.codesValides ??= new Set();
         ctx.termesRecherches ??= new Set();
         ctx.rechercheCim10Faite = true;
-        termes.forEach(terme => ctx.termesRecherches.add(normaliserTerme(terme)));
+        ctx.termesOriginaux ??= new Set();
+        termes.forEach(terme => { ctx.termesRecherches.add(normaliserTerme(terme)); ctx.termesOriginaux.add(terme); });
         const lignes = Array.isArray(res) ? res.flatMap(r => r.resultats ?? r) : [];
         lignes.forEach(ligne => ligne.code && ctx.codesValides.add(ligne.code));
     }
@@ -113,9 +114,86 @@ const toolChains = (() => {
         return `data.onglet obligatoire, libellé exact parmi les onglets compatibles avec ce type d'ajout : ${JSON.stringify(compatibles.map(o => o.titre))}. Choisis le plus adapté`;
     }
 
+    /** Distance d'édition (Levenshtein) entre deux courtes chaînes. */
+    function distanceEdition(a, b) {
+        let precedent = Array.from({ length: b.length + 1 }, (_, j) => j);
+        for (let i = 1; i <= a.length; i++) {
+            const courant = [i];
+            for (let j = 1; j <= b.length; j++) {
+                courant[j] = Math.min(precedent[j] + 1, courant[j - 1] + 1, precedent[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+            }
+            precedent = courant;
+        }
+        return precedent[b.length];
+    }
+
+    function normaliserLibelle(texte) {
+        return normaliserTerme(texte).replace(/[^a-z0-9]+/g, ' ').trim();
+    }
+
+    /**
+     * Groupe de candidats CIM-10 (un par terme recherché) auquel se rapporte un `nom` : le terme lui-même, ou, à défaut, l'unique terme
+     * recherché contenu dans `nom` (sans parenthèses) : un petit modèle recopie souvent un libellé enrichi (« Antécédent familial :
+     * Asthme (Mère) » pour le terme « asthme »). Aucun groupe si plusieurs conviennent.
+     */
+    function trouverGroupeCandidats(groupes, nom) {
+        const termeDe = g => normaliserLibelle(g.terme ?? g.titre);
+        const complet = normaliserLibelle(nom);
+        const exact = groupes.find(g => termeDe(g) === complet);
+        if (exact) return exact;
+        const sansParentheses = normaliserLibelle(String(nom ?? '').replace(/\([^)]*\)/g, ''));
+        if (!sansParentheses) return null;
+        const proches = groupes.filter(g => termeDe(g) && (sansParentheses.includes(termeDe(g)) || termeDe(g).includes(sansParentheses)));
+        return proches.length === 1 ? proches[0] : null;
+    }
+
+    /**
+     * Corrige, avant vérification, les erreurs mécaniques fréquentes des petits modèles plutôt que de les refuser (chaque refus coûte
+     * un essai, et le modèle se dégrade en recopiant ses propres erreurs). Les opérations sont modifiées en place :
+     *  - libellé exact d'un candidat CIM-10 (ou terme recherché n'ayant qu'un candidat) recopié à la place de son code : remplacé par le code ;
+     *  - terme recherché (ou libellé qui le contient) sans aucun candidat : l'ajout devient un antécédent libre nommé exactement comme le
+     *    terme recherché (searchType retiré), ce que les règles autorisent après une recherche sans résultat ;
+     *  - onglet à une faute de frappe près d'un onglet compatible (ex. « ANTÉCÉDENS ») : remplacé par le libellé exact.
+     * Rien n'est jamais deviné : sans correspondance exacte (libellé) ou unique (onglet), l'opération reste telle quelle et sera refusée.
+     */
+    function reparerOperationsAntecedents(args, ctx, nomOutil) {
+        if (!Array.isArray(args?.operations)) return;
+        const plat = nomOutil === 'renseignerAntecedentsDiscordances';
+        const groupes = ctx.candidats ?? [];
+        for (const operation of args.operations) {
+            if (operation?.action !== 'ajouter') continue;
+            const data = plat ? operation : operation.data;
+            if (!data) continue;
+            if (data.searchType === 'CIM10' && data.nom && !ctx.codesValides?.has(data.nom)) {
+                const nom = normaliserLibelle(data.nom);
+                const parLibelle = groupes.flatMap(g => g.candidats ?? []).find(c => normaliserLibelle(c.label) === nom);
+                const groupe = trouverGroupeCandidats(groupes, data.nom);
+                if (parLibelle) data.nom = parLibelle.code;
+                else if (groupe?.candidats?.length === 1) data.nom = groupe.candidats[0].code; // un seul candidat : aucune ambiguïté
+                else if (groupe && !groupe.candidats?.length) {
+                    // Antécédent libre : son nom doit être exactement le terme recherché (@see verifierOperationsAntecedents).
+                    data.nom = groupe.terme ?? groupe.titre;
+                    delete data.searchType;
+                }
+            } else if (!data.searchType && data.nom && ctx.rechercheCim10Faite && !ctx.termesRecherches?.has(normaliserTerme(data.nom))) {
+                // Antécédent libre dont le nom enrichit le terme recherché (ex. « … (MOGAD) ») : ramené au terme exact, s'il n'avait aucun candidat.
+                const groupe = trouverGroupeCandidats(groupes, data.nom);
+                if (groupe && !groupe.candidats?.length) data.nom = groupe.terme ?? groupe.titre;
+            }
+            const compatibles = ongletsCompatibles(ctx.onglets, data.searchType);
+            const onglet = String(data.onglet ?? '').trim().toLowerCase();
+            if (onglet && compatibles.length && !compatibles.some(o => o.titre.trim().toLowerCase() === onglet)) {
+                const souhaite = normaliserLibelle(onglet);
+                const proches = compatibles.filter(o => distanceEdition(normaliserLibelle(o.titre), souhaite) <= 2);
+                if (proches.length === 1) data.onglet = proches[0].titre;
+            }
+        }
+    }
+
     /** Contrôle les opérations de traiterAntecedents : codes CIM-10 issus d'une recherche, cibles existantes, actions permises. */
     function verifierOperationsAntecedents(args, ctx, nomOutil) {
         if (nomOutil !== 'traiterAntecedents' && nomOutil !== 'renseignerAntecedentsDiscordances') return null;
+        reparerOperationsAntecedents(args, ctx, nomOutil);
         if (nomOutil === 'renseignerAntecedentsDiscordances' && Array.isArray(args?.operations)) args = { operations: operationsAPlatVersBatch(args.operations) };
         if (!Array.isArray(args?.operations)) return "'operations' doit être un tableau. Refais l'appel.";
         const titres = (ctx.antecedents || []).flatMap(section => section.items.map(item => item.titre.toLowerCase()));
@@ -127,7 +205,7 @@ const toolChains = (() => {
                 if (data?.searchType === 'CIM10') return ctx.codesValides?.has(data.nom) ? [] : [{ operation, motif: "code CIM-10 absent des résultats de recherche" }];
                 if (!data?.searchType) {
                     if (!ctx.rechercheCim10Faite) return [{ operation, motif: "searchType absent : l'ajout se fait par défaut en CIM-10 (cherche d'abord un code avec rechercherCim10) ; pour une allergie, searchType doit valoir 'allergieMolecule' ou 'allergiePrinceps' (champ nommé exactement searchType) et nom le nom du médicament seul" }];
-                    if (!ctx.termesRecherches?.has(normaliserTerme(data?.nom))) return [{ operation, motif: "antécédent libre refusé : aucune recherche CIM-10 n'a été faite pour ce libellé (nom doit être exactement le terme recherché). Une allergie s'ajoute avec searchType 'allergieMolecule' ou 'allergiePrinceps', jamais en libre" }];
+                    if (!ctx.termesRecherches?.has(normaliserTerme(data?.nom))) return [{ operation, motif: `antécédent libre refusé : aucune recherche CIM-10 n'a été faite pour ce libellé (nom doit être exactement un terme recherché${ctx.termesOriginaux?.size ? ` : ${JSON.stringify([...ctx.termesOriginaux])}` : ''}, sans rien ajouter). Une allergie s'ajoute avec searchType 'allergieMolecule' ou 'allergiePrinceps', jamais en libre` }];
                 }
                 return [];
             }
@@ -141,9 +219,14 @@ const toolChains = (() => {
             return [{ operation, motif: "action non permise ici (seulement ajouter, modifier, supprimer ou convertirCim10)" }];
         });
         if (!invalides.length) return null;
-        // Rappelle les codes candidats : un petit modèle recopie souvent le libellé au lieu du code.
-        const rappelCodes = invalides.some(({ motif }) => motif.startsWith("code CIM-10 absent")) && ctx.candidats?.length
-            ? ` Pour data.nom, recopie EXACTEMENT un code (et non le libellé) parmi ces candidats : ${JSON.stringify(ctx.candidats)}.`
+        // Rappelle les codes candidats de CHAQUE opération refusée (et non tous : le contexte des petits modèles est compté) :
+        // un petit modèle recopie souvent le libellé au lieu du code.
+        const refusesCode = invalides.filter(({ motif }) => motif.startsWith("code CIM-10 absent"));
+        const candidatsConcernes = refusesCode.map(({ operation }) => {
+            return trouverGroupeCandidats(ctx.candidats ?? [], operation?.data?.nom);
+        }).filter(Boolean);
+        const rappelCodes = refusesCode.length && ctx.candidats?.length
+            ? ` Pour data.nom, recopie EXACTEMENT un code (et non le libellé) parmi ces candidats : ${JSON.stringify(candidatsConcernes.length ? candidatsConcernes : ctx.candidats)}.`
             : '';
         return `Opérations refusées : ${JSON.stringify(invalides)}.${rappelCodes} Refais l'appel.`;
     }
@@ -279,7 +362,7 @@ const toolChains = (() => {
                             type: "function",
                             function: {
                                 name: "proposerElementsAntecedents",
-                                description: "Enregistre les éléments du document à refléter dans les antécédents (sans rien modifier). Liste vide si rien n'est à changer.",
+                                description: "Enregistre les éléments du document à refléter dans les antécédents (sans rien modifier). Liste vide si rien n'est à changer. Exemple : proposerElementsAntecedents({ elements: [ { action: 'ajouter', libelle: 'Asthme de la mère', termeCim10: 'asthme' }, { action: 'ajouter', libelle: 'Polyarthrite rhumatoïde de la mère', termeCim10: 'polyarthrite rhumatoïde' }, { action: 'ajouter', libelle: 'Végétations opérées', termeCim10: 'adénoïdectomie' } ] }). Un diagnostic par élément, terme court sans parenthèses.",
                                 parameters: {
                                     type: "object",
                                     properties: {
@@ -291,7 +374,7 @@ const toolChains = (() => {
                                                     action: { type: "string", enum: ["ajouter", "modifier", "supprimer"] },
                                                     libelle: { type: "string", description: "Intitulé de l'antécédent concerné." },
                                                     nomCible: { type: "string", description: "Pour modifier/supprimer : titre exact de l'antécédent existant." },
-                                                    termeCim10: { type: "string", description: "Pour tout antécédent/diagnostic à ajouter (y compris chirurgie, facteur de risque, antécédent familial) : terme médical en français courant (ex. 'polypose naso-sinusienne'), JAMAIS un code CIM-10 : les codes sont trouvés automatiquement par la recherche, ne les devine pas. À privilégier systématiquement. Absent uniquement pour une allergie." },
+                                                    termeCim10: { type: "string", description: "Pour tout antécédent/diagnostic à ajouter (y compris chirurgie, facteur de risque, antécédent familial) : UN SEUL diagnostic, terme médical court en français courant (ex. 'polypose naso-sinusienne'), sans parenthèses ni précision de lien familial (le lien va dans libelle ou commentaire) ; deux diagnostics = deux éléments. JAMAIS un code CIM-10 : les codes sont trouvés automatiquement par la recherche, ne les devine pas. À privilégier systématiquement. Absent uniquement pour une allergie." },
                                                     allergie: { type: "string", enum: ["allergieMolecule", "allergiePrinceps"], description: "Pour une allergie à ajouter : allergieMolecule (nom de molécule) ou allergiePrinceps (si ça ressemble à un nom commercial). Ne pas renseigner termeCim10 dans ce cas." },
                                                     commentaire: { type: "string" }
                                                 },
@@ -305,6 +388,9 @@ const toolChains = (() => {
                         },
                         executer: (args, ctx) => {
                             ctx.elements = args.elements;
+                            // Parenthèses et apostrophes inversées parasites (fréquentes avec les petits modèles) retirées : elles allongent la recherche floue (~1,5 s par terme long) et dégradent ses résultats.
+                            // Le terme des éléments est modifié aussi, pour rester identique à celui recherché (@see verifierOperationsAntecedents).
+                            ctx.elements.forEach(e => { if (e.termeCim10) e.termeCim10 = e.termeCim10.replace(/\s*\([^)]*\)/g, '').replace(/[`´]/g, '').replace(/\s+/g, ' ').trim(); });
                             ctx.termesCim10 = [...new Set(ctx.elements.map(e => e.termeCim10).filter(Boolean))];
                             return { status: "enregistre", nombre: ctx.elements.length };
                         }

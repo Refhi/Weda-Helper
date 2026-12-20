@@ -855,7 +855,7 @@ availableFunctions.renseignerAntecedentsDiscordances = {
         type: "function",
         function: {
             name: "renseignerAntecedentsDiscordances",
-            description: "Enregistre, sans les appliquer, les opérations qui mettraient à jour les antécédents du patient actuel d'après le document (liste vide s'il n'y a aucune différence).",
+            description: "Enregistre, sans les appliquer, les opérations qui mettraient à jour les antécédents du patient actuel d'après le document (liste vide s'il n'y a aucune différence). Exemple : renseignerAntecedentsDiscordances({ operations: [ { action: 'ajouter', searchType: 'CIM10', nom: 'J45.9', onglet: 'Antécédents familiaux', commentaire: 'mère' }, { action: 'ajouter', nom: 'sclérose tubéreuse de Bourneville', onglet: 'Antécédents familiaux', commentaire: 'grand-mère paternelle' } ] }). Avec searchType 'CIM10', nom est le CODE recopié parmi les candidats (jamais le libellé) ; sans code candidat, pas de searchType et nom = exactement le terme recherché. onglet = libellé exact d'un onglet de la liste, lien familial dans commentaire.",
             parameters: {
                 type: "object",
                 properties: {

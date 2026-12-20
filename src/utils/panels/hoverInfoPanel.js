@@ -114,7 +114,12 @@ function attachHoverInfo(element, {
             hide();
             return;
         }
-        const { left, top } = computePosition(element.getBoundingClientRect(), panel.getBoundingClientRect());
+        const anchorRect = element.getBoundingClientRect();
+        const panelRect = panel.getBoundingClientRect();
+        // Rectangle nul (élément masqué ou panneau pas encore mesurable) : on garde la position précédente
+        if ((!anchorRect.width && !anchorRect.height) || (!panelRect.width && !panelRect.height)) return;
+        const { left, top } = computePosition(anchorRect, panelRect);
+        if (!Number.isFinite(left) || !Number.isFinite(top)) return;
         panel.style.left = `${left}px`;
         panel.style.top = `${top}px`;
     }
