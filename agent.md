@@ -126,7 +126,7 @@ const DEFAULT_OPTIONS = {
 **Exemple** : Ajouter une option dans `consultation.js`
 
 ```javascript
-// src/features/consultation.js
+// src/features/consultation/consultation.js
 
 addTweak('/FolderConsultation/Consultation.aspx', 'MonNouvelleOption', function () {
   console.log('[MonNouvelleOption] Activation du tweak');

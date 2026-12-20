@@ -465,7 +465,7 @@ const toolChains = (() => {
         completerDocument: chaineRenseignerDocument('renseignerChampsPdfParser'),
         // Lancement depuis le code uniquement (bouton "Résumé IA" d'une pièce jointe) : impose l'appel de renseignerDocument.
         renommerPieceJointe: chaineRenseignerDocument('renseignerDocument', { enchainerAntecedents: true }),
-        // Lancement depuis le code uniquement (analyse de masse des biologies, @see features/biologieMasse.js) : impose l'appel de renseignerAnalyseBiologie.
+        // Lancement depuis le code uniquement (analyse de masse des biologies, @see features/pdf/biologieMasse.js) : impose l'appel de renseignerAnalyseBiologie.
         // Les consignes de synthèse (biologieMasseAnalysePrompt) sont répétées ici : juste avant l'appel forcé, elles pèsent plus que dans le message initial.
         analyserBiologie: {
             ...chaineRenseignerDocument('renseignerAnalyseBiologie', {

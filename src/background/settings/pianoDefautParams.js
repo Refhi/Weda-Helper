@@ -1,4 +1,4 @@
-// Valeurs par défaut du piano de consultation (cf. src/features/consultationPiano.js)
+// Valeurs par défaut du piano de consultation (cf. src/features/consultation/consultationPiano.js)
 
 // Format TYPE_LARGETEXT : une ligne "libellé du bouton : texte inséré" par bouton (texte vide = rien n'est écrit).
 // Les boutons sont regroupés en blocs, chacun introduit par un en-tête : aucun (début du texte) ou [-] = lignes,

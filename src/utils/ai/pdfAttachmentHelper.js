@@ -5,7 +5,7 @@
  * via callableFunctions.js) : extraction du texte, détection de lisibilité, et rendu de secours
  * en images (data URL) quand le pdf est un scan sans texte exploitable.
  * @requires lib/pdf.mjs (pdfjsLib, chargé par pdfParser.js)
- * @requires src/features/pdfParser.js (extractTextFromPDF, renderPagesToCanvases)
+ * @requires src/features/pdf/pdfParser.js (extractTextFromPDF, renderPagesToCanvases)
  */
 
 /** Nombre minimum de caractères "normaux" (lettres/chiffres) requis pour considérer un texte extrait de PDF comme lisible. */

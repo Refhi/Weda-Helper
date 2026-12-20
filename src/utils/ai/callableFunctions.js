@@ -824,7 +824,7 @@ const availableFunctions = {
                 }
             }
         },
-        // Référence indirecte : n'existe que côté content script (features/biologieMasse.js).
+        // Référence indirecte : n'existe que côté content script (features/pdf/biologieMasse.js).
         execute: (args = {}) => {
             if (typeof globalThis.resolvePendingBiologieAnalyse !== 'function') throw new Error("L'analyse de masse des biologies n'est pas active sur cette page.");
             return globalThis.resolvePendingBiologieAnalyse(args);

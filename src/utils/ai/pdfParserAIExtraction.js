@@ -1,6 +1,6 @@
 /**
  * @file pdfParserAIExtraction.js
- * @description Complète via l'assistant IA local les champs du PDF Parser (@see features/pdfParser.js)
+ * @description Complète via l'assistant IA local les champs du PDF Parser (@see features/pdf/pdfParser.js)
  * restés vides après l'analyse regex. L'appel se fait via le chat IA visible (@see discussionClient.js
  * whenChatApiReady/publishChatApi) : un prompt est envoyé "comme si l'utilisateur l'avait tapé",
  * donnant à l'utilisateur la visibilité sur la requête et la réponse, et la réponse attendue est un
@@ -21,7 +21,7 @@ const PDF_PARSER_AI_FIELDS = [
 // tous les champs de PDF_PARSER_AI_FIELDS et de cette liste sont systématiquement demandés au modèle, et leur
 // valeur remplace celle de l'analyse par mots-clés/regex (jamais conservée en repli : un champ que l'IA ne renseigne
 // pas reste vide). Seule aide : la liste des classifications réellement disponibles dans Weda
-// (@see features/pdfParser.js initDocumentTypes, passée en paramètre par l'appelant).
+// (@see features/pdf/pdfParser.js initDocumentTypes, passée en paramètre par l'appelant).
 const PDF_PARSER_AI_FULL_MODE_FIELDS = [
     { key: 'documentTitle' },
     { key: 'destinationClass' },
@@ -100,7 +100,7 @@ function resolvePendingPdfParserFields(fields) {
  * en images (@see discussionClient.js lancerChaine) les pages dont le texte est absent
  * ou illisible (PDF scanné, police non standard...).
  * @param {string[]|null} [possibleDocumentTypes] - Valeurs de classification réellement disponibles dans
- * Weda (@see features/pdfParser.js initDocumentTypes), récupérées par l'appelant au moment de l'appel.
+ * Weda (@see features/pdf/pdfParser.js initDocumentTypes), récupérées par l'appelant au moment de l'appel.
  * Utilisée uniquement en mode complet (PdfParserAutoAIFullMode), pour contraindre le champ documentType.
  * @param {{pdfText?: string|null, messageBody?: string|null}} [aiSources] - Texte du PDF et corps du message
  * (échanges sécurisés) séparés : la lisibilité du PDF est évaluée indépendamment du corps du message.

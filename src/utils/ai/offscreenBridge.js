@@ -94,7 +94,7 @@ const KEEPALIVE_INTERVAL_MS = 10000;
 
 /**
  * Sur le patient 0 (conversation non nominative), les outils nécessitant un patient utilisent celui
- * choisi dans le PDF Parser (@see features/pdfParser.js addPatientNameDisplay), sinon 0.
+ * choisi dans le PDF Parser (@see features/pdf/pdfParser.js addPatientNameDisplay), sinon 0.
  * @returns {string|number}
  */
 function getPdfParserPatientId() {
