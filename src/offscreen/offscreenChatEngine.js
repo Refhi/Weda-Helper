@@ -260,6 +260,8 @@ function broadcastToConversation(conversationId, message) {
  * @returns {Promise<*>} Le résultat renvoyé par le content script.
  */
 function executeToolCallOnTab(tabId, name, args, requestId, timeoutMs, conversation, conversationId) {
+    // Outil sans besoin du DOM de Weda et coûteux (ex: recherche CIM-10) : exécuté ici, dans l'offpage, plutôt que de figer la page.
+    if (availableFunctions[name]?.dansLeMoteur) return Promise.resolve().then(() => availableFunctions[name].execute(args));
     return new Promise((resolve, reject) => {
         const callId = crypto.randomUUID();
         const pending = { tabId, requestId, conversation, resolve, reject, timeoutId: null };

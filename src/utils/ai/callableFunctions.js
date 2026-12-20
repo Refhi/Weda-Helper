@@ -99,10 +99,15 @@ async function rechercherCim10({ terme, termes } = {}) {
     if (!termesAChercher.length) return { error: "Aucun terme de recherche fourni (utiliser 'terme' ou 'termes')." };
     try {
         const fuse = await chargerIndexCim10();
-        const resultatsParTerme = termesAChercher.map(t => ({
-            terme: t,
-            resultats: selectionnerCandidatsCim10(fuse.search(t, { limit: Math.max(limite * 8, 60) }), limite)
-        }));
+        // Une recherche floue sur ~19 000 libellés est longue : on rend la main entre deux termes pour ne pas bloquer le thread.
+        const resultatsParTerme = [];
+        for (const t of termesAChercher) {
+            resultatsParTerme.push({
+                terme: t,
+                resultats: selectionnerCandidatsCim10(fuse.search(t, { limit: Math.max(limite * 8, 60) }), limite)
+            });
+            await new Promise(resolve => setTimeout(resolve));
+        }
         // Un seul terme demandé : renvoie directement la liste des résultats (rétrocompat avec l'ancien format).
         return termesAChercher.length === 1 ? resultatsParTerme[0].resultats : resultatsParTerme;
     } catch (e) {
@@ -558,6 +563,7 @@ const availableFunctions = {
         execute: (args = {}) => heidiContext(args)
     },
     rechercherCim10: {
+        dansLeMoteur: true, // calcul lourd sans besoin du DOM de Weda : exécuté dans l'offpage (@see offscreenChatEngine.js), pour ne pas figer la page
         definition: {
             type: "function",
             function: {

@@ -78,4 +78,6 @@ function connectToBackground() {
 }
 
 connectToBackground();
+// Préchauffage de l'index CIM-10 (chargement et indexation de ~19 000 libellés, plusieurs secondes) hors du chemin d'une requête.
+setTimeout(() => chargerIndexCim10().catch(error => console.warn('[offscreen] Préchauffage de la base CIM-10 impossible :', error)), 3000);
 console.log('[offscreen] Document offpage prêt, port connecté au background');
