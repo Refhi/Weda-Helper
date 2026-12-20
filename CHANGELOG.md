@@ -13,7 +13,7 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 
 ### IA :
 - Fiabilisation de la boucle de travail : toute demande au chat IA (message saisi, PDF Parser, résumé de pièce jointe, analyse de biologie) passe par un point d'entrée unique et reçoit un statut final explicite (succès, échec, blocage, annulation, file pleine), sans attente à l'aveugle.
-- Les demandes sont désormais mises en file d'attente au lieu d'être refusées quand l'assistant est occupé. Deux nouvelles options : nombre de requêtes IA simultanées et taille maximale de la file d'attente.
+- Les demandes sont désormais mises en file d'attente au lieu d'être refusées quand l'assistant est occupé. Deux nouvelles options : nombre de requêtes IA simultanées et taille maximale de la file d'attente. Les délais d'échec (requête sans activité, appel d'outil sans réponse) sont aussi réglables.
 
 ### Imports de masse
 - [#810](https://github.com/Refhi/Weda-Helper/issues/810) - fiabilisation du passage initial (certains documents étaient parfois shuntés trop rapidement)

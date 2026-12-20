@@ -89,7 +89,7 @@ function onOffscreenReconnect(callback) {
  * @param {{callId: string, name: string, args: object}} request
  */
 // Intervalle d'envoi des keepalives pour les fonctions longues (doit être nettement inférieur à
-// TOOL_CALL_TIMEOUT_MS côté offscreenChatEngine pour éviter tout risque d'expiration entre deux pings).
+// toolCallTimeoutMs (option IAassistantToolCallTimeout, minimum 15 s) côté offscreenChatEngine pour éviter tout risque d'expiration entre deux pings).
 const KEEPALIVE_INTERVAL_MS = 10000;
 
 /**

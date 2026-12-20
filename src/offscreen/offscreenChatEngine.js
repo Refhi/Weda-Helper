@@ -13,6 +13,7 @@
 
 // Délais d'échec (appel d'outil sans réponse de l'onglet, requête sans activité) : options utilisateur,
 // lues au démarrage de chaque requête (@see getAiParams : toolCallTimeoutMs, stallTimeoutMs).
+
 // Intervalle des messages 'requestAlive' envoyés à l'onglet demandeur tant que sa requête est en
 // file ou en cours : le client en déduit que le moteur est vivant (@see utils/ai/aiRequests.js).
 const REQUEST_ALIVE_INTERVAL_MS = 10000;
@@ -297,7 +298,7 @@ async function runJob(job) {
     job.controller = controller;
     if (job.cancelled) controller.abort();
 
-    // Chien de garde : aucune activité pendant STALL_TIMEOUT_MS = requête bloquée, on l'abandonne.
+    // Chien de garde : aucune activité pendant stallTimeoutMs = requête bloquée, on l'abandonne.
     job.touch = () => {
         clearTimeout(job.stallTimerId);
         job.stallTimerId = setTimeout(() => {

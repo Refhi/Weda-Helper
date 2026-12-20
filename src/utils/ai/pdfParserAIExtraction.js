@@ -30,7 +30,7 @@ const PDF_PARSER_AI_FULL_MODE_FIELDS = [
 
 // Délai maximum d'attente de la disponibilité du client de chat (désactivé ou non encore chargé) avant d'abandonner
 // (@see prepareChatApi). L'attente du résultat d'une demande n'a plus de délai propre : le moteur du chat l'abandonne
-// lui-même sur blocage ('stalled', @see offscreenChatEngine.js STALL_TIMEOUT_MS) et le signale toujours à l'appelant.
+// lui-même sur blocage ('stalled', @see offscreenChatEngine.js option IAassistantStallTimeout) et le signale toujours à l'appelant.
 const PDF_PARSER_AI_TIMEOUT_MS = 120000;
 // Timeout court utilisé quand le mode complet (PdfParserAutoAIFullMode) est activé :
 // on souhaite échouer rapidement si l'IA n'est pas disponible.
