@@ -12,6 +12,7 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 - [#813](https://github.com/Refhi/Weda-Helper/issues/813) - amélioration du nom de fichier cda au téléchargement et implémentation de raccourcis claviers.
 
 - Page des antécédents, en mode recherche CIM-10 : pendant la frappe dans le champ de recherche de Weda, les 20 résultats les plus probables de la recherche floue (base CIM-10 de Weda-Helper) s'affichent sur la moitié droite de la zone des résultats ; cliquer sur l'un d'eux lance la recherche de son code dans Weda et prépare l'ajout de l'antécédent (option « fuseCIM10 »).
+- FSE : le survol d'une ligne de l'historique des facturations affiche le libellé de chaque cotation (CCAM officielle, NGAP courants, IK) ; sur la FSE VTT, un clic sur la ligne reprend ses cotations dans la facture en cours.
 
 ### IA :
 - Fiabilisation de la boucle de travail : toute demande au chat IA (message saisi, PDF Parser, résumé de pièce jointe, analyse de biologie) passe par un point d'entrée unique et reçoit un statut final explicite (succès, échec, blocage, annulation, file pleine), sans attente à l'aveugle.

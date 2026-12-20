@@ -1392,7 +1392,8 @@ async function addAIChatClient() {
                 break;
             }
 
-            case 'rechercheCim10Result': // géré par offscreenBridge.js (rechercherCim10HorsPage)
+            case 'rechercheCim10Result': // réponses aux requêtes ponctuelles, gérées par offscreenBridge.js (requeteOffscreen)
+            case 'libellesCotationsResult':
                 break;
 
             default:

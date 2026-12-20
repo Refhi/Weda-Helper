@@ -181,37 +181,57 @@ async function executeRequestedToolCall({ callId, name, args, patientId: expecte
     }
 }
 
-// Recherches CIM-10 en cours dans l'offpage, par requestId
-const recherchesCim10EnCours = new Map();
-const RECHERCHE_CIM10_TIMEOUT_MS = 20000;
-let ecouteurRechercheCim10Ajoute = false;
+// Requêtes ponctuelles à l'offpage (réponse unique 'xxxResult' portant le même requestId), par requestId
+const requetesOffscreenEnCours = new Map();
+const REQUETE_OFFSCREEN_TIMEOUT_MS = 20000;
+let ecouteurReponsesOffscreenAjoute = false;
 
 /**
- * Recherche floue CIM-10 (@see callableFunctions.js rechercherCim10) exécutée dans l'offpage, pour ne pas figer la
- * page Weda pendant le calcul.
- * @param {string} terme
- * @returns {Promise<Array<{code: string, label: string}>>}
+ * Envoie une requête à l'offpage et attend sa réponse (message 'xxxResult' avec le même requestId, champ `resultats`).
+ * Sert aux calculs lourds qu'on ne veut pas faire dans la page Weda (elle serait figée).
+ * @param {string} type type du message (ex. 'rechercheCim10')
+ * @param {object} donnees
+ * @returns {Promise<*>}
  */
-function rechercherCim10HorsPage(terme) {
-    if (!ecouteurRechercheCim10Ajoute) {
+function requeteOffscreen(type, donnees) {
+    if (!ecouteurReponsesOffscreenAjoute) {
         // Un seul écouteur, ajouté à la première utilisation
-        ecouteurRechercheCim10Ajoute = true;
+        ecouteurReponsesOffscreenAjoute = true;
         onOffscreenMessage((message) => {
-            if (message?.type !== 'rechercheCim10Result') return;
-            const attente = recherchesCim10EnCours.get(message.requestId);
+            const attente = message?.requestId && message.type?.endsWith('Result') && requetesOffscreenEnCours.get(message.requestId);
             if (!attente) return;
-            recherchesCim10EnCours.delete(message.requestId);
+            requetesOffscreenEnCours.delete(message.requestId);
             clearTimeout(attente.timeoutId);
-            attente.resolve(Array.isArray(message.resultats) ? message.resultats : []);
+            attente.resolve(message.resultats);
         });
     }
     return new Promise((resolve, reject) => {
         const requestId = crypto.randomUUID();
         const timeoutId = setTimeout(() => {
-            recherchesCim10EnCours.delete(requestId);
-            reject(new Error('Délai dépassé en attendant la recherche CIM-10 de l\'offpage'));
-        }, RECHERCHE_CIM10_TIMEOUT_MS);
-        recherchesCim10EnCours.set(requestId, { resolve, timeoutId });
-        sendOffscreenMessage({ type: 'rechercheCim10', requestId, terme });
+            requetesOffscreenEnCours.delete(requestId);
+            reject(new Error(`Délai dépassé en attendant la réponse de l'offpage (${type})`));
+        }, REQUETE_OFFSCREEN_TIMEOUT_MS);
+        requetesOffscreenEnCours.set(requestId, { resolve, timeoutId });
+        sendOffscreenMessage({ type, requestId, ...donnees });
     });
+}
+
+/**
+ * Recherche floue CIM-10 (@see callableFunctions.js rechercherCim10) exécutée dans l'offpage.
+ * @param {string} terme
+ * @returns {Promise<Array<{code: string, label: string}>>}
+ */
+async function rechercherCim10HorsPage(terme) {
+    const resultats = await requeteOffscreen('rechercheCim10', { terme });
+    return Array.isArray(resultats) ? resultats : [];
+}
+
+/**
+ * Libellés de codes de cotation (CCAM, NGAP courants, IK), cherchés dans l'offpage (@see cotationsDico.js).
+ * @param {string[]} codes
+ * @returns {Promise<{libelles: Object<string, string>, sourceCcam: string|null}>} les codes inconnus sont absents de `libelles` ;
+ *   sourceCcam : version de la CCAM utilisée
+ */
+async function libellesCotationsHorsPage(codes) {
+    return (await requeteOffscreen('libellesCotations', { codes })) || { libelles: {}, sourceCcam: null };
 }

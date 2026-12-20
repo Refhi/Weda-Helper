@@ -63,6 +63,11 @@ function connectToBackground() {
             case 'rechercheCim10':
                 repondreRechercheCim10(message);
                 break;
+            case 'libellesCotations':
+                libellesCotations(message.codes)
+                    .then(resultats => backgroundPort.postMessage({ type: 'libellesCotationsResult', tabId: message.tabId, requestId: message.requestId, resultats }))
+                    .catch(error => console.warn('[offscreen] Libellés de cotations non transmis :', error));
+                break;
             case 'tabDisconnected':
                 rejectPendingToolCallsForTab(message.tabId);
                 cancelCodeRequestsForTab(message.tabId);

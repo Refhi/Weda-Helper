@@ -11,6 +11,7 @@
  * @requires dataInserter.js (insertData), dataInserterFseVtt.js (cible toFseVttCotations, sur /vtt/fse.aspx uniquement)
  * @requires notifications.js (sendWedaNotif)
  * @requires floatingPanelLayout.js (createFloatingWindow)
+ * @requires hoverInfoPanel.js (attachHoverInfo), offscreenBridge.js (libellesCotationsHorsPage)
  */
 
 // Cache partagé
@@ -237,6 +238,8 @@ async function showBillingData(billingData, billingDataFiltered) {
     document.body.appendChild(hiddenBillingData);
 
     updateBillingData(billingDataFiltered);
+    // Dès que le panneau est affiché, on analyse les cotations (libellés cherchés dans l'offpage, sans figer la page)
+    chargerLibellesCotations(billingData);
 
     function updateBillingData(data) {
         billingDataContainer.querySelectorAll('div').forEach(div => div.remove());
@@ -248,7 +251,6 @@ async function showBillingData(billingData, billingDataFiltered) {
             if (cotationCliquable) {
                 // Toute la ligne est cliquable : fond au survol, curseur main et flèche d'application en début de ligne
                 ligne.style.cssText = 'cursor: pointer; padding: 2px 6px; border-radius: 4px;';
-                ligne.title = `Weda-Helper : cliquer pour remplacer les cotations de la FSE par ${item.Actes}`;
                 const fleche = document.createElement('span');
                 fleche.textContent = '⬅ ';
                 fleche.style.color = '#4a7ebb';
@@ -258,10 +260,36 @@ async function showBillingData(billingData, billingDataFiltered) {
                 ligne.addEventListener('click', () => appliquerCotationHistorique(item.Actes));
             }
             ligne.append(`${item.Date} - ${item.Actes} - ${item.Montant} - ${item.MontantFacture} ${item.Mode}`);
+            attachHoverInfo(ligne, { content: () => descriptionActes(item.Actes, cotationCliquable), placement: 'left', showDelay: 150 });
             dataContainer.appendChild(ligne);
         });
         billingDataContainer.appendChild(dataContainer);
     }
+}
+
+// Libellés des codes de cotation de l'historique ({ libelles: { code: libellé }, sourceCcam }) ; null tant que l'analyse n'est pas terminée
+let libellesCotations = null;
+
+const codesDeActes = actes => String(actes).split('+').map(code => code.trim()).filter(Boolean);
+
+/** Demande à l'offpage le libellé de tous les codes présents dans l'historique (une seule requête). */
+async function chargerLibellesCotations(billingData) {
+    const codes = [...new Set(billingData.flatMap(item => codesDeActes(item.Actes)))];
+    try {
+        libellesCotations = await libellesCotationsHorsPage(codes);
+    } catch (error) {
+        console.warn('[fseHistory] Libellés de cotations indisponibles :', error);
+        libellesCotations = { libelles: {}, sourceCcam: null };
+    }
+}
+
+/** Texte de l'infobulle d'une ligne : un libellé par code ("VG : Visite à domicile…"). */
+function descriptionActes(actes, cliquable) {
+    const libelles = libellesCotations
+        ? codesDeActes(actes).map(code => `${code} : ${libellesCotations.libelles[code] || 'libellé inconnu'}`).join('\n')
+        : 'Analyse des cotations en cours…';
+    const source = libellesCotations?.sourceCcam ? `\n\nSource CCAM : ${libellesCotations.sourceCcam}` : '';
+    return cliquable ? `${libelles}${source}\n\n➜ Cliquer pour remplacer les cotations de la FSE par ${actes}` : `${libelles}${source}`;
 }
 
 /**
