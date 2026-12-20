@@ -35,13 +35,15 @@ addTweak('/FolderMedical/AntecedentForm.aspx', '*sortCIM10', function () {
                 // Enregistre la valeur de la checkbox dans le local storage en cas de changement
                 checkbox.addEventListener('change', function () {
                     console.log('checkbox changed', checkbox.checked);
-                    chrome.storage.local.set({ 'sortCIM10': checkbox.checked });
-                    if (checkbox.checked) {
-                        sortAtcd();
-                    } else {
-                        let searchButton = document.querySelector('#ContentPlaceHolder1_ButtonFind');
-                        searchButton.click();
-                    }
+                    // Le tri/rechargement ne doit se faire qu'une fois la valeur enregistrée (sortAtcd la relit)
+                    chrome.storage.local.set({ 'sortCIM10': checkbox.checked }, function () {
+                        if (checkbox.checked) {
+                            sortAtcd();
+                        } else {
+                            let searchButton = document.querySelector('#ContentPlaceHolder1_ButtonFind');
+                            searchButton.click();
+                        }
+                    });
                 });
             });
         }
@@ -54,7 +56,7 @@ addTweak('/FolderMedical/AntecedentForm.aspx', '*sortCIM10', function () {
 
     function sortAtcd() {
         if (insertionEnCours()) return;
-        let atcds = document.querySelectorAll('#ContentPlaceHolder1_ArbreCim10UCForm1_TreeViewCim10n1Nodes table');
+        let atcds = document.querySelectorAll('#ContentPlaceHolder1_ArbreCim10UCForm1_TreeViewCim10n0Nodes > table');
         getOption('sortCIM10', function (sortCIM10) {
             if (atcds.length > 0 && sortCIM10) {
                 // Supposons que atcds est une NodeList ou un tableau d'éléments DOM
@@ -70,9 +72,8 @@ addTweak('/FolderMedical/AntecedentForm.aspx', '*sortCIM10', function () {
 
                 // 3. Trier le tableau d'éléments
                 atcdsArray.sort(function (a, b) {
-                    let aText = a.querySelector('span:nth-child(2)').innerText;
-                    let bText = b.querySelector('span:nth-child(2)').innerText;
-                    return aText.localeCompare(bText);
+                    const libelle = atcd => atcd.querySelector('.cim10-source')?.dataset.libelle || '';
+                    return libelle(a).localeCompare(libelle(b));
                 });
 
                 // 4. Supprimer les éléments existants du DOM

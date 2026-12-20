@@ -22,8 +22,8 @@
  * @param {function} callback - La fonction de rappel à exécuter avec les valeurs des options récupérées.
  *
  * @example <caption>Récupération d'une seule option</caption>
- * getOption('trimCIM10', function (trimCIM10) {
- *     console.log('Valeur de trimCIM10:', trimCIM10);
+ * getOption('sortCIM10', function (sortCIM10) {
+ *     console.log('Valeur de sortCIM10:', sortCIM10);
  * });
  *
  * @example <caption>Récupération de plusieurs options</caption>
@@ -89,12 +89,12 @@ function getOptionValues(optionNames, callback) {
  * @returns {Promise|undefined} - Retourne une promesse si aucun callback n'est fourni, sinon undefined.
  *
  * @example <caption>Récupération avec callback</caption>
- * getDefaultOption('trimCIM10', function (defaultValue) {
- *     console.log('Valeur par défaut de trimCIM10:', defaultValue);
+ * getDefaultOption('sortCIM10', function (defaultValue) {
+ *     console.log('Valeur par défaut de sortCIM10:', defaultValue);
  * });
  *
  * @example <caption>Récupération avec async/await</caption>
- * const defaultValue = await getDefaultOption('trimCIM10');
+ * const defaultValue = await getDefaultOption('sortCIM10');
  * console.log('Valeur par défaut:', defaultValue);
  *
  * @example <caption>Récupération de plusieurs options avec promesse</caption>
