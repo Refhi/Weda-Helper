@@ -1074,6 +1074,18 @@ var advancedDefaultSettings = [
                 "longDescription": "Nombre maximum d'allers-retours (appels d'outils successifs) que l'assistant peut effectuer avant d'être forcé de répondre. Évite les boucles infinies si le modèle enchaîne les appels d'outils sans jamais conclure. Augmentez si vos tâches nécessitent beaucoup d'étapes.",
                 "default": "10"
             }, {
+                "name": "IAassistantMaxConcurrentRequests",
+                "type": TYPE_SMALLTEXT,
+                "description": "Nombre max. de requêtes IA simultanées.",
+                "longDescription": "Nombre de requêtes que l'assistant peut traiter en même temps (toutes conversations confondues). Les requêtes au-delà sont mises en file d'attente, jamais rejetées. Deux requêtes d'une même conversation ne sont jamais traitées en parallèle. Laissez à 1 si votre serveur de modèle local traite les requêtes les unes après les autres.",
+                "default": "1"
+            }, {
+                "name": "IAassistantMaxQueueSize",
+                "type": TYPE_SMALLTEXT,
+                "description": "Nombre max. de requêtes IA en file d'attente.",
+                "longDescription": "Nombre maximum de requêtes pouvant attendre leur tour (en plus de celles en cours de traitement). Au-delà, une nouvelle requête est refusée avec un statut explicite plutôt que de s'accumuler indéfiniment.",
+                "default": "20"
+            }, {
                 "name": "IAassistantMaxFileIds",
                 "type": TYPE_SMALLTEXT,
                 "description": "Nombre max. de pièces jointes lues par l'assistant en un seul appel.",

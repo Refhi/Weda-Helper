@@ -28,65 +28,44 @@ const PDF_PARSER_AI_FULL_MODE_FIELDS = [
     { key: 'documentType' }
 ];
 
-// Délai maximum d'attente d'une réponse de l'IA (complétion des champs via renseignerChampsPdfParser, ou vérification
-// des antécédents via renseignerAntecedentsDiscordances) avant d'abandonner : le client de chat peut être
-// indisponible, désactivé, ou le modèle peut ne jamais appeler la fonction. Le garde-fou par message de la file
-// des échanges (wedaEchanges.js) doit rester supérieur à la somme de deux de ces délais.
+// Délai maximum d'attente de la disponibilité du client de chat (désactivé ou non encore chargé) avant d'abandonner
+// (@see prepareChatApi). L'attente du résultat d'une demande n'a plus de délai propre : le moteur du chat l'abandonne
+// lui-même sur blocage ('stalled', @see offscreenChatEngine.js STALL_TIMEOUT_MS) et le signale toujours à l'appelant.
 const PDF_PARSER_AI_TIMEOUT_MS = 120000;
 // Timeout court utilisé quand le mode complet (PdfParserAutoAIFullMode) est activé :
 // on souhaite échouer rapidement si l'IA n'est pas disponible.
 const PDF_PARSER_AI_QUICK_TIMEOUT_MS = 1000;
 
-// Résolveur de la complétion IA en cours (un seul PDF traité à la fois), appelé par le tool call
-// "renseignerChampsPdfParser" une fois le modèle exécuté (@see callableFunctions.js).
-let pendingPdfParserResolve = null;
-
-// Résolveur de la vérification des antécédents en cours, appelé par le tool call "renseignerAntecedentsDiscordances".
-let pendingAntecedentsResolve = null;
-
-// Abandon de l'attente IA en cours (@see cancelPendingAIExtraction).
-let abortPendingAIWait = null;
+// Demandes IA en cours du PDF Parser (@see runChainRequest), pour pouvoir les annuler (@see cancelPendingAIExtraction).
+const cancellableAiRequests = new Set();
 
 /**
- * Interrompt l'analyse IA en cours (ex : changement de courrier) : arrête la génération du modèle et fait échouer
- * l'attente de la réponse avec une AbortError, distincte d'un échec ordinaire pour que rien ne soit mis en cache
+ * Interrompt l'analyse IA en cours (ex : changement de courrier) : annule les demandes en cours ou en file d'attente,
+ * dont l'attente échoue alors avec une AbortError, distincte d'un échec ordinaire pour que rien ne soit mis en cache
  * (@see handleDataExtraction). Retire aussi les verrous "_processing" des échanges sécurisés, ce qui rend périmée
  * l'analyse en cours (@see runEchangesProcessing).
  */
 function cancelPendingAIExtraction() {
     Object.keys(sessionStorage).filter(key => key.endsWith('_processing')).forEach(key => sessionStorage.removeItem(key));
-    publishedChatApi?.stop();
-    pendingPdfParserResolve = null;
-    pendingAntecedentsResolve = null;
-    abortPendingAIWait?.(new DOMException('Analyse IA interrompue', 'AbortError'));
-    abortPendingAIWait = null;
-}
-
-/** Appelée par le tool call "renseignerAntecedentsDiscordances" : transmet les opérations proposées par le modèle. */
-function resolvePendingAntecedentsDiscordances(operations) {
-    if (!pendingAntecedentsResolve) {
-        throw new Error("Aucune vérification des antécédents en attente (délai déjà dépassé, ou fonction appelée deux fois).");
-    }
-    pendingAntecedentsResolve(operations);
-    pendingAntecedentsResolve = null;
-    return { status: "success" };
+    for (const request of cancellableAiRequests) request.cancel();
 }
 
 /**
- * Appelée par le tool call "renseignerChampsPdfParser" : transmet les champs renvoyés par le modèle à
- * la complétion IA en attente, le cas échéant.
- * @param {object} fields
+ * Envoie la demande (@see buildChainLauncher) et attend son statut final : la promesse ne reste jamais en suspens
+ * (@see sendAiRequest). Une annulation (@see cancelPendingAIExtraction) se traduit par une AbortError.
+ * @param {function(): {promise: Promise<object>, cancel: function(): void}} launchRequest
+ * @returns {Promise<object>} Le statut final : { status, result, error... }. À l'appelant de traiter les statuts autres que 'success'.
  */
-function resolvePendingPdfParserFields(fields) {
-    if (!pendingPdfParserResolve) {
-        // Lève une erreur (plutôt que de la renvoyer comme résultat) pour que le tool call soit
-        // marqué en échec côté chat (bulle ❌) et que le modèle en informe explicitement l'utilisateur,
-        // au lieu d'un résultat "réussi" contenant silencieusement un champ error ignoré.
-        throw new Error("Aucune complétion du PDF Parser en attente (délai déjà dépassé, ou fonction appelée deux fois pour la même demande).");
+async function runChainRequest(launchRequest) {
+    const request = launchRequest();
+    cancellableAiRequests.add(request);
+    try {
+        const outcome = await request.promise;
+        if (outcome.status === 'aborted') throw new DOMException('Analyse IA interrompue', 'AbortError');
+        return outcome;
+    } finally {
+        cancellableAiRequests.delete(request);
     }
-    pendingPdfParserResolve(fields);
-    pendingPdfParserResolve = null;
-    return { status: "success" };
 }
 
 /**
@@ -97,7 +76,7 @@ function resolvePendingPdfParserFields(fields) {
  * @param {object} extractedData - Données déjà extraites, utilisées pour déterminer les champs manquants (non modifié).
  * @param {string} fullText - Texte complet du PDF, envoyé au modèle si suffisamment lisible.
  * @param {string|null} urlPDF - URL du PDF (@see extractBasePdfData), relue page par page pour envoyer
- * en images (@see discussionClient.js lancerChaine) les pages dont le texte est absent
+ * en images (@see discussionClient.js request) les pages dont le texte est absent
  * ou illisible (PDF scanné, police non standard...).
  * @param {string[]|null} [possibleDocumentTypes] - Valeurs de classification réellement disponibles dans
  * Weda (@see features/pdf/pdfParser.js initDocumentTypes), récupérées par l'appelant au moment de l'appel.
@@ -117,7 +96,7 @@ async function completeExtractedDataWithAI(extractedData, fullText, urlPDF = nul
     if (!chatApi) return {};
 
     const sendToChatApi = await buildChainLauncher(chatApi, 'completerDocument', {
-        toolName: 'renseignerChampsPdfParser', fieldsToAsk, fullModeEnabled, fullText, urlPDF, possibleDocumentTypes, messageBody: aiSources.messageBody
+        toolName: 'renseignerChampsPdfParser', capture: ['renseignerChampsPdfParser'], fieldsToAsk, fullModeEnabled, fullText, urlPDF, possibleDocumentTypes, messageBody: aiSources.messageBody
     });
     // Mode complet : un champ non renseigné par l'IA est vidé, pour ne pas laisser passer la valeur de l'analyse regex.
     const blankFields = () => fullModeEnabled
@@ -126,18 +105,12 @@ async function completeExtractedDataWithAI(extractedData, fullText, urlPDF = nul
 
     let parsedFields;
     try {
-        parsedFields = await new Promise((resolve, reject) => {
-            abortPendingAIWait = reject;
-            pendingPdfParserResolve = resolve;
-            // Le timeout court (mode complet) ne sert qu'à vérifier la disponibilité du client dans
-            // prepareChatApi : l'attente de la réponse du modèle utilise toujours le délai complet.
-            setTimeout(() => {
-                if (pendingPdfParserResolve !== resolve) return; // déjà résolu entre-temps
-                pendingPdfParserResolve = null;
-                reject(new Error("Délai dépassé en attendant l'appel de renseignerChampsPdfParser"));
-            }, PDF_PARSER_AI_TIMEOUT_MS);
-            sendToChatApi();
-        });
+        const outcome = await runChainRequest(sendToChatApi);
+        if (outcome.status !== 'success') {
+            console.warn(`[pdfParserAIExtraction] Échec de la complétion IA (${outcome.status}), poursuite sans ces champs :`, outcome.error);
+            return blankFields();
+        }
+        parsedFields = outcome.result.args;
     } catch (error) {
         if (error.name === 'AbortError') throw error;
         console.warn('[pdfParserAIExtraction] Échec de la complétion IA, poursuite sans ces champs :', error.message || error);
@@ -179,32 +152,17 @@ async function checkAntecedentsAgainstDocument(fullText, urlPDF = null, { messag
     if (!chatApi) return null;
 
     const sendToChatApi = await buildChainLauncher(chatApi, 'verifierAntecedentsDepuisDocument', {
-        fieldsToAsk: [], fullText, urlPDF, messageBody,
+        fieldsToAsk: [], fullText, urlPDF, messageBody, capture: ['renseignerAntecedentsDiscordances'],
         instructions: "Compare le document ci-dessous avec les antécédents du patient actuel, sans rien modifier. Suis les consignes de chaque étape : les outils à appeler te seront indiqués au fur et à mesure."
     });
     try {
-        const operations = await new Promise((resolve, reject) => {
-            abortPendingAIWait = reject;
-            pendingAntecedentsResolve = resolve;
-            // Abandonne l'attente, sauf si le résultat est déjà arrivé (le résolveur n'est alors plus le nôtre).
-            const abandonnerSiEnAttente = message => {
-                if (pendingAntecedentsResolve !== resolve) return;
-                pendingAntecedentsResolve = null;
-                reject(new Error(message));
-            };
-            // Filet de sécurité : le modèle n'a jamais appelé la fonction.
-            setTimeout(() => abandonnerSiEnAttente("Délai dépassé en attendant l'appel de renseignerAntecedentsDiscordances"), PDF_PARSER_AI_TIMEOUT_MS);
-            // Fin de génération (@see discussionClient.js endActiveGeneration) : si la fonction n'a pas été appelée d'ici là
-            // (chaîne interrompue, modèle ayant répondu en texte), inutile d'attendre le délai complet. Les 3 s laissent
-            // le temps à un résultat d'outil encore en transit.
-            const DELAI_GRACE_FIN_GENERATION_MS = 3000;
-            document.addEventListener('wh-ai-generation-ended', () => {
-                setTimeout(() => abandonnerSiEnAttente("Génération terminée sans appel de renseignerAntecedentsDiscordances"), DELAI_GRACE_FIN_GENERATION_MS);
-            }, { once: true });
-            sendToChatApi();
-        });
-        if (operations === 'erreur') console.warn('[pdfParserAIExtraction] Analyse des antécédents abandonnée (essais épuisés).');
-        else console.log('[pdfParserAIExtraction] Opérations proposées sur les antécédents :', operations);
+        const outcome = await runChainRequest(sendToChatApi);
+        if (outcome.status !== 'success') {
+            console.warn(`[pdfParserAIExtraction] Analyse des antécédents abandonnée (${outcome.status}) :`, outcome.error);
+            return 'erreur';
+        }
+        const operations = operationsAPlatVersBatch(outcome.result.args?.operations);
+        console.log('[pdfParserAIExtraction] Opérations proposées sur les antécédents :', operations);
         return operations;
     } catch (error) {
         if (error.name === 'AbortError') throw error;
@@ -217,7 +175,7 @@ async function checkAntecedentsAgainstDocument(fullText, urlPDF = null, { messag
  * Bouton "Résumé IA" d'une pièce jointe (@see attachmentAIRename.js) : envoie le document à l'assistant IA avec la
  * même demande que le PDF Parser, mais via la chaîne renommerPieceJointe qui transmet le fileId à renseignerDocument.
  * L'option PdfParserAutoAIExtraction est ignorée (demande explicite de l'utilisateur), PdfParserAutoAIFullMode respectée.
- * On n'attend pas de résultat : renseignerDocument s'en charge lui-même.
+ * Résolue une fois la demande terminée avec succès ; lève une erreur sinon (échec, blocage, file d'attente pleine...).
  * @param {string} fileId
  * @param {string} fullText - Texte extrait du document.
  * @param {string|null} urlPDF - URL du PDF à relire page par page (null pour un contenu texte).
@@ -232,11 +190,14 @@ async function submitAttachmentToAI(fileId, fullText, urlPDF = null, possibleDoc
     if (!chatApi) throw new Error("Assistant IA indisponible : aucun modèle joignable (vérifiez l'URL et que le serveur est démarré).");
 
     const sendToChatApi = await buildChainLauncher(chatApi, 'renommerPieceJointe', {
-        toolName: 'renseignerDocument', fieldsToAsk, fullModeEnabled, fullText, urlPDF, possibleDocumentTypes,
+        toolName: 'renseignerDocument', capture: ['renseignerDocument'], fieldsToAsk, fullModeEnabled, fullText, urlPDF, possibleDocumentTypes,
         extraInstructions: `Le fileId du document à renseigner est "${fileId}" : transmets-le à la fonction.`,
         entree: { fileId }
     });
-    sendToChatApi();
+    const outcome = await runChainRequest(sendToChatApi);
+    if (outcome.status !== 'success') throw new Error(`L'assistant IA n'a pas renseigné le document (${outcome.status}) : ${outcome.error}`);
+    // renseignerDocument signale ses échecs par un champ error dans son résultat, pas par une exception.
+    if (outcome.result.result?.error) throw new Error(outcome.result.result.error);
 }
 
 /**
@@ -279,16 +240,9 @@ async function prepareChatApi(fullModeEnabled) {
         return null;
     }
 
-    // Arrête d'abord toute réflexion/génération en cours pour ce patient (ex: PDF précédent encore
-    // en attente de tool call) avant de repartir d'une conversation vierge : sans ça, l'ancien appel
-    // pouvait rester bloqué indéfiniment (son appel d'outil n'arrivant jamais après le reset).
-    chatApi.stop();
-
-    // Plus de bascule de conversation : le patient est redéterminé au moment où un outil en a
-    // besoin (@see offscreenBridge.js resolveCurrentPatientId).
-    // Repart d'une conversation vierge à chaque PDF : sans cela, l'historique (et les pièces
-    // jointes) des documents précédents restait dans le contexte envoyé au modèle.
-    chatApi.resetConversation();
+    // Chaque demande repart d'une conversation vierge (option freshConversation de la demande, @see buildLauncherWithDocument),
+    // au moment où elle démarre réellement : sans cela l'historique (et les pièces jointes) des documents précédents
+    // resterait dans le contexte envoyé au modèle. Aucun stop()/reset ici : ils tueraient une demande déjà en cours.
     return chatApi;
 }
 
@@ -297,9 +251,9 @@ async function prepareChatApi(fullModeEnabled) {
  * (@see toolChainsDefinitions.js). `entree` est transmise à la chaîne ; `toolName` est l'outil que le modèle doit appeler.
  * @returns {Promise<function(): void>}
  */
-async function buildChainLauncher(chatApi, chainName, { toolName, fieldsToAsk, fullModeEnabled, fullText, urlPDF, possibleDocumentTypes, messageBody = null, extraInstructions = '', entree = {}, instructions: customInstructions = null }) {
+async function buildChainLauncher(chatApi, chainName, { toolName, capture, fieldsToAsk, fullModeEnabled, fullText, urlPDF, possibleDocumentTypes, messageBody = null, extraInstructions = '', entree = {}, instructions: customInstructions = null }) {
     const instructions = customInstructions ?? await buildFieldInstructions({ toolName, fieldsToAsk, fullModeEnabled, possibleDocumentTypes, extraInstructions });
-    return buildLauncherWithDocument(chatApi, chainName, { instructions, fieldsToAsk, fullText, urlPDF, messageBody, entree });
+    return buildLauncherWithDocument(chatApi, chainName, { instructions, capture, fieldsToAsk, fullText, urlPDF, messageBody, entree });
 }
 
 /** Prompt demandant au modèle de renseigner les champs de `fieldsToAsk` via l'outil `toolName`. */
@@ -315,7 +269,7 @@ async function buildFieldInstructions({ toolName, fieldsToAsk, fullModeEnabled, 
 }
 
 /** Joint le document (texte, ou pages en images s'il n'est pas lisible) aux consignes et renvoie la fonction qui lance la chaîne. */
-async function buildLauncherWithDocument(chatApi, chainName, { instructions, fieldsToAsk, fullText, urlPDF, messageBody, entree }) {
+async function buildLauncherWithDocument(chatApi, chainName, { instructions, capture, fieldsToAsk, fullText, urlPDF, messageBody, entree }) {
     // Pages sans texte lisible (PDF scanné, police non standard...) : elles partent en images avec les
     // pages lisibles en texte (@see resolvePdfAttachment), pour laisser le modèle les analyser lui-même.
     let resolvedPdf = null;
@@ -332,10 +286,10 @@ async function buildLauncherWithDocument(chatApi, chainName, { instructions, fie
             ? `\n\n--- Corps du message accompagnant le PDF ---\n${messageBody}\n--- Fin du corps du message ---`
             : '';
         const attachments = pdfAttachmentsFromResolved(resolvedPdf, 'document.pdf');
-        sendToChatApi = () => chatApi.lancerChaine(chainName, entree, instructions + bodyContext, attachments);
+        sendToChatApi = () => chatApi.request(instructions + bodyContext, attachments, { chaine: { nom: chainName, entree }, capture, freshConversation: true });
     } else {
         const prompt = `${instructions}\n\n--- Texte du document ---\n${fullText}\n--- Fin du texte du document ---`;
-        sendToChatApi = () => chatApi.lancerChaine(chainName, entree, prompt);
+        sendToChatApi = () => chatApi.request(prompt, [], { chaine: { nom: chainName, entree }, capture, freshConversation: true });
     }
 
     console.log('[pdfParserAIExtraction] Demande à l\'IA, champs :', fieldsToAsk.map(f => f.key));

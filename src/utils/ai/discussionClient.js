@@ -814,11 +814,8 @@ async function addAIChatClient() {
     }
 
     /** Termine l'état de génération courant : réactive le bouton d'envoi, masque le bouton Stop. */
-    function endActiveGeneration({ aborted = false } = {}) {
+    function endActiveGeneration() {
         activeGeneration = null;
-        // Les appelants en attente d'un tool call (@see checkAntecedentsAgainstDocument) sont prévenus que le modèle
-        // a fini sans l'appeler. Pas pour un arrêt (stop() préalable à une nouvelle demande : l'événement tardif viserait la nouvelle).
-        if (!aborted) document.dispatchEvent(new CustomEvent('wh-ai-generation-ended'));
         chatStopButton.classList.remove('visible');
         chatSubmitButton.style.display = '';
     }
@@ -981,14 +978,12 @@ async function addAIChatClient() {
                 }
                 break;
 
-            case 'generationBusy': {
-                const gen = ensureActiveGeneration();
-                gen.loadingMsg.textContent = '⚠️ Une génération est déjà en cours pour ce patient depuis un autre onglet : patientez qu’elle se termine.';
-                gen.loadingMsg.classList.remove('loading');
-                gen.loadingMsg.classList.add('tool-call', 'error');
-                endActiveGeneration();
+            // Cycle de vie des requêtes : traité par aiRequests.js (@see sendAiRequest), rien à afficher ici.
+            case 'requestQueued':
+            case 'requestStarted':
+            case 'requestAlive':
+            case 'requestEnd':
                 break;
-            }
 
             case 'assistantWarning': {
                 const gen = ensureActiveGeneration();
@@ -1069,7 +1064,7 @@ async function addAIChatClient() {
                     gen.loadingMsg.textContent = message.content;
                 }
                 gen.loadingMsg.title = 'Génération interrompue par l’utilisateur';
-                endActiveGeneration({ aborted: true });
+                endActiveGeneration();
                 break;
             }
 
@@ -1096,6 +1091,7 @@ async function addAIChatClient() {
     /** Arrête la génération en cours (utilisé par le bouton Stop et la commande /stop). */
     function stopGeneration() {
         sendOffscreenMessage({ type: 'stopGeneration', patientId: chatPatientId });
+        currentRequest?.cancel(); // couvre aussi une demande encore en file d'attente
     }
 
     /** Affiche une bulle neutre d'information système (retour des commandes /...). */
@@ -1173,30 +1169,57 @@ async function addAIChatClient() {
         }
     };
 
+    // Dernière demande envoyée par ce chat, pour que le bouton Stop puisse l'annuler même en file d'attente.
+    let currentRequest = null;
+
     /**
-     * Envoie effectivement un message utilisateur (bulle + génération) : factorisé pour être appelé
-     * aussi bien depuis la soumission normale du formulaire que depuis une commande / (ex: /poisson).
+     * Envoie effectivement un message utilisateur (bulle + demande au moteur) : factorisé pour être appelé
+     * aussi bien depuis la soumission normale du formulaire que depuis une commande / (ex: /poisson) ou
+     * une demande lancée depuis le code (@see publishChatApi).
      * @param {string} userText
      * @param {Array} attachmentsForThisMessage
-     * @param {{chaine?: {nom: string, entree?: object}}} [options] chaîne d'outils à démarrer avant la première requête (@see toolChains.js)
+     * @param {{chaine?: {nom: string, entree?: object}, capture?: string[], freshConversation?: boolean}} [options]
+     * options de la demande (@see sendAiRequest)
+     * @returns {{requestId: string, promise: Promise<object>, cancel: function(): void}} suivi de la demande
      */
-    function submitUserMessage(userText, attachmentsForThisMessage = [], { chaine } = {}) {
+    function submitUserMessage(userText, attachmentsForThisMessage = [], { chaine, capture, freshConversation } = {}) {
         promptHistory.push(userText);
         promptHistoryIndex = null;
         const attachmentsLabel = attachmentsForThisMessage.length
             ? '\n\n' + attachmentsForThisMessage.map(att => `${att.kind === 'image' ? '🖼️' : '📄'} ${att.name}`).join('\n')
             : '';
+        if (freshConversation) {
+            pendingAttachments = [];
+            renderAttachmentsPreview();
+            chatMessages.innerHTML = '';
+            activeGeneration = null; // sa bulle vient d'être retirée de l'affichage
+        }
         appendMessage('user', userText + attachmentsLabel);
         chatInput.value = ''; // réinitialise le champ de saisie
 
-        ensureActiveGeneration();
-        sendOffscreenMessage({
-            type: 'userMessage',
+        const generation = ensureActiveGeneration();
+        const request = sendAiRequest({
             patientId: chatPatientId,
             model: getCurrentModel(),
             content: buildUserMessageContent(userText, attachmentsForThisMessage),
-            chaine
+            chaine, capture, freshConversation,
+            onState: ({ state, position }) => {
+                // Mise en file : l'utilisateur voit que sa demande attend son tour plutôt qu'une réflexion fictive.
+                if (activeGeneration !== generation || generation.contentStarted) return;
+                if (state === 'queued' && position > 0) generation.loadingMsg.textContent = `⏳ En file d'attente (position ${position})...`;
+                else if (generation.loadingMsg.textContent.startsWith('⏳')) generation.loadingMsg.textContent = "L'IA réfléchit...";
+            }
         });
+        currentRequest = request;
+        request.promise.then(outcome => {
+            if (currentRequest === request) currentRequest = null;
+            // Le moteur n'a rien diffusé pour une demande qui n'a jamais démarré (file pleine, annulée en file) ou qu'il
+            // n'a pas pu joindre : on termine l'affichage ici, sinon la bulle de réflexion resterait affichée indéfiniment.
+            if (!outcome.started || outcome.unreachable) {
+                handleOffscreenMessage({ type: 'assistantError', patientId: chatPatientId, error: outcome.error || 'Requête annulée.' });
+            }
+        });
+        return request;
     }
 
     chatForm.addEventListener('submit', async (e) => {
@@ -1223,9 +1246,10 @@ async function addAIChatClient() {
     // avec un prompt "comme si l'utilisateur l'avait tapé" (visible dans le chat, réponse via tool call) et
     // rattacher la conversation au bon patient une fois celui-ci identifié.
     publishChatApi({
-        // Lance une chaîne d'outils (@see toolChains.js) avec ce prompt (et d'éventuelles pièces jointes déjà prêtes,
-        // @see pdfAttachmentsFromResolved), comme si le modèle en avait appelé le point d'entrée.
-        lancerChaine: (nom, entree, text, attachments = []) => submitUserMessage(text, attachments, { chaine: { nom, entree } }),
+        // Envoie une demande au chat, comme si l'utilisateur l'avait tapée (@see sendAiRequest pour les options
+        // chaine, capture et freshConversation). Renvoie le suivi { requestId, promise, cancel } : la promesse se
+        // résout toujours avec un statut explicite (success, failed, stalled, aborted, queue_full).
+        request: (text, attachments = [], options = {}) => submitUserMessage(text, attachments, options),
         // Renvoie une Promise résolue une fois le prochain stateSync appliqué (ou immédiatement si
         // aucun changement n'était nécessaire) : permet à l'appelant (ex: pdfParserAIExtraction.js)
         // d'attendre la resynchronisation avant d'envoyer un prompt, pour éviter qu'il ne soit

@@ -19,7 +19,10 @@ function connectToBackground() {
     backgroundPort.onMessage.addListener((message) => {
         switch (message.type) {
             case 'userMessage':
-                processUserMessage(message);
+                enqueueRequest(message);
+                break;
+            case 'cancelRequest':
+                cancelRequest(message.requestId);
                 break;
             case 'toolCallResult':
                 resolveToolCall(message);
@@ -41,6 +44,7 @@ function connectToBackground() {
                 break;
             case 'tabDisconnected':
                 rejectPendingToolCallsForTab(message.tabId);
+                cancelCodeRequestsForTab(message.tabId);
                 break;
             default:
                 console.warn('[offscreen] Message de type inconnu ignoré :', message);

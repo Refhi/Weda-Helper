@@ -11,6 +11,10 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 - L’info-bulle pour informer de l’édition des antécédents par un clic droit s’affiche une seule fois pour tout le panneau antécédents.
 - [#813](https://github.com/Refhi/Weda-Helper/issues/813) - amélioration du nom de fichier cda au téléchargement et implémentation de raccourcis claviers.
 
+### IA :
+- Fiabilisation de la boucle de travail : toute demande au chat IA (message saisi, PDF Parser, résumé de pièce jointe, analyse de biologie) passe par un point d'entrée unique et reçoit un statut final explicite (succès, échec, blocage, annulation, file pleine), sans attente à l'aveugle.
+- Les demandes sont désormais mises en file d'attente au lieu d'être refusées quand l'assistant est occupé. Deux nouvelles options : nombre de requêtes IA simultanées et taille maximale de la file d'attente.
+
 ### Imports de masse
 - [#810](https://github.com/Refhi/Weda-Helper/issues/810) - fiabilisation du passage initial (certains documents étaient parfois shuntés trop rapidement)
 - Si le modèle d’IA est indisponible, l’échec est désormais instantané, ce qui évite les attentes inutiles.

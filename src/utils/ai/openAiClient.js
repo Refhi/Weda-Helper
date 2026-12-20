@@ -133,6 +133,7 @@ const AI_OPTION_KEYS = [
     'AIAssistantToolCalling', 'IAassistantMaxToolCalls', 'IAassistantMainSystemPrompt',
     'IAassistantContextLimit', 'IAassistantMaxTokensOutput', 'IAassistantReasoningEffort',
     'IAassistantUseSecondProfile', 'IAassistantBaseUrl2', 'IAassistantApiKey2', 'IAassistantModelName2',
+    'IAassistantMaxConcurrentRequests', 'IAassistantMaxQueueSize',
 ];
 const AI_PROMPT_SHORTCUT_KEYS = Array.from({ length: 10 }, (_, index) => `IAassistantPromptShortcut${index}`);
 
@@ -162,7 +163,7 @@ async function loadAiOptions() {
     const [
         baseUrl1, apiKey1, preferredModel1, toolCalling, maxToolCalls, basicSystemPrompt,
         contextTokenLimit, maxTokensOutput, reasoningEffort,
-        useSecondProfile, baseUrl2, apiKey2, preferredModel2, ...promptShortcuts
+        useSecondProfile, baseUrl2, apiKey2, preferredModel2, maxConcurrentRequests, maxQueueSize, ...promptShortcuts
     ] = await getOptionPromise([...AI_OPTION_KEYS, ...AI_PROMPT_SHORTCUT_KEYS]);
 
     const baseUrlOption = useSecondProfile ? baseUrl2 : baseUrl1;
@@ -179,6 +180,8 @@ async function loadAiOptions() {
         MAX_TOOL_CALL_DEPTH: toPositiveIntegerOrFallback(maxToolCalls, 5), // Nombre maximum d'allers-retours de function calling avant d'abandonner (évite les boucles infinies)
         contextTokenLimit: toPositiveIntegerOrFallback(contextTokenLimit, 0),
         maxTokensOutput: toPositiveIntegerOrFallback(maxTokensOutput, null),
+        maxConcurrentRequests: toPositiveIntegerOrFallback(maxConcurrentRequests, 1), // Requêtes traitées simultanément par le moteur (@see offscreenChatEngine.js)
+        maxQueueSize: toPositiveIntegerOrFallback(maxQueueSize, 20), // Requêtes pouvant attendre en file avant refus explicite
         reasoningEffort, // "auto"/"minimal"/"low"/"medium"/"high", "auto" = ne pas envoyer le paramètre
         promptShortcuts,
         // Ajout de la date du jour, pour que le modèle sache quelle est la date actuelle.

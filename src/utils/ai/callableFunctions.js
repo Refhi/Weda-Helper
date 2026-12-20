@@ -794,8 +794,8 @@ const availableFunctions = {
                 }
             }
         },
-        // Référence indirecte : n'existe que côté content script (pdfParserAIExtraction.js).
-        execute: (args = {}) => resolvePendingPdfParserFields(args)
+        // Les arguments sont récupérés par le moteur du chat (@see offscreenChatEngine.js, option `capture` des requêtes) : rien d'autre à faire.
+        execute: () => ({ status: "success" })
     },
     // `interne` : réservé à la chaîne analyserBiologie (@see toolChainsDefinitions.js).
     renseignerAnalyseBiologie: {
@@ -828,11 +828,8 @@ const availableFunctions = {
                 }
             }
         },
-        // Référence indirecte : n'existe que côté content script (features/pdf/biologieMasse.js).
-        execute: (args = {}) => {
-            if (typeof globalThis.resolvePendingBiologieAnalyse !== 'function') throw new Error("L'analyse de masse des biologies n'est pas active sur cette page.");
-            return globalThis.resolvePendingBiologieAnalyse(args);
-        }
+        // Les arguments sont récupérés par le moteur du chat (@see offscreenChatEngine.js, option `capture` des requêtes) : rien d'autre à faire.
+        execute: () => ({ status: "success" })
     }
 };
 
@@ -870,9 +867,9 @@ availableFunctions.renseignerAntecedentsDiscordances = {
             }
         }
     },
-    // Référence indirecte : n'existe que côté content script (pdfParserAIExtraction.js).
-    // erreur : dernier essai refusé (@see argsEchec dans toolChainsDefinitions.js), l'analyse est à signaler comme ratée.
-    execute: ({ operations = [], erreur = false } = {}) => resolvePendingAntecedentsDiscordances(erreur ? 'erreur' : operationsAPlatVersBatch(operations))
+    // Les arguments sont récupérés par le moteur du chat (@see offscreenChatEngine.js, option `capture` des requêtes) ;
+    // l'appelant les convertit avec operationsAPlatVersBatch.
+    execute: () => ({ status: "success" })
 };
 
 /** Convertit les opérations à plat de renseignerAntecedentsDiscordances au format de traiterAntecedents / traiterAntecedentsBatch. */

@@ -111,7 +111,8 @@ async function getConfiguredDocumentTypes() {
 
 /**
  * Flux du bouton : ouverture du document, puis envoi au chat IA avec la même demande que le PDF Parser,
- * mais avec un fileId (@see renameJoinedDocumentInHistoryTool, via renseignerDocument) : on n'attend donc pas de résultat ici.
+ * mais avec un fileId (@see renameJoinedDocumentInHistoryTool, via renseignerDocument). Attend le statut final de la demande
+ * (succès, échec, blocage...) pour en informer l'utilisateur en cas de problème.
  * @param {string} fileId
  * @returns {Promise<{error?: string}>}
  */

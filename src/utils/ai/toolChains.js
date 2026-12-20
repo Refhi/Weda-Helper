@@ -2,7 +2,7 @@
  * @file toolChains.js
  * @description Chaînes d'outils (workflows) : le moteur déroule des étapes dans l'ordre, à partir d'un point d'entrée
  * qui est soit un tool call du modèle (`definition` exposée), soit un lancement depuis le code (@see demarrerChaine,
- * chatApi.lancerChaine). Deux types d'étapes :
+ * chatApi.request). Deux types d'étapes :
  *  - 'mecanique' : exécutée par le moteur via runTool, sans passer par le modèle ;
  *  - 'jugement'  : le modèle décide, mais seuls les outils de l'étape sont exposés (tool_choice forcé).
  * Un outil d'étape peut être un nom du registre (@see availableFunctions) ou un outil local { definition, executer }
@@ -147,8 +147,7 @@ async function traiterAppelEtape(chaine, nomOutil, args, runTool, onToolCall, si
     if (refus) {
         chaine.essais++;
         if (chaine.essais < (etape.maxEssais ?? 1)) return { refus, chaine };
-        // Dernier échec : l'outil est appelé avec des arguments d'erreur pour que l'appelant en attente soit prévenu.
-        if (etape.argsEchec) await runTool(nomOutil, etape.argsEchec).catch(() => {});
+        // Dernier échec : l'absence d'appel réussi de l'outil attendu est signalée à l'appelant par le statut de sa requête (@see offscreenChatEngine.js).
         return { refus: `${refus} Nombre d'essais épuisé : chaîne abandonnée, informe l'utilisateur de l'échec.`, chaine: null };
     }
 

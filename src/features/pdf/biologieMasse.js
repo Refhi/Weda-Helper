@@ -7,7 +7,7 @@
  * La file en cours y est aussi conservée, pour survivre à un
  * éventuel rechargement complet de la page par Weda.
  *
- * @requires pdfParserAIExtraction.js (prepareChatApi, PDF_PARSER_AI_TIMEOUT_MS)
+ * @requires pdfParserAIExtraction.js (prepareChatApi)
  * @requires callableFunctions.js (pageContext)
  */
 
@@ -22,19 +22,6 @@ addTweak('/FolderMedical/HprimForm.aspx', 'biologieMasseAnalyse', async function
     const BIOLOGIE_PANEL = "#ContentPlaceHolder1_UpdatePanelHprimsGrid";
     const BIOLOGIE_TITLE = "#ContentPlaceHolder1_TextBoxHprimTitre";
     const BIOLOGIE_STATUT_ICONES = { normal: '🟢', a_surveiller: '🟠', urgent: '🔴', erreur: '⚠️' };
-
-    // Résolveur de l'analyse en cours (un seul résultat à la fois), appelé par le tool call "renseignerAnalyseBiologie".
-    let pendingBiologieResolve = null;
-
-    // Seule exposition globale : le tool call (@see callableFunctions.js) doit pouvoir joindre le résolveur.
-    globalThis.resolvePendingBiologieAnalyse = analyse => {
-        if (!pendingBiologieResolve) {
-            throw new Error("Aucune analyse de biologie en attente (délai déjà dépassé, ou fonction appelée deux fois).");
-        }
-        pendingBiologieResolve(analyse);
-        pendingBiologieResolve = null;
-        return { status: "success" };
-    };
 
     function readBiologieSession(key, fallback) {
         try { return JSON.parse(sessionStorage.getItem(key)) ?? fallback; } catch (e) { return fallback; }
@@ -101,15 +88,14 @@ addTweak('/FolderMedical/HprimForm.aspx', 'biologieMasseAnalyse', async function
         const prompt = `${analysePrompt}\n\nPour répondre, appelle OBLIGATOIREMENT la fonction renseignerAnalyseBiologie.`
             + `\n\nDate du résultat : ${row.date}${age !== null ? `\nÂge du patient : ${age} ans` : ''}`
             + `\n\n--- Résultat ---\n${JSON.stringify(donnees)}\n--- Fin du résultat ---`;
-        return new Promise((resolve, reject) => {
-            pendingBiologieResolve = resolve;
-            setTimeout(() => {
-                if (pendingBiologieResolve !== resolve) return;
-                pendingBiologieResolve = null;
-                reject(new Error("Délai dépassé en attendant renseignerAnalyseBiologie"));
-            }, PDF_PARSER_AI_TIMEOUT_MS);
-            chatApi.lancerChaine('analyserBiologie', { consignes: analysePrompt }, prompt);
+        const request = chatApi.request(prompt, [], {
+            chaine: { nom: 'analyserBiologie', entree: { consignes: analysePrompt } },
+            capture: ['renseignerAnalyseBiologie'],
+            freshConversation: true
         });
+        const outcome = await request.promise;
+        if (outcome.status !== 'success') throw new Error(`Analyse IA non aboutie (${outcome.status}) : ${outcome.error}`);
+        return outcome.result.args;
     }
 
     const titleHandledInputs = new WeakSet();
