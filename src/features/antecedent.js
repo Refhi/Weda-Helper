@@ -4,9 +4,11 @@
  * Gère les améliorations de l'interface des ATCD :
  * - Tri des ATCD CIM-10 par ordre alphabétique
  * - Réduction du texte des favoris
+ * - Champ de recherche floue CIM-10 (Fuse.js) en plus de celui de Weda, qui ajoute directement l'ATCD choisi
  * 
  * @requires tweaks.js (addTweak)
  * @requires storage.js (getOption)
+ * @requires callableFunctions.js (rechercherCim10)
  * @requires metrics.js (recordMetrics)
  */
 addTweak('/FolderMedical/AntecedentForm.aspx', '*sortCIM10', function () {
@@ -172,4 +174,131 @@ addTweak('/FolderMedical/AntecedentForm.aspx', '*shortcutAntecedentAlert', funct
             });
         }
     });
+});
+
+/**
+ * Second champ de recherche, en mode CIM-10 : la recherche de Weda est peu pertinente, on utilise donc la recherche
+ * floue Fuse.js de notre base CIM-10 (rechercherCim10 de callableFunctions.js). Les résultats les plus probables
+ * sont proposés dans une liste ; le clic sur l'un d'eux lance, via dataInserterATCD.js (insertAntecedent), la
+ * recherche de son code dans le champ de Weda puis l'ajout de l'antécédent correspondant.
+ */
+addTweak('/FolderMedical/AntecedentForm.aspx', '*fuseCIM10', function () {
+    // L'insertion automatique pilote elle-même le champ de recherche de Weda (voir dataInserterATCD.js)
+    if (window.frameElement?.id === 'WedaHelperAntecedentIframe') return;
+
+    const TITRE_CIM10 = "Recherche d'une pathologie dans la base des CIM10";
+    const SELECTEUR_TITRE = '#ContentPlaceHolder1_LabelILTitreRecherche';
+    const SELECTEUR_CHAMP_WEDA = "input[name='ctl00$ContentPlaceHolder1$TextBoxFind']";
+    const SELECTEUR_PANNEAU_RESULTATS = '#ContentPlaceHolder1_ArbreCim10UCForm1_PanelTreeView';
+    const ID_CONTENEUR = 'wh-fuse-cim10';
+    const ID_LISTE = 'wh-fuse-cim10-resultats';
+
+    function modeCim10() {
+        return document.querySelector(SELECTEUR_TITRE)?.textContent.trim() === TITRE_CIM10;
+    }
+
+    async function suggestions(terme) {
+        const resultats = await rechercherCim10({ terme });
+        return Array.isArray(resultats) ? resultats : [];
+    }
+
+    function creerChamp() {
+        const conteneur = document.createElement('span');
+        conteneur.id = ID_CONTENEUR;
+        conteneur.style = 'margin-left: 10px; display: inline-block;';
+
+        const champ = document.createElement('input');
+        champ.type = 'text';
+        champ.autocomplete = 'off';
+        champ.placeholder = 'Recherche CIM-10 (Weda-Helper)';
+        champ.title = 'Weda-Helper : recherche floue dans la base CIM-10. Cliquez sur un résultat pour l\'ajouter aux antécédents.';
+
+        // Overlay rattaché au body (et non au panneau de résultats de Weda, reconstruit à chaque postback), recouvrant
+        // la zone des résultats natifs pour qu'on ne puisse pas confondre les deux recherches.
+        const liste = document.createElement('div');
+        liste.id = ID_LISTE;
+        liste.style = 'display: none; position: fixed; z-index: 9999; overflow-y: auto; background: white; border: 2px solid #4a7ebb; border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,.3); font-family: Arial; font-size: 10pt;';
+
+        function positionner() {
+            const zone = (document.querySelector(SELECTEUR_PANNEAU_RESULTATS) || champ).getBoundingClientRect();
+            const haut = Math.max(zone.top, champ.getBoundingClientRect().bottom + 4);
+            liste.style.top = haut + 'px';
+            liste.style.left = zone.left + 'px';
+            liste.style.width = Math.max(zone.width, 400) + 'px';
+            liste.style.maxHeight = Math.max(window.innerHeight - haut - 10, 150) + 'px';
+        }
+
+        function fermer() {
+            liste.style.display = 'none';
+            liste.replaceChildren();
+        }
+
+        function afficher(resultats, terme) {
+            const entete = document.createElement('div');
+            entete.style = 'padding: 4px 8px; background: #4a7ebb; color: white; font-weight: bold;';
+            entete.textContent = `Weda-Helper — recherche CIM-10 : ${terme} (${resultats.length})`;
+            liste.replaceChildren(entete, ...resultats.map(({ code, label }) => {
+                const ligne = document.createElement('div');
+                ligne.style = 'padding: 4px 8px; cursor: pointer;';
+                ligne.textContent = `${label} - (${code})`;
+                ligne.addEventListener('mouseenter', () => { ligne.style.background = '#e8f0fe'; });
+                ligne.addEventListener('mouseleave', () => { ligne.style.background = ''; });
+                ligne.addEventListener('click', function () {
+                    fermer();
+                    choisir(code);
+                });
+                return ligne;
+            }));
+            if (!resultats.length) entete.textContent += ' : aucun résultat';
+            if (!liste.isConnected) document.body.append(liste);
+            liste.style.display = 'block';
+            positionner();
+        }
+
+        let minuteur = null;
+        champ.addEventListener('input', function () {
+            clearTimeout(minuteur);
+            const terme = champ.value.trim();
+            if (terme.length < 2) return fermer();
+            minuteur = setTimeout(async function () {
+                const resultats = await suggestions(terme);
+                if (champ.value.trim() === terme) afficher(resultats, terme); // sinon saisie périmée
+            }, 250);
+        });
+        champ.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') e.preventDefault(); // évite la validation du formulaire Weda
+            if (e.key === 'Escape') fermer();
+        });
+        // Clic ailleurs que sur le champ ou la liste : l'overlay se ferme
+        document.addEventListener('mousedown', function (e) {
+            if (!liste.contains(e.target) && e.target !== champ) fermer();
+        });
+        window.addEventListener('resize', () => { if (liste.isConnected && liste.style.display !== 'none') positionner(); });
+
+        conteneur.append(champ);
+        return { conteneur, liste };
+    }
+
+    // Recherche le code dans le champ de Weda puis ajoute l'antécédent via l'inserter (qui valide la recherche de Weda)
+    function choisir(code) {
+        console.log('[fuseCIM10] Ajout de l\'antécédent CIM-10', code);
+        insertAntecedent({ searchType: 'CIM10', nom: code });
+    }
+
+    function ajouterChamp() {
+        const champWeda = document.querySelector(SELECTEUR_CHAMP_WEDA);
+        const present = document.getElementById(ID_CONTENEUR);
+        if (!modeCim10() || !champWeda) {
+            present?.remove();
+            document.getElementById(ID_LISTE)?.remove();
+            return;
+        }
+        if (present) return;
+        document.getElementById(ID_LISTE)?.remove();
+        champWeda.insertAdjacentElement('afterend', creerChamp().conteneur);
+    }
+
+    ajouterChamp();
+    // Le panneau de recherche est reconstruit par Weda (postback) et change selon la modalité de recherche
+    afterMutations({delay: 100, callBackId: 'fuse CIM10 search field', callback: ajouterChamp});
 });

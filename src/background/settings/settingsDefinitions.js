@@ -310,6 +310,11 @@ var advancedDefaultSettings = [
                 "description": "Trie les ATCD CIM-10 par ordre alphabétique.",
                 "default": true
             }, {
+                "name": "fuseCIM10",
+                "type": TYPE_BOOL,
+                "description": "Ajoute, en mode recherche CIM-10, un champ de recherche floue (base CIM-10 de Weda-Helper) : cliquer sur un résultat lance la recherche de son code dans Weda et prépare l'ajout de l'antécédent.",
+                "default": true
+            }, {
                 "name": "autoATCD",
                 "type": TYPE_BOOL,
                 "description": "Ouvre automatiquement les ATCD.",
