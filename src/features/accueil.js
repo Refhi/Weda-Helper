@@ -353,7 +353,7 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*keepScrollPosition', function 
                     console.log('[keepScrollPosition] historicScrollPosition sauvegardée', scrollContainer.scrollTop);
                 }
                 // On attends que les boutons disparaissent pour restaurer la position de défilement
-                observeDiseapearance(boutonSuiteHaute, function () {
+                observeDisappearance(boutonSuiteHaute, function () {
                     console.log('[keepScrollPosition] boutonSuiteHaute disparu');
                     if (scrollContainer) {
                         const historicScrollPosition = sessionStorage.getItem('historicScrollPosition');
@@ -396,7 +396,7 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*keepScrollPositionRename', fun
     async function clickAndWait(bouton, nom) {
         console.log(logPrefix, `clic sur ${nom}`);
         bouton.click();
-        await observeDiseapearance(bouton);
+        await observeDisappearance(bouton);
         console.log(logPrefix, `${nom} disparu`);
         console.log(logPrefix, `attente de la fin des mutations (après ${nom})`);
         await afterMutations({ delay: mutationDelay, callBackId: `${logPrefix} après ${nom}` });
@@ -412,7 +412,7 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*keepScrollPositionRename', fun
         const panneauRenommer = document.querySelector(panneauRenommerSelector);
         if (panneauRenommer) {
             console.log(logPrefix, 'attente de la fermeture du panneau Renommer');
-            await observeDiseapearance(panneauRenommer, null, { timeout: 10 * 60 * 1000 });
+            await observeDisappearance(panneauRenommer, null, { timeout: 10 * 60 * 1000 });
             console.log(logPrefix, 'panneau Renommer fermé');
             console.log(logPrefix, 'attente de la fin des mutations (après fermeture du panneau Renommer)');
         } else {
@@ -526,7 +526,7 @@ addTweak('/FolderMedical/PatientViewForm.aspx', 'autoClickSuiteWeda', function (
             { duration: 1000, iterations: Infinity }
         );
         // Le bouton est remplacé une fois la suite chargée (ou timeout de sécurité)
-        observeDiseapearance(boutonSuite).then(() => {
+        observeDisappearance(boutonSuite).then(() => {
             boutonEnCours = null;
             animationChargement.cancel();
             boutonSuite.value = texteInitial;

@@ -8,7 +8,7 @@
  * @exports waitForElement - Fonction principale pour observer l'apparition d'éléments
  * @exports pollForElement - Attend ponctuellement (scrutation, avec délai maximal) un élément, une seule fois
  * @exports afterMutations - Détecte la fin des mutations DOM
- * @exports observeDiseapearance - Observe la disparition d'un élément
+ * @exports observeDisappearance - Observe la disparition d'un élément
  * @exports waitForWeda - Attend la réception des données de configuration Weda
  * 
  * @requires configs.js (gotDataFromWeda)
@@ -241,16 +241,16 @@ function waitForElement({ selector, callback, parentElement = document, justOnce
  * 
  * @example
  * // Utilisation avec callback
- * observeDiseapearance(element, () => {
+ * observeDisappearance(element, () => {
  *   console.log('Élément disparu');
  * });
  * 
  * @example
  * // Utilisation avec async/await
- * await observeDiseapearance(element);
+ * await observeDisappearance(element);
  * console.log('Élément disparu');
  */
-function observeDiseapearance(element, callback = null, options = {}) {
+function observeDisappearance(element, callback = null, options = {}) {
     const interval = options.interval || 100; // 100ms par défaut
     const timeout = options.timeout || 30000; // 30 secondes par défaut
 
@@ -269,7 +269,7 @@ function observeDiseapearance(element, callback = null, options = {}) {
             elapsed += interval;
             if (elapsed >= timeout) {
                 clearInterval(intervalId);
-                console.warn(`[observeDiseapearance] Timeout après ${timeout}ms, l'élément n'a pas disparu`);
+                console.warn(`[observeDisappearance] Timeout après ${timeout}ms, l'élément n'a pas disparu`);
                 resolve();
             }
         }, interval);

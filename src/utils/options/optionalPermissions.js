@@ -168,7 +168,7 @@ async function handleTabsFeature(params) {
     const hasPermission = await checkPermission('tabs');
     if (!hasPermission) {
         sendWedaNotifAllTabs({
-            message: "L'accès aux onglets est nécessaire pour l'impression instantanée. Veuillez autoriser l'accès ou désactiver l'impresion instantanée dans les paramètres de l'extension.",
+            message: "L'accès aux onglets est nécessaire pour l'impression instantanée. Veuillez autoriser l'accès ou désactiver l'impression instantanée dans les paramètres de l'extension.",
             icon: 'warning',
             duration: 10000,
             type: 'undefined',

@@ -9,15 +9,15 @@ addTweak('/FolderGestion/NoemieForm.aspx', 'autoNoemie',  function() {
             let noemieSelect = elements[0];
             noemieSelect.onchange = (event) => {
                 setTimeout(() => {
-                    //Tiemout pour laisser le temps au DOM de s'actualiser
-                    ajustNoemie(event);
+                    //Timeout pour laisser le temps au DOM de s'actualiser
+                    adjustNoemie(event);
                 }, "500");
             };
         }
     });  
 });
 
-async function ajustNoemie(event)
+async function adjustNoemie(event)
 {
     var noemieInput = document.getElementById("ContentPlaceHolder1_TextBoxRecetteLibelle");
     var dateInput = document.getElementById("ContentPlaceHolder1_TextBoxRecetteDate");

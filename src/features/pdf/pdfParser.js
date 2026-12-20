@@ -185,7 +185,7 @@ addTweak('/FolderMedical/UpLoaderForm.aspx', 'debugModePdfParser', function () {
 
         const debugValue = debugMode.value;
         const extractedData = await extractRelevantData(debugValue);
-        extractedData.readeableDestination = destinations[extractedData.destinationClass] || "Inconnue";
+        extractedData.readableDestination = destinations[extractedData.destinationClass] || "Inconnue";
         // Affichage lisible de l'objet
         debugOutput.value = JSON.stringify(extractedData, null, 2);
         console.log("[pdfParser] Mode debug activé avec la valeur : ", debugValue, extractedData);
@@ -739,7 +739,7 @@ async function runEchangesProcessing(isINSValidated, processingLock) {
         console.log("[pdfParser] Mise au focus sur le patient sélectionné");
         patientLinkButton.focus();
         ListTabOrderer(patientLinkButton.id);
-        await observeDiseapearance(patientLinkButton);
+        await observeDisappearance(patientLinkButton);
     }
 
     if (processingLock.isLost()) return;
@@ -3190,7 +3190,7 @@ function addDocumentTypesButton() {
 }
 
 
-async function buildTitle(caracteristics) {
+async function buildTitle(characteristics) {
     // Récupérer le format de titre depuis les options et le formater
     let titleFormat = await getOptionPromise('PdfParserAutoTitleFormat');
     titleFormat = properArrayOfCategoryMatchingRules(titleFormat);
@@ -3201,7 +3201,7 @@ async function buildTitle(caracteristics) {
 
     // D'abord chercher une correspondance exacte avec le type de document
     for (const [category, format] of titleFormat) {
-        if (category === caracteristics.documentType) {
+        if (category === characteristics.documentType) {
             selectedFormat = format;
             break;
         }
@@ -3219,9 +3219,9 @@ async function buildTitle(caracteristics) {
 
     // Si toujours pas trouvé, envoyer une erreur à l’utilisateur
     if (!selectedFormat) {
-        console.error('[pdfParser] Aucun format de titre trouvé pour le type de document:', caracteristics.documentType);
+        console.error('[pdfParser] Aucun format de titre trouvé pour le type de document:', characteristics.documentType);
         sendWedaNotifAllTabs({
-            message: 'Aucun format de titre trouvé pour le type de document: ' + caracteristics.documentType + ', vous devez définir au moins une ligne * dans les options de weda-helper.',
+            message: 'Aucun format de titre trouvé pour le type de document: ' + characteristics.documentType + ', vous devez définir au moins une ligne * dans les options de weda-helper.',
             icon: 'error',
             type: 'undefined'
         });
@@ -3234,16 +3234,16 @@ async function buildTitle(caracteristics) {
 
     // Variables disponibles avec leurs valeurs
     const variables = {
-        '[specialite]': caracteristics.specialite || '',
-        '[imagerie]': caracteristics.imagerie || '',
-        '[region]': caracteristics.region || '',
-        '[lieu]': caracteristics.lieu || '',
-        '[typeCR]': caracteristics.typeCR || '',
-        '[doctorName]': caracteristics.doctorName || '',
-        '[category]': caracteristics.documentType || '',
-        '[custom1]': caracteristics.custom1 || '',
-        '[custom2]': caracteristics.custom2 || '',
-        '[custom3]': caracteristics.custom3 || '',
+        '[specialite]': characteristics.specialite || '',
+        '[imagerie]': characteristics.imagerie || '',
+        '[region]': characteristics.region || '',
+        '[lieu]': characteristics.lieu || '',
+        '[typeCR]': characteristics.typeCR || '',
+        '[doctorName]': characteristics.doctorName || '',
+        '[category]': characteristics.documentType || '',
+        '[custom1]': characteristics.custom1 || '',
+        '[custom2]': characteristics.custom2 || '',
+        '[custom3]': characteristics.custom3 || '',
     };
 
     // Remplacer chaque variable par sa valeur
@@ -3254,7 +3254,7 @@ async function buildTitle(caracteristics) {
     // Nettoyer le titre : supprimer les espaces multiples et les séparateurs en trop
     documentTitle = cleanTitle(documentTitle);
 
-    console.log('[pdfParser] Titre du document déterminé:', documentTitle, "caractéristiques:", caracteristics);
+    console.log('[pdfParser] Titre du document déterminé:', documentTitle, "caractéristiques:", characteristics);
 
     return documentTitle;
 }

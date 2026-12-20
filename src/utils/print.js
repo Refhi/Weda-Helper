@@ -840,7 +840,7 @@ function waitForDMPCompletion() {
                 let circle = circles[0];
                 console.log('[waitForDMPCompletion] circle détecté', circle);
 
-                observeDiseapearance(circle, () => {
+                observeDisappearance(circle, () => {
                     console.log('[waitForDMPCompletion] circle disparu, envoi DMP terminé');
                     resolve();
                 });

@@ -214,7 +214,7 @@ addTweak(fseUrl, 'TweakFSECreation', function tweakFSEVariantButtons() {
  * Gestion des raccourcis clavier n/o et des indices visuels pour les boutons radio
  */
 addTweak(fseUrl, 'TweakFSECreation', function tweakFSENavigationNO() {
-    // Make a dictionnary with keystrokes and their corresponding actions
+    // Make a dictionary with keystrokes and their corresponding actions
     var index = {
         'n': ['mat-radio-9-input', 'mat-radio-3-input'],
         'o': ['mat-radio-8-input', 'mat-radio-2-input'],

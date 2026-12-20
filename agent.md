@@ -232,7 +232,7 @@ await waitForWeda({ logWait: 'MonOption' });
 afterMutations({ delay: 100, callback: () => console.log('Mutations terminées') });
 
 // Observer la disparition d'un élément
-observeDiseapearance(element, () => console.log('Élément disparu'));
+observeDisappearance(element, () => console.log('Élément disparu'));
 ```
 
 ### 3. **Date/Heure** (`utils/dateTimeHelpers.js`)

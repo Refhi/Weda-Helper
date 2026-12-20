@@ -10,7 +10,7 @@ Merci de votre intérêt pour contribuer à Weda Helper ! Voici quelques directi
 ## Style de Code
 
 1. Privilégier les double quotes pour les strings.
-2. Utiliser un maximum les fonctions présentes dans utils.js : addTweak, afterMutations, waitForElement et observeDiseapearance.
+2. Utiliser un maximum les fonctions présentes dans utils.js : addTweak, afterMutations, waitForElement et observeDisappearance.
 3. et SURTOUT addTweak, qui permet une structure lisible et simple de la gestion d'options et des logs.
 4. Pour ajouter une option il suffit de l'ajouter dans background.js
 

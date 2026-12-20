@@ -16,7 +16,7 @@
 
 // Définition des sélecteurs
 const AntecedentFormSelectors = {
-    pannelAntecedents: {
+    panelAntecedents: {
         // Panneau global
         panel:              '#ContentPlaceHolder1_PanelModifyAntecedent',
         // Onglet dans lequel l'antécédent est classé (liste à récupérer dans antecedentList pour s'assurer de la bonne classe de chaque onglet)
@@ -151,7 +151,7 @@ let _atcdIframe = null;
  * @returns {() => void} fonction restaurant l'affichage
  */
 function isolerPanneauAntecedent() {
-    const panneau = _atcdDoc.querySelector(AntecedentFormSelectors.pannelAntecedents.panel);
+    const panneau = _atcdDoc.querySelector(AntecedentFormSelectors.panelAntecedents.panel);
     const masques = [];
     for (let el = panneau; el && el !== _atcdDoc.body; el = el.parentElement) {
         [...el.parentElement.children].forEach(frere => {
@@ -169,7 +169,7 @@ function isolerPanneauAntecedent() {
  * @returns {() => void} fonction retirant l'encart et la mise en évidence
  */
 function afficherConsigneValidation(attendu, consigne) {
-    const sel = AntecedentFormSelectors.pannelAntecedents;
+    const sel = AntecedentFormSelectors.panelAntecedents;
     const bouton = _atcdDoc.querySelector(attendu === 'supprimer' ? sel.boutonSupprimer : sel.boutonValider);
     if (!bouton || !consigne) return () => {};
 
@@ -214,7 +214,7 @@ function afficherConsigneValidation(attendu, consigne) {
  * @returns {() => void} fonction retirant le griseur et restaurant le style du panneau
  */
 function griserToutSaufPanneau() {
-    const panneau = _atcdDoc.querySelector(AntecedentFormSelectors.pannelAntecedents.panel);
+    const panneau = _atcdDoc.querySelector(AntecedentFormSelectors.panelAntecedents.panel);
     const griseur = _atcdDoc.createElement('div');
     griseur.id = 'WedaHelperGriseur';
     Object.assign(griseur.style, {
@@ -250,7 +250,7 @@ function griserToutSaufPanneau() {
  * @returns {Promise<'valider'|'supprimer'|'annuler'>}
  */
 async function attendreValidationUtilisateur({ attendu, consigne, timeoutMs = 10 * 60 * 1000 } = {}) {
-    const sel = AntecedentFormSelectors.pannelAntecedents;
+    const sel = AntecedentFormSelectors.panelAntecedents;
     let action = null;
     [[sel.boutonValider, 'valider'], [sel.boutonSupprimer, 'supprimer'], [sel.boutonAnnuler, 'annuler']]
         .forEach(([selecteur, nom]) => {
@@ -468,7 +468,7 @@ async function _insertAntecedent(data = {}, hooks = {}) {
 
     // À ce stade, le panneau de l'antécédent ciblé devrait être ouvert et prêt à être rempli.
     // on attend son ouverture
-    await waitForElementInDocument(() => _atcdDoc, AntecedentFormSelectors.pannelAntecedents.panel, 3000) // Sur les connexions lentes, 3 sec n'est pas de trop
+    await waitForElementInDocument(() => _atcdDoc, AntecedentFormSelectors.panelAntecedents.panel, 3000) // Sur les connexions lentes, 3 sec n'est pas de trop
     .catch(err => console.error("[dataInserterATCD] Erreur lors de l'attente du panneau des antécédents :", err));
 
     hooks.avantRemplissage?.(data);
@@ -498,7 +498,7 @@ async function modifierAntecedent(nomCible, data = {}, options = {}) {
 async function _modifierAntecedent(nomCible, data = {}, { codifie } = {}) {
     const item = await ouvrirPanneauAntecedent(nomCible, { codifie });
     if (!item && codifie !== undefined) return { success: false, message: messageAntecedentIntrouvable(nomCible, codifie) };
-    await waitForElementInDocument(() => _atcdDoc, AntecedentFormSelectors.pannelAntecedents.panel, 3000)
+    await waitForElementInDocument(() => _atcdDoc, AntecedentFormSelectors.panelAntecedents.panel, 3000)
     .catch(err => console.error("[dataInserterATCD] Erreur lors de l'attente du panneau des antécédents :", err));
 
     remplirPaneauAntecedent(data);
@@ -525,7 +525,7 @@ async function supprimerAntecedent(nomCible, options = {}) {
 async function _supprimerAntecedent(nomCible, { codifie } = {}) {
     const item = await ouvrirPanneauAntecedent(nomCible, { codifie });
     if (!item && codifie !== undefined) return { success: false, message: messageAntecedentIntrouvable(nomCible, codifie) };
-    await waitForElementInDocument(() => _atcdDoc, AntecedentFormSelectors.pannelAntecedents.panel, 3000)
+    await waitForElementInDocument(() => _atcdDoc, AntecedentFormSelectors.panelAntecedents.panel, 3000)
     .catch(err => console.error("[dataInserterATCD] Erreur lors de l'attente du panneau des antécédents :", err));
 
     const avant = lireEtatPanneauAntecedent();
@@ -615,7 +615,7 @@ async function attendreStabilisationPage(stableMs = 300, timeoutMs = 10000) {
  * Lit l'état actuel des champs du panneau d'antécédent ouvert, pour comparaison avant/après.
  */
 function lireEtatPanneauAntecedent() {
-    const sel = AntecedentFormSelectors.pannelAntecedents;
+    const sel = AntecedentFormSelectors.panelAntecedents;
     const etat = {};
 
     [...AntecedentFieldTypes.dropDownMenus, ...AntecedentFieldTypes.dates, ...AntecedentFieldTypes.text].forEach(champ => {
@@ -849,7 +849,7 @@ async function selectionnerPremierResultatRecherche(searchType, onglet, terme, t
  */
 function remplirPaneauAntecedent(data = {}) {
     console.log("[dataInserterATCD] Remplissage du panneau des antécédents avec les données :", data);
-    const sel = AntecedentFormSelectors.pannelAntecedents;
+    const sel = AntecedentFormSelectors.panelAntecedents;
 
     AntecedentFieldTypes.dropDownMenus.forEach(champ => {
         if (data[champ] === undefined) return;

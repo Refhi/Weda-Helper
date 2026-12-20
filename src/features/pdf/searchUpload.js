@@ -129,7 +129,7 @@ function waitForLoadSpin(shouldAppear) {
 }
 
 
-// place a listner on all patients names (ContentPlaceHolder1_FindPatientUcForm1_PatientsGridOld_LinkButtonOldPatientGetNomPrenom_0 etc.)
+// place a listener on all patients names (ContentPlaceHolder1_FindPatientUcForm1_PatientsGridOld_LinkButtonOldPatientGetNomPrenom_0 etc.)
 function PatientSelectEntryListener() {
     console.log('[debug] PatientSelectEntryListener started');
     // place a listener on all elements starting with ContentPlaceHolder1_FindPatientUcForm1_PatientsGridOld_LinkButtonOldPatientGetNomPrenom_

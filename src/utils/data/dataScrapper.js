@@ -863,22 +863,22 @@ async function loadFullPage(iframeDocument) {
 async function loadingIsComplete(iframe, raisonAttente = "N/A") {
     const iframeDocument = iframe.contentDocument || iframe.contentWindow.document;
     const progressSelector = '#UpdateProgress2'
-    function progessElementIsVisible() {
+    function progressElementIsVisible() {
         const progressElement = iframeDocument.querySelector(progressSelector);
         return progressElement && progressElement.getAttribute('aria-hidden') !== 'true';
     }
 
     console.log('[dataScrapper] Début de l\'attente du chargement', raisonAttente);
-    console.log('[dataScrapper] Progress element visible ?', progessElementIsVisible());
+    console.log('[dataScrapper] Progress element visible ?', progressElementIsVisible());
 
-    const apparu = await waitUntil(progessElementIsVisible, {
+    const apparu = await waitUntil(progressElementIsVisible, {
         maxRetry: 10, // 10 * 50ms = 500ms max pour que l'élément de chargement apparaisse
         label: `affichage du chargement (${raisonAttente})`,
     });
     if (!apparu) return;
     console.log('[dataScrapper] Chargement détecté, attente de la fin', raisonAttente);
 
-    const termine = await waitUntil(() => !progessElementIsVisible(), {
+    const termine = await waitUntil(() => !progressElementIsVisible(), {
         maxRetry: 200, // 200 * 50ms = 10s max
         label: `fin du chargement (${raisonAttente})`,
     });

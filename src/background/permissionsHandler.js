@@ -30,7 +30,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 
     // Traitement asynchrone
-    console.log("[Optionnal Permissions] Traitement de la commande:", request.command);
+    console.log("[Optional Permissions] Traitement de la commande:", request.command);
     (async () => {
         const result = await handlePermissionCommand(request.command, request.options, sender || {});
         sendResponse(result);

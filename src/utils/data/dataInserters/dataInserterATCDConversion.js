@@ -13,7 +13,7 @@
  *   et donnees au format attendu par remplirPaneauAntecedent (sans nom ni onglet, imposés par la recherche CIM-10)
  */
 function lireDonneesPanneauPourConversion() {
-    const sel = AntecedentFormSelectors.pannelAntecedents;
+    const sel = AntecedentFormSelectors.panelAntecedents;
     const etat = lireEtatPanneauAntecedent();
 
     const donnees = {};
@@ -47,7 +47,7 @@ async function _convertirAntecedentEnCim10(nomCible, { nom: codeCim10 } = {}) {
 
     const item = await ouvrirPanneauAntecedent(nomCible, { codifie: false });
     if (!item) return { success: false, message: messageAntecedentIntrouvable(nomCible, false) };
-    await waitForElementInDocument(() => _atcdDoc, AntecedentFormSelectors.pannelAntecedents.panel, 3000)
+    await waitForElementInDocument(() => _atcdDoc, AntecedentFormSelectors.panelAntecedents.panel, 3000)
     .catch(err => console.error("[dataInserterATCD] Erreur lors de l'attente du panneau des antécédents :", err));
 
     const origine = lireDonneesPanneauPourConversion();
@@ -62,7 +62,7 @@ async function _convertirAntecedentEnCim10(nomCible, { nom: codeCim10 } = {}) {
     const ongletOrigine = ongletsPossibles().find(o => o.titre.toLowerCase() === (onglet || '').toLowerCase());
     if (ongletOrigine?.autorise) nouveau.onglet = onglet;
 
-    _atcdDoc.querySelector(AntecedentFormSelectors.pannelAntecedents.boutonAnnuler)?.click();
+    _atcdDoc.querySelector(AntecedentFormSelectors.panelAntecedents.boutonAnnuler)?.click();
     await attendreStabilisationPage();
 
     // Le libellé du nouvel antécédent n'est connu qu'une fois le panneau ouvert, d'où ce rappel avant remplissage.

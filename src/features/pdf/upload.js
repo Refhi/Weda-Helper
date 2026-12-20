@@ -102,7 +102,7 @@ addTweak('/FolderMedical/PopUpUploader.aspx', '*hotkeyUpload', function () {
                 });
             };
             deleteButton.onclick = function () {
-                console.log('[Archivage auto] envoi au companion de la demande de supression');
+                console.log('[Archivage auto] envoi au companion de la demande de suppression');
                 sendToCompanion('trashLastUpload', null, null, function (response) {
                     console.log('[Archivage auto] réponse du companion', response);
                     boutonValider.click();

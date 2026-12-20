@@ -561,7 +561,7 @@ addTweak('/FolderMedical/ConsultationForm.aspx', 'AutoOpenHistory_Consultation',
 });
 
 // // Définir les pages pour lesquelles l'historique doit être déplacé à gauche et leur cible
-let pagesToLeftPannel_ = [
+let pagesToLeftPanel_ = [
     // Depreciated car l'historique est maintenant géré par Weda pour les consultations
     {
         url: '/FolderMedical/ConsultationForm.aspx',
@@ -697,7 +697,7 @@ function historyToLeft() {
     // ne pas activer l'historique si le panneau de prévisu est détecté
     let previsuPanel = document.querySelector('#ContentPlaceHolder1_EvenementUcForm1_ViewPdfDocumentUCForm1_PanelViewDocument');
     if (!previsuPanel) {
-        pagesToLeftPannel_.forEach(page => {
+        pagesToLeftPanel_.forEach(page => {
             // On vérifie que la page a les propriétés nécessaires pour ajouter l'historique à gauche
             if (page.url && page.option && page.pageType && page.targetElementSelector) {
                 addTweak(page.url, page.option, () => {
@@ -771,7 +771,7 @@ waitForElement({
 
 
 // // Afficher les antécédents automatiquement sur les pages où Historique peut être déplacé à gauche (la cible devra peut-être être ajustée)
-pagesToLeftPannel_.forEach((page) => {
+pagesToLeftPanel_.forEach((page) => {
     addTweak(page.url, 'autoATCD', function () {
         // Automatiquement afficher l'ATCD
         waitForElement({

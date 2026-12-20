@@ -781,10 +781,10 @@ addTweak('*', 'WarpButtons', async function () {
                     }
                 }
 
-                console.log('[Warp Butttons] ajout de raccourcis à l\'élément', element, 'raccourcis', raccourci);
+                console.log('[Warp Buttons] ajout de raccourcis à l\'élément', element, 'raccourcis', raccourci);
 
                 if (raccourci) {
-                    console.log("[Warp Butttons] Je tente d'ajouter une info de raccourci à", element.tagName);
+                    console.log("[Warp Buttons] Je tente d'ajouter une info de raccourci à", element.tagName);
 
                     // Créer l'élément span pour le raccourci
                     var span = document.createElement('span');

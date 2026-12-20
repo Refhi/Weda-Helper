@@ -33,9 +33,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 console.warn('Amount', amount, 'is not valid');
                 return;
             }
-            let splitedAmount = amount.split(/,|\./);
-            let amountUnits = splitedAmount[0];
-            let amountDecimals = splitedAmount[1] || '00';
+            let splitAmount = amount.split(/,|\./);
+            let amountUnits = splitAmount[0];
+            let amountDecimals = splitAmount[1] || '00';
             if (amountDecimals.length === 1) {
                 amountDecimals += '0'; // Ajoute un zéro si la partie décimale a une seule position
             } else if (amountDecimals.length > 2) {
