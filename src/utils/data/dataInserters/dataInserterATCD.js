@@ -305,7 +305,7 @@ async function withAntecedentContext(fn, { debug = false, patientId = null } = {
         _atcdDoc = document;
         _atcdIframe = null;
         memoriserOngletsAntecedents();
-        // Inhibe le Trim/Sort de Weda-Helper (features/antecedent.js) qui modifieraient les résultats de recherche manipulés
+        // Inhibe le Sort de Weda-Helper (features/antecedent.js) qui modifieraient les résultats de recherche manipulés
         document.body.dataset.insertionAntecedentEnCours = 'true';
         try {
             return await fn();

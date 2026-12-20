@@ -3,51 +3,15 @@
  * @description Fonctionnalités pour la page de gestion des antécédents.
  * Gère les améliorations de l'interface des ATCD :
  * - Tri des ATCD CIM-10 par ordre alphabétique
- * - Masquage des CIM-10 secondaires
  * - Réduction du texte des favoris
  * 
  * @requires tweaks.js (addTweak)
  * @requires storage.js (getOption)
  * @requires metrics.js (recordMetrics)
  */
-addTweak('/FolderMedical/AntecedentForm.aspx', '*trimCIM10', function () {
-    // Trim et Sort modifieraient l'arbre CIM-10 sur lequel s'appuie l'insertion automatique d'antécédents (voir dataInserterATCD.js)
+addTweak('/FolderMedical/AntecedentForm.aspx', '*sortCIM10', function () {
+    // Sort modifierait l'arbre CIM-10 sur lequel s'appuie l'insertion automatique d'antécédents (voir dataInserterATCD.js)
     if (window.frameElement?.id === 'WedaHelperAntecedentIframe') return;
-
-    function addCheckBox() {
-        let checkbox = document.querySelector('#trim');
-        if (!checkbox) {
-            getOption('trimCIM10', function (trimCIM10) {
-                // Ajoute une checkbox nommée "trim" à côté de '#ContentPlaceHolder1_CheckBoxUserPreferenceShowFavoriCIM10'
-                let checkbox = document.createElement('input');
-                checkbox.type = 'checkbox';
-                checkbox.id = 'trim';
-                checkbox.title = 'Weda-Helper : permet de masquer les CIM10 secondaires pour faciliter la recherche';
-                checkbox.checked = trimCIM10;
-                checkbox.style = 'margin-left: 10px;';
-                let label = document.createElement('label');
-                label.htmlFor = 'trim';
-                label.appendChild(document.createTextNode('Trim'));
-                label.title = 'Weda-Helper : permet de masquer les CIM10 secondaires pour faciliter la recherche';
-                let parent = document.querySelector('#ContentPlaceHolder1_CheckBoxUserPreferenceShowFavoriCIM10').parentNode.parentNode;
-                parent.appendChild(checkbox);
-                parent.appendChild(label);
-
-                // Enregistre la valeur de la checkbox dans le local storage en cas de changement
-                checkbox.addEventListener('change', function () {
-                    console.log('checkbox changed', checkbox.checked);
-                    chrome.storage.local.set({ 'trimCIM10': checkbox.checked });
-                    if (checkbox.checked) {
-                        removeSecondaryCIM10();
-                        sortAtcd();
-                    } else {
-                        let searchButton = document.querySelector('#ContentPlaceHolder1_ButtonFind');
-                        searchButton.click();
-                    }
-                });
-            });
-        }
-    }
 
     function addSortCheckBox() {
         let checkbox = document.querySelector('#sort');
@@ -86,32 +50,6 @@ addTweak('/FolderMedical/AntecedentForm.aspx', '*trimCIM10', function () {
     // Posé par dataInserterATCD.js le temps d'une insertion automatique depuis cette page
     function insertionEnCours() {
         return document.body.dataset.insertionAntecedentEnCours === 'true';
-    }
-
-    function removeSecondaryCIM10() {
-        if (insertionEnCours()) return;
-        getOption('trimCIM10', function (trimCIM10) {
-            if (!trimCIM10) {
-                return;
-            }
-            let atcdsToTrim = document.querySelectorAll('#ContentPlaceHolder1_ArbreCim10UCForm1_TreeViewCim10n1Nodes table');
-            atcdsToTrim.forEach(function (atcd) {
-                let elementContainingCIM10 = atcd.querySelector('table > tbody > tr > td > a > span:nth-child(3)');
-                if (elementContainingCIM10) {
-                    let cim10 = elementContainingCIM10.innerText;
-                    // On ne poursuit que si le CIM10 contient un point suivi de 2 chiffres ou plus
-                    let regex = /\[\w+\.\d{2,}\]/;
-                    if (regex.test(cim10)) {
-                        // On vérifie qu'on supprime un élément présent sur la racine
-                        // de l'arborecence CIM10 et non un élément déployé par l'utilisateur
-                        let nombreIncrements = atcd.querySelectorAll('td').length;
-                        if (nombreIncrements < 6) {
-                            atcd.remove();
-                        }
-                    }
-                };
-            });
-        });
     }
 
     function sortAtcd() {
@@ -155,7 +93,6 @@ addTweak('/FolderMedical/AntecedentForm.aspx', '*trimCIM10', function () {
     }
 
 
-    addCheckBox();
     addSortCheckBox();
     shrinkFavText();
     // Ajoute la checkbox à chaque fois que l'arbre CIM10 est mis à jour
@@ -168,9 +105,7 @@ addTweak('/FolderMedical/AntecedentForm.aspx', '*trimCIM10', function () {
         if (!refractory) {
             refractory = true;
             shrinkFavText();
-            addCheckBox();
-            addSortCheckBox();
-            removeSecondaryCIM10();
+                    addSortCheckBox();
             sortAtcd();
             setTimeout(function () {
                 refractory = false;

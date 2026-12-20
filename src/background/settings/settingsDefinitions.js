@@ -310,11 +310,6 @@ var advancedDefaultSettings = [
                 "description": "Trie les ATCD CIM-10 par ordre alphabétique.",
                 "default": true
             }, {
-                "name": "trimCIM10",
-                "type": TYPE_BOOL,
-                "description": "Nettoie l'arbre des ATCD CIM-10 pour ne garder que les ATCD principaux (on peut toujours les déployer pour les sous-ATCD).",
-                "default": true
-            }, {
                 "name": "autoATCD",
                 "type": TYPE_BOOL,
                 "description": "Ouvre automatiquement les ATCD.",
