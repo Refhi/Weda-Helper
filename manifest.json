@@ -63,6 +63,7 @@
         "src/utils/data/dataScrapperFileHandler.js",
         "src/utils/data/dataInserters/dataInserter.js",
         "src/utils/data/dataInserters/dataInserterConsultation.js",
+        "src/utils/data/dataInserters/dataInserterFseVtt.js",
         "src/utils/ongletsAntecedents.js",
         "src/utils/data/dataInserters/dataInserterATCD.js",
         "src/utils/data/dataInserters/dataInserterATCDConversion.js",

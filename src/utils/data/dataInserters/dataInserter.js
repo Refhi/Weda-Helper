@@ -22,6 +22,8 @@
 const INSERT_TARGETS = {
     // Wrapper : insertToConsultation est défini dans dataInserterConsultation.js, chargé dans un autre script
     toConsultation: (data, options) => insertToConsultation(data, options),
+    // Wrapper : insertToFseVttCotations est défini dans dataInserterFseVtt.js, chargé dans un autre script
+    toFseVttCotations: (data, options) => insertToFseVttCotations(data, options),
     toCertificat: insertToCertificat,
     toDemande: insertToDemande,
     toCourrier: insertToCourrier,

@@ -1353,6 +1353,12 @@ var advancedDefaultSettings = [
             "longDescription": "Affiche, sur toutes les pages, un bouton ouvrant un panneau pour tester rapidement l'insertion des antécédents (avec option pour garder l'iframe ouverte). Utile pour les développeurs.",
             "default": false
         }, {
+            "name": "boutonTestCotationsVtt",
+            "type": TYPE_BOOL,
+            "description": "Active le panneau de test d'ajout de cotations dans la FSE VTT.",
+            "longDescription": "Affiche, sur la page de facturation /vtt/fse.aspx, un bouton ouvrant un panneau pour tester l'ajout de cotations personnalisées (ex. VG+MD+9IK), saisies une à une. Utile pour les développeurs.",
+            "default": false
+        }, {
             "name": "boutonTestDataInserter",
             "type": TYPE_BOOL,
             "description": "Active le panneau de test de dataInserter.",
