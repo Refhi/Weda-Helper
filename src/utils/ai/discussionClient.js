@@ -27,23 +27,11 @@ async function addAIChatClient() {
     if (document.getElementById('wedaHelper-chat-widget')) return;
 
     /**
-     * Patient associé à la conversation « maison » de ce chat, déterminé à l'initialisation (le patient affiché ne
-     * change pas une fois la page chargée) ; `let` car modifiable via switchToPatient (commande /patient).
-     * Sa conversation offpage (@see offscreen/offscreenChatEngine.js) est partagée entre tous les onglets ouverts sur
-     * ce même patient.
+     * Onglet actuellement affiché (id 'chat:<uuid>' ou 'job:<uuid>'), null tant que la liste des onglets n'est pas reçue du
+     * moteur offpage (@see applyConversationList). Un message saisi, Stop, ↺ ou le choix du modèle visent toujours cet onglet.
+     * Aucun onglet n'est spécial : chacun peut être rattaché à un patient (@see openNewTab), fermé, rouvert ou supprimé.
      */
-    let chatPatientId = getCurrentPatientId();
-
-    /** Conversation maison : celle du patient courant ('default' en l'absence de patient identifié). */
-    const homeConversationId = () => chatPatientId ?? 'default';
-
-    /**
-     * Conversation actuellement affichée : la conversation maison (premier onglet), ou un onglet du chat ('chat:<uuid>'
-     * ouvert avec « + », 'job:<uuid>' créé par une demande du code : PDF Parser, résumé de pièce jointe...). Un message
-     * saisi, Stop, ↺ ou le choix du modèle visent toujours la conversation affichée.
-     */
-    let chatConversationId = homeConversationId();
-    const isViewingTab = () => chatConversationId !== homeConversationId();
+    let chatConversationId = null;
 
     injectChatWidgetStyles();
 
@@ -90,6 +78,7 @@ async function addAIChatClient() {
     const chatStopButton = widget.querySelector('#wedaHelper-chat-stop');
     const chatMessages = widget.querySelector('#wedaHelper-chat-messages');
     const chatTabs = widget.querySelector('#wedaHelper-chat-tabs');
+    const chatPatientBar = widget.querySelector('#wedaHelper-chat-patient');
     const chatHistoryPanel = widget.querySelector('#wedaHelper-chat-history');
     const infoButton = widget.querySelector('#wedaHelper-info-chat');
     const infoPopover = widget.querySelector('#wedaHelper-info-popover');
@@ -363,12 +352,15 @@ async function addAIChatClient() {
      */
     function showConversation(conversationId, { sync = true } = {}) {
         chatConversationId = conversationId;
+        const tab = findTab(conversationId);
+        foreignTabsRevealed = !!tab && isForeignTab(tab);
+        if (pendingNewTab && pendingNewTab.id !== conversationId) pendingNewTab = null;
         endActiveGeneration(); // la bulle en cours appartenait à l'ancienne conversation (une génération en cours dans la nouvelle est rattrapée par stateSync)
         pendingAttachments = [];
         renderAttachmentsPreview();
         chatMessages.innerHTML = '';
         infoPopover.classList.remove('open');
-        chatHistoryPanel.classList.remove('open');
+        setHistoryOpen(false);
         hasRenderedInitialState = !sync;
         sendOffscreenMessage({ type: 'subscribe', conversationId });
         if (sync) sendOffscreenMessage({ type: 'requestState', conversationId });
@@ -386,7 +378,7 @@ async function addAIChatClient() {
 
     // --- Onglets du chat ---
     // La liste des onglets (ouverts et fermés) appartient au moteur offpage et est partagée par toutes les pages Weda ouvertes :
-    // il la diffuse à chaque changement ('conversationsList'). Le premier onglet, la conversation du patient, est implicite.
+    // il la diffuse à chaque changement ('conversationsList').
     let conversationList = [];
     // Onglets déjà vus dans la liste : seul un onglet connu qui disparaît ou se ferme fait revenir à la conversation maison
     // (un onglet tout juste créé n'est pas encore dans la liste, sa création est en cours côté moteur).
@@ -406,43 +398,111 @@ async function addAIChatClient() {
         return TAB_STATUS_ICONS[tab.lastStatus] || '';
     }
 
-    /** Affiche l'onglet demandé (sans effet s'il l'est déjà). */
+    /**
+     * Un onglet est « d'un autre patient » quand la page affiche un patient dans son URL et que l'onglet est rattaché à un
+     * autre : il n'est alors jamais affiché dans la barre d'onglets (confidentialité), seulement consultable en lecture seule
+     * sur action explicite (@see revealForeignTabs). Sans patient dans l'URL (agenda, accueil...), aucun onglet n'est « d'un autre patient ».
+     */
+    function isForeignTab(tab) {
+        const urlPatientId = getCurrentPatientId();
+        return !!urlPatientId && !!tab.patientId && String(tab.patientId) !== String(urlPatientId);
+    }
+
+    // Vrai une fois l'affichage des onglets d'autres patients demandé explicitement ; retombe à faux dès qu'on quitte un tel onglet.
+    let foreignTabsRevealed = false;
+    // Onglet tout juste créé par cette page, pas encore présent dans la liste du moteur (pour l'en-tête patient).
+    let pendingNewTab = null;
+
+    const findTab = (id) => conversationList.find(c => c.id === id);
+    const visibleOpenTabs = () => conversationList.filter(c => !c.closed && !isForeignTab(c));
+    const isReadOnlyView = () => { const tab = findTab(chatConversationId); return !!tab && isForeignTab(tab); };
+
+    // L'historique se comporte comme un onglet : ouvert, il remplace l'affichage de la conversation (barre de saisie comprise)
+    // et se ferme avec son ×, ou en choisissant un autre onglet.
+    let historyOpen = false;
+    function setHistoryOpen(open) {
+        historyOpen = open;
+        chatWindow.classList.toggle('history-open', open);
+        if (open) renderHistoryPanel();
+    }
+
+    /** Affiche l'onglet demandé ; depuis l'historique, ramène à la conversation (même si c'était déjà l'onglet courant). */
     function selectTab(conversationId) {
-        if (conversationId === chatConversationId) return;
+        if (conversationId === chatConversationId) {
+            if (historyOpen) { setHistoryOpen(false); renderTabs(); }
+            return;
+        }
         showConversation(conversationId);
     }
 
-    /** Ouvre une nouvelle discussion indépendante, dans un nouvel onglet. */
-    function openNewTab() {
+    /** Ouvre une nouvelle discussion indépendante, rattachée au patient de la page s'il y en a un (identité : nom, prénom, naissance). */
+    async function openNewTab({ focus = true } = {}) {
         const conversationId = `chat:${crypto.randomUUID()}`;
-        sendOffscreenMessage({ type: 'openConversation', conversationId, title: 'Nouvelle discussion' });
+        const patientId = resolveCurrentPatientId() || null;
+        const patientLabel = patientId ? await getCurrentPatientLabel(patientId) : null; // identité lue via l'API de Weda
+        pendingNewTab = { id: conversationId, patientId, patientLabel };
+        sendOffscreenMessage({ type: 'openConversation', conversationId, title: 'Nouvelle discussion', patientId, patientLabel });
         showConversation(conversationId, { sync: false });
-        chatInput.focus();
+        if (focus) chatInput.focus();
     }
 
-    /** Ferme un onglet (génération en cours comprise) : il reste consultable dans l'historique. */
-    function closeTab(conversationId) {
+    /**
+     * Affiche un onglet utilisable par défaut : de préférence une discussion rattachée au patient de la page, sinon une
+     * autre discussion ouverte, sinon (aucun onglet ouvert) une nouvelle.
+     */
+    function chooseDefaultTab(excludeId = null) {
+        const pagePatientId = String(resolveCurrentPatientId() || '');
+        const score = (tab) => (pagePatientId && String(tab.patientId) === pagePatientId ? 2 : 0) + (tab.kind === 'user' ? 1 : 0);
+        const best = visibleOpenTabs().filter(tab => tab.id !== excludeId)
+            .sort((a, b) => score(b) - score(a) || b.updatedAt - a.updatedAt)[0];
+        if (best) showConversation(best.id);
+        else openNewTab({ focus: false });
+    }
+
+    /** Archive un onglet (requête en cours annulée) : il quitte la barre et reste consultable dans l'historique. */
+    function archiveTab(conversationId) {
         sendOffscreenMessage({ type: 'closeConversation', conversationId });
-        if (conversationId === chatConversationId) showConversation(homeConversationId());
+        if (conversationId === chatConversationId) chooseDefaultTab(conversationId);
     }
 
-    /** Supprime définitivement un onglet et son contenu, après confirmation. */
-    function deleteTab(conversationId, title) {
-        if (!confirm(`Supprimer définitivement l'onglet « ${title} » et tout son contenu ?`)) return;
+    /** Supprime un onglet, ouvert ou archivé, avec son contenu (requête en cours annulée), sans confirmation. */
+    function removeTab(conversationId) {
         sendOffscreenMessage({ type: 'deleteConversation', conversationId });
-        if (conversationId === chatConversationId) showConversation(homeConversationId());
+        if (conversationId === chatConversationId) chooseDefaultTab(conversationId);
     }
 
     /** Rouvre un onglet fermé depuis l'historique et l'affiche. */
     function reopenTab(conversationId) {
-        knownTabIds.delete(conversationId); // évite qu'une liste encore « fermé » en transit ne nous renvoie à la conversation maison
+        knownTabIds.delete(conversationId); // évite qu'une liste encore « fermé » en transit ne nous en détourne aussitôt
         sendOffscreenMessage({ type: 'reopenConversation', conversationId });
         showConversation(conversationId);
     }
 
-    function createTabElement({ id, label, icon = '', iconState = '', closable = false, title = '' }) {
+    /** Affiche, sur action explicite et après avertissement, les onglets rattachés à d'autres patients que celui de la page. */
+    function revealForeignTabs() {
+        if (!confirm("Ces onglets concernent d'autres patients : leur contenu va s'afficher à l'écran. Continuer ?")) return;
+        foreignTabsRevealed = true;
+        renderHistoryPanel();
+    }
+
+    /** Consulte (lecture seule) un onglet d'un autre patient, sans le rouvrir. */
+    function viewForeignTab(conversationId) {
+        showConversation(conversationId);
+    }
+
+    function createTabButton(text, title, onClick) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'tab-close';
+        button.textContent = text;
+        button.title = title;
+        button.addEventListener('click', (event) => { event.stopPropagation(); onClick(); });
+        return button;
+    }
+
+    function createTabElement({ id, label, icon = '', iconState = '', closable = false, title = '', active = !historyOpen && id === chatConversationId, onClose = () => removeTab(id), onArchive = null }) {
         const tab = document.createElement('div');
-        tab.className = `tab${id === chatConversationId ? ' active' : ''}`;
+        tab.className = `tab${active ? ' active' : ''}`;
         tab.title = title || label;
         if (icon) {
             const iconElement = document.createElement('span');
@@ -455,17 +515,16 @@ async function addAIChatClient() {
         titleElement.textContent = label;
         tab.appendChild(titleElement);
         tab.addEventListener('click', () => selectTab(id));
-        if (closable) {
-            const close = document.createElement('button');
-            close.type = 'button';
-            close.className = 'tab-close';
-            close.textContent = '×';
-            close.title = 'Fermer (annule la requête en cours ; reste consultable dans l\'historique)';
-            close.addEventListener('click', (event) => { event.stopPropagation(); closeTab(id); });
-            tab.appendChild(close);
-            // Clic droit : suppression définitive.
-            tab.addEventListener('contextmenu', (event) => { event.preventDefault(); deleteTab(id, label); });
-        }
+        // Clic milieu : archive l'onglet (ferme la vue pour l'onglet Historique). mousedown est neutralisé pour éviter le défilement automatique du navigateur.
+        tab.addEventListener('mousedown', (event) => { if (event.button === 1) event.preventDefault(); });
+        tab.addEventListener('auxclick', (event) => {
+            if (event.button !== 1) return;
+            event.preventDefault();
+            (onArchive || onClose)();
+        });
+        // Archiver : l'onglet quitte la barre et reste consultable dans l'historique. Fermer : il est supprimé avec son contenu.
+        if (onArchive) tab.appendChild(createTabButton('🗂', "Archiver (annule la requête en cours ; reste consultable dans l'historique)", onArchive));
+        if (closable) tab.appendChild(createTabButton('×', 'Fermer et supprimer', onClose));
         return tab;
     }
 
@@ -479,96 +538,168 @@ async function addAIChatClient() {
         return button;
     }
 
-    /** Redessine la barre d'onglets : conversation du patient, onglets ouverts, « + » et historique. */
+    /** Redessine la barre d'onglets (ouverts, hors autres patients), « + » et historique, puis l'en-tête patient. */
     function renderTabs() {
         chatTabs.replaceChildren();
-        chatTabs.appendChild(createTabElement({ id: homeConversationId(), label: 'Conversation', title: 'Conversation avec le dossier du patient' }));
-        for (const tab of conversationList.filter(c => !c.closed)) {
-            const icon = tabStatusIcon(tab);
+        for (const tab of visibleOpenTabs()) {
             chatTabs.appendChild(createTabElement({
-                id: tab.id, label: tab.title, icon, iconState: tab.state, closable: true,
-                title: `${tab.title}\nClic droit : supprimer définitivement`
+                id: tab.id, label: tab.title, icon: tabStatusIcon(tab), iconState: tab.state, closable: true, onArchive: () => archiveTab(tab.id),
+                title: `${tab.title}${tab.patientLabel ? `\n👤 ${tab.patientLabel}` : ''}`
             }));
         }
-        const closedCount = conversationList.filter(c => c.closed).length;
-        chatTabs.appendChild(createTabsAction('+', 'Nouvelle discussion dans un nouvel onglet', openNewTab));
-        chatTabs.appendChild(createTabsAction(`🗂${closedCount ? ` ${closedCount}` : ''}`, 'Historique des onglets fermés', () => {
-            chatHistoryPanel.classList.toggle('open');
-            renderHistoryPanel();
-        }));
+        const closedCount = conversationList.filter(c => c.closed && !isForeignTab(c)).length;
+        if (historyOpen) {
+            chatTabs.appendChild(createTabElement({
+                id: 'history', label: '🗂 Historique', closable: true, active: true,
+                onClose: () => { setHistoryOpen(false); renderTabs(); }
+            }));
+        }
+        chatTabs.appendChild(createTabsAction('+', 'Nouvelle discussion dans un nouvel onglet', () => openNewTab()));
+        if (!historyOpen) {
+            chatTabs.appendChild(createTabsAction(`🗂${closedCount ? ` ${closedCount}` : ''}`, 'Historique des onglets fermés', () => {
+                setHistoryOpen(true);
+                renderTabs();
+            }));
+        }
+        renderPatientBar();
     }
 
-    /** Liste des onglets fermés : réouverture (pour relire notamment les appels d'outils) ou suppression. */
+    /** En-tête de l'onglet affiché : patient pour lequel il travaille, et lecture seule pour l'onglet d'un autre patient. */
+    function renderPatientBar() {
+        const tab = findTab(chatConversationId) || (pendingNewTab?.id === chatConversationId ? pendingNewTab : null);
+        const readOnly = isReadOnlyView();
+        chatPatientBar.textContent = tab?.patientId
+            ? `👤 ${tab.patientLabel || 'Patient (identité indisponible)'}${readOnly ? ' — lecture seule : autre patient que celui de cette page' : ''}`
+            : '👤 Aucun patient';
+        chatPatientBar.classList.toggle('read-only', readOnly);
+        chatInput.disabled = readOnly;
+        chatSubmitButton.disabled = readOnly;
+    }
+
+    // --- Aperçu du contenu d'un onglet archivé (bulle au survol d'une ligne de l'historique) ---
+    const PREVIEW_MAX_TOTAL = 6000;
+    const previewCache = new Map(); // id d'onglet -> { text, at, pending }
+    let historyPreviewHandles = [];
+
+    const clip = (value, max) => {
+        const text = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
+        return text.length > max ? `${text.slice(0, max)}…` : text;
+    };
+
+    /** Texte lisible d'un journal d'affichage : messages, appels d'outils (arguments, résultat ou erreur) et notices. */
+    function formatTimelinePreview(timeline) {
+        if (!timeline.length) return '(conversation vide)';
+        const lines = timeline.map(entry => {
+            if (entry.type === 'user') return `👤 ${clip(entry.text, 600)}`;
+            if (entry.type === 'assistant') return `🤖 ${clip(entry.text, 600)}`;
+            if (entry.type === 'notice') return `⚠️ ${clip(entry.text, 300)}`;
+            if (entry.type === 'toolCall') {
+                const outcome = entry.status === 'error' ? `❌ ${clip(entry.error, 300)}` : `✅ ${clip(entry.result, 300)}`;
+                return `🔧 ${entry.name}(${clip(entry.args ?? {}, 200)})\n   ${outcome}`;
+            }
+            return '';
+        });
+        return clip(lines.join('\n\n'), PREVIEW_MAX_TOTAL);
+    }
+
+    /** Contenu de la bulle : l'aperçu est demandé au moteur au premier survol (et rafraîchi s'il est ancien), « Chargement… » d'ici là. */
+    function conversationPreviewText(conversationId) {
+        const entry = previewCache.get(conversationId);
+        if (!entry || Date.now() - entry.at > (entry.pending ? 3000 : 5000)) { // une demande restée sans réponse est renvoyée
+            previewCache.set(conversationId, { ...entry, at: Date.now(), pending: true });
+            sendOffscreenMessage({ type: 'requestConversationPreview', conversationId });
+        }
+        return entry?.text ?? 'Chargement…';
+    }
+
+    /** Ajoute une ligne (onglet, date, boutons) à l'historique. */
+    function appendHistoryRow(tab, buttons) {
+        const row = document.createElement('div');
+        row.className = 'history-row';
+        const label = document.createElement('span');
+        label.className = 'history-label';
+        // Titre : nom du patient (sans sa date de naissance) quand l'onglet en a un, puis intitulé de l'onglet.
+        const patientName = tab.patientLabel?.split(' — ')[0];
+        label.textContent = `${TAB_STATUS_ICONS[tab.lastStatus] || ''} ${patientName ? `${patientName} · ` : ''}${tab.title}`.trim();
+        // Survol : contenu de la conversation (messages et appels d'outils) dans une bulle d'information.
+        historyPreviewHandles.push(attachHoverInfo(row, {
+            content: () => conversationPreviewText(tab.id),
+            placement: 'left', refreshMs: 400, showDelay: 250, maxWidth: 'min(520px, 100vw)'
+        }));
+        const date = document.createElement('span');
+        date.className = 'history-date';
+        date.textContent = new Date(tab.updatedAt).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+        row.append(label, date);
+        for (const { text, title, onClick } of buttons) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = text;
+            if (title) button.title = title;
+            button.addEventListener('click', onClick);
+            row.appendChild(button);
+        }
+        chatHistoryPanel.appendChild(row);
+    }
+
+    function appendHistoryHeading(text, className = 'history-title') {
+        const heading = document.createElement('div');
+        heading.className = className;
+        heading.textContent = text;
+        chatHistoryPanel.appendChild(heading);
+        return heading;
+    }
+
+    /**
+     * Historique : onglets fermés (réouverture pour relire notamment les appels d'outils, ou suppression), puis, séparés,
+     * les onglets d'autres patients, masqués tant que leur affichage n'est pas demandé explicitement.
+     */
     function renderHistoryPanel() {
+        historyPreviewHandles.forEach(handle => handle.destroy());
+        historyPreviewHandles = [];
         chatHistoryPanel.replaceChildren();
-        const title = document.createElement('div');
-        title.className = 'history-title';
-        title.textContent = 'Onglets fermés';
-        chatHistoryPanel.appendChild(title);
-        const closed = conversationList.filter(c => c.closed).sort((a, b) => b.updatedAt - a.updatedAt);
-        if (!closed.length) {
-            const empty = document.createElement('div');
-            empty.className = 'history-empty';
-            empty.textContent = 'Aucun onglet fermé.';
-            chatHistoryPanel.appendChild(empty);
+        appendHistoryHeading('Onglets fermés');
+        const closed = conversationList.filter(c => c.closed && !isForeignTab(c)).sort((a, b) => b.updatedAt - a.updatedAt);
+        if (!closed.length) appendHistoryHeading('Aucun onglet fermé.', 'history-empty');
+        for (const tab of closed) {
+            appendHistoryRow(tab, [
+                { text: 'Ouvrir', onClick: () => reopenTab(tab.id) },
+                { text: '🗑', title: 'Supprimer définitivement', onClick: () => removeTab(tab.id) }
+            ]);
+        }
+
+        const foreign = conversationList.filter(isForeignTab).sort((a, b) => b.updatedAt - a.updatedAt);
+        if (!foreign.length) return;
+        appendHistoryHeading('Autres patients');
+        if (!foreignTabsRevealed) {
+            const reveal = document.createElement('button');
+            reveal.type = 'button';
+            reveal.className = 'history-reveal';
+            reveal.textContent = `Afficher les ${foreign.length} onglet(s) d'autres patients…`;
+            reveal.addEventListener('click', revealForeignTabs);
+            chatHistoryPanel.appendChild(reveal);
             return;
         }
-        for (const tab of closed) {
-            const row = document.createElement('div');
-            row.className = 'history-row';
-            const label = document.createElement('span');
-            label.className = 'history-label';
-            label.textContent = `${TAB_STATUS_ICONS[tab.lastStatus] || ''} ${tab.title}`.trim();
-            label.title = tab.title;
-            const date = document.createElement('span');
-            date.className = 'history-date';
-            date.textContent = new Date(tab.updatedAt).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-            const openButton = document.createElement('button');
-            openButton.type = 'button';
-            openButton.textContent = 'Ouvrir';
-            openButton.addEventListener('click', () => reopenTab(tab.id));
-            const deleteButton = document.createElement('button');
-            deleteButton.type = 'button';
-            deleteButton.textContent = '🗑';
-            deleteButton.title = 'Supprimer définitivement';
-            deleteButton.addEventListener('click', () => deleteTab(tab.id, tab.title));
-            row.append(label, date, openButton, deleteButton);
-            chatHistoryPanel.appendChild(row);
+        for (const tab of foreign) {
+            appendHistoryRow(tab, [
+                { text: 'Consulter', title: 'Lecture seule', onClick: () => viewForeignTab(tab.id) },
+                { text: '🗑', title: 'Supprimer définitivement', onClick: () => removeTab(tab.id) }
+            ]);
         }
     }
 
     /** Applique la liste des onglets reçue du moteur. */
     function applyConversationList(conversations) {
         conversationList = conversations;
-        const current = conversationList.find(c => c.id === chatConversationId);
-        if (isViewingTab() && knownTabIds.has(chatConversationId) && (!current || current.closed)) {
-            showConversation(homeConversationId()); // onglet fermé/supprimé depuis une autre page
-        }
+        if (pendingNewTab && findTab(pendingNewTab.id)) pendingNewTab = null;
+        const current = findTab(chatConversationId);
+        // Onglet à quitter : aucun encore affiché (premier chargement), ou onglet connu fermé/supprimé depuis une autre page
+        // (un onglet tout juste créé n'est pas encore dans la liste : sa création est en cours côté moteur).
+        const mustLeave = chatConversationId === null
+            || (knownTabIds.has(chatConversationId) && (!current || current.closed));
         knownTabIds = new Set(conversationList.map(c => c.id));
-        renderTabs();
-        if (chatHistoryPanel.classList.contains('open')) renderHistoryPanel();
-    }
-
-    /** Ramène « pas de patient » (null, undefined, '', 0, '0') à null, sinon l'id en chaîne. */
-    function normalizePatientId(patientId) {
-        const asString = String(patientId ?? '').trim();
-        return (!asString || /^0+$/.test(asString)) ? null : asString;
-    }
-
-    /**
-     * Change le patient associé à ce chat (commande /patient) : la conversation offpage étant indexée par patient, cela
-     * revient à basculer sur une autre conversation (nouvelle, ou déjà existante si un autre onglet discute avec ce
-     * patient). Un id vide (null, undefined, '', 0 ou '0') désigne le « patient 0 » : la conversation non nominative
-     * ('default' côté offpage). Depuis un autre onglet, ramène aussi à la conversation du patient.
-     * @param {string|number|null} newPatientId
-     * @returns {boolean} false si rien ne change (déjà sur ce patient).
-     */
-    function switchToPatient(newPatientId) {
-        const targetPatientId = normalizePatientId(newPatientId);
-        if (targetPatientId === chatPatientId && !isViewingTab()) return false;
-        chatPatientId = targetPatientId;
-        showConversation(homeConversationId());
-        return true;
+        if (mustLeave) chooseDefaultTab(chatConversationId);
+        else renderTabs();
+        if (historyOpen) renderHistoryPanel();
     }
 
     /**
@@ -608,8 +739,10 @@ async function addAIChatClient() {
     // perd en mémoire cet abonnement à chaque redémarrage (~30s d'inactivité), il faut donc le
     // refaire dès que la reconnexion aboutit, sans attendre une action de l'utilisateur.
     onOffscreenReconnect(() => {
-        sendOffscreenMessage({ type: 'subscribe', conversationId: chatConversationId });
-        sendOffscreenMessage({ type: 'requestState', conversationId: chatConversationId });
+        if (chatConversationId) { // aucun onglet affiché avant la première liste reçue du moteur
+            sendOffscreenMessage({ type: 'subscribe', conversationId: chatConversationId });
+            sendOffscreenMessage({ type: 'requestState', conversationId: chatConversationId });
+        }
         sendOffscreenMessage({ type: 'requestConversations' });
     });
     renderTabs();
@@ -1108,6 +1241,10 @@ async function addAIChatClient() {
     }
 
     function handleOffscreenMessage(message) {
+        if (message.type === 'conversationPreview') {
+            previewCache.set(message.conversationId, { text: formatTimelinePreview(message.timeline), at: Date.now() });
+            return;
+        }
         if (message.type === 'conversationsList') {
             applyConversationList(message.conversations);
             return;
@@ -1272,14 +1409,6 @@ async function addAIChatClient() {
         triggerShortcut: (index) => runPromptShortcut(index),
         showSystemNotice,
         showHelp: showHelpMessage,
-        switchPatient: (arg) => {
-            if (!arg) { showSystemNotice('Usage : /patient <identifiant patient> (0 pour la conversation non nominative)' +                         ` (conversation attachée à : ${chatPatientId ?? 0} ; patientId utilisé par les tool calls : ${resolveCurrentPatientId()})`); return; }
-                        showSystemNotice(`Commande /patient reçue (argument : "${arg}", conversation attachée à : ${chatPatientId ?? 0} ; patientId utilisé par les tool calls : ${resolveCurrentPatientId()}).`);
-            const switched = switchToPatient(arg);
-            showSystemNotice(switched
-                ? (normalizePatientId(arg) ? `Conversation associée au patient ${arg}.` : 'Retour à la conversation non nominative.')
-                : `Aucun changement : déjà sur le patient ${arg}.`);
-        },
         // Enregistre un raccourci de prompt : /set <index> [texte]. Sans texte, reprend le dernier
         // message envoyé (promptHistory) — pratique pour transformer à la volée un message qu'on vient
         // d'envoyer en raccourci permanent.
@@ -1331,6 +1460,7 @@ async function addAIChatClient() {
      * @returns {{requestId: string, promise: Promise<object>, cancel: function(): void}} suivi de la demande
      */
     function submitUserMessage(userText, attachmentsForThisMessage = [], { chaine, capture } = {}) {
+        if (!chatConversationId || isReadOnlyView()) return null; // aucun onglet affiché, ou onglet d'un autre patient (lecture seule)
         promptHistory.push(userText);
         promptHistoryIndex = null;
         const attachmentsLabel = attachmentsForThisMessage.length
@@ -1368,7 +1498,7 @@ async function addAIChatClient() {
         e.preventDefault();
 
         const userText = chatInput.value.trim();
-        if (!userText) return;
+        if (!userText || !chatConversationId || isReadOnlyView()) return;
 
         if (await tryHandleChatSlashCommand(userText, slashCommandContext)) {
             chatInput.value = '';

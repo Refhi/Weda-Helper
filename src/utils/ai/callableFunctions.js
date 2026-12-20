@@ -454,6 +454,7 @@ const availableFunctions = {
         execute: testFunction
     },
     recoverPatientData: {
+        necessitePatient: true, // agit sur le dossier du patient affiché : un onglet rattaché à un autre patient est refusé (@see offscreenBridge.js)
         definition: {
             type: "function",
             function: {
@@ -502,6 +503,7 @@ const availableFunctions = {
         execute: (args, patientId) => recoverPatientData(args, patientId)
     },
     lireDocumentJoint: {
+        necessitePatient: true, // agit sur le dossier du patient affiché : un onglet rattaché à un autre patient est refusé (@see offscreenBridge.js)
         interne: true,
         definition: {
             type: "function",
@@ -633,6 +635,7 @@ const availableFunctions = {
     },
     // `interne` : outil réservé aux chaînes d'outils (@see toolChains.js), non proposé directement au modèle.
     traiterAntecedents: {
+        necessitePatient: true, // agit sur le dossier du patient affiché : un onglet rattaché à un autre patient est refusé (@see offscreenBridge.js)
         interne: true,
         definition: {
             type: "function",
@@ -697,6 +700,7 @@ const availableFunctions = {
         execute: ({ operations = [] } = {}, patientId = null) => operations.length ? traiterAntecedentsBatch(operations, { patientId }) : []
     },
     insertWedaDocument: {
+        necessitePatient: true, // agit sur le dossier du patient affiché : un onglet rattaché à un autre patient est refusé (@see offscreenBridge.js)
         interne: true,
         definition: {
             type: "function",
@@ -745,6 +749,7 @@ const availableFunctions = {
         execute: ({ target, title, subtitle, content, suivis } = {}, patientId = null) => insertData(target, { title, subtitle, content, suivis }, { patientId })
     },
     renseignerDocument: {
+        necessitePatient: true, // agit sur le dossier du patient affiché : un onglet rattaché à un autre patient est refusé (@see offscreenBridge.js)
         definition: {
             type: "function",
             function: {

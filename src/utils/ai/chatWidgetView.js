@@ -286,6 +286,19 @@ function injectChatWidgetStyles() {
             background: none; border: none; cursor: pointer; padding: 4px 8px; font-size: 13px; color: #444; flex-shrink: 0;
         }
         #wedaHelper-chat-tabs .tabs-action:hover { color: #10a37f; }
+        #wedaHelper-chat-patient {
+            padding: 4px 10px;
+            font-size: 12px;
+            background: #f7f7f8;
+            color: #444;
+            border-bottom: 1px solid #e3e3e6;
+            flex-shrink: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        #wedaHelper-chat-patient.read-only { background: #fff3cd; color: #7a5b00; font-weight: bold; }
+        #wedaHelper-chat-history .history-reveal { margin: 6px 10px 10px; cursor: pointer; border: 1px solid #e0b100; background: #fff8dc; border-radius: 4px; font-size: 11px; padding: 4px 8px; }
         #wedaHelper-chat-history {
             display: none;
             max-height: 45%;
@@ -295,7 +308,10 @@ function injectChatWidgetStyles() {
             font-size: 12px;
             flex-shrink: 0;
         }
-        #wedaHelper-chat-history.open { display: block; }
+        #wedaHelper-chat-window.history-open #wedaHelper-chat-history { display: block; flex-grow: 1; max-height: none; border-bottom: none; }
+        #wedaHelper-chat-window.history-open #wedaHelper-chat-messages,
+        #wedaHelper-chat-window.history-open #wedaHelper-chat-form,
+        #wedaHelper-chat-window.history-open #wedaHelper-chat-patient { display: none; }
         #wedaHelper-chat-history .history-title { padding: 6px 10px; font-weight: bold; background: #f0f0f2; }
         #wedaHelper-chat-history .history-empty { padding: 10px; color: #888; font-style: italic; }
         #wedaHelper-chat-history .history-row { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-top: 1px solid #eee; }
@@ -616,6 +632,7 @@ function createChatWidgetElement() {
                 </div>
             </div>
             <div id="wedaHelper-chat-tabs"></div>
+            <div id="wedaHelper-chat-patient"></div>
             <div id="wedaHelper-chat-history"></div>
             <div id="wedaHelper-info-popover"></div>
             <div id="wedaHelper-chat-messages"></div>

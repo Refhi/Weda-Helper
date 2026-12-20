@@ -18,18 +18,15 @@
 // file ou en cours : le client en déduit que le moteur est vivant (@see utils/ai/aiRequests.js).
 const REQUEST_ALIVE_INTERVAL_MS = 10000;
 
-// Conversations actives, indexées par conversationId. Deux familles :
-//  - la conversation d'un patient (id = patientId, ou 'default' en l'absence de patient identifié), partagée entre tous
-//    les onglets ouverts sur ce patient : c'est celle de l'utilisateur ;
-//  - les conversations éphémères 'job:<uuid>' (@see EPHEMERAL_PREFIX), une par demande lancée depuis le code (PDF Parser,
-//    analyse de biologie...) : elles ne touchent jamais à la conversation de l'utilisateur et peuvent tourner en parallèle.
+// Conversations actives, indexées par conversationId : toutes sont des onglets du chat, sans distinction de traitement.
+//  - 'chat:<uuid>' : discussion ouverte par l'utilisateur (« + » ou ouverture du chat sur un dossier) ;
+//  - 'job:<uuid>'  : demande lancée depuis le code (PDF Parser, analyse de biologie...), éventuellement masquée.
+// Un onglet peut être rattaché à un patient (meta.patientId) : ses appels d'outils ne s'exécutent alors que sur la page de ce
+// patient (@see utils/ai/offscreenBridge.js) et il n'est affiché que sur les pages de ce patient (@see discussionClient.js).
 // Uniquement en mémoire : perdues à la fermeture du navigateur.
 const conversations = new Map();
 
-// Conversations listées comme onglets du chat : 'chat:<uuid>' (ouvertes par l'utilisateur avec « + ») et 'job:<uuid>'
-// (demandes lancées depuis le code). Toute autre id est une conversation de patient, implicite et jamais listée.
 const USER_TAB_PREFIX = 'chat:';
-const JOB_TAB_PREFIX = 'job:';
 // Nombre d'onglets fermés conservés dans l'historique (consultable pour relire les appels d'outils) : les plus anciens sont supprimés.
 const MAX_CLOSED_CONVERSATIONS = 30;
 // Nombre d'onglets de demandes du code (terminées) gardés ouverts : les plus anciens passent seuls dans l'historique,
@@ -62,11 +59,12 @@ async function getOrCreateConversation(conversationId, meta = {}) {
 
     const aiParams = await getAiParams();
     if (conversations.has(conversationId)) return conversations.get(conversationId); // créée entre-temps par un appel concurrent
-    const kind = conversationId.startsWith(USER_TAB_PREFIX) ? 'user' : conversationId.startsWith(JOB_TAB_PREFIX) ? 'job' : 'home';
+    const kind = conversationId.startsWith(USER_TAB_PREFIX) ? 'user' : 'job';
     const now = Date.now();
     const conversation = {
-        // Onglet du chat : titre, nature, masqué (tâche de fond, jamais listé), fermé (dans l'historique), dernier statut.
-        meta: { kind, title: 'Nouvelle discussion', hidden: false, closed: false, createdAt: now, updatedAt: now, lastStatus: null, ...meta },
+        // Onglet du chat : titre, nature, patient rattaché (id et libellé, null tant qu'aucun), masqué (tâche de fond, jamais
+        // listé), fermé (dans l'historique), dernier statut.
+        meta: { kind, title: 'Nouvelle discussion', patientId: null, patientLabel: null, hidden: false, closed: false, createdAt: now, updatedAt: now, lastStatus: null, ...meta },
         // Journal d'affichage ordonné ({type:'user'|'assistant'|'toolCall'|'notice'}) : permet de reconstruire l'écran
         // d'une conversation (rechargement, onglet rouvert depuis l'historique), appels d'outils compris.
         timeline: [],
@@ -82,16 +80,10 @@ async function getOrCreateConversation(conversationId, meta = {}) {
     return conversation;
 }
 
-/**
- * Réinitialise une conversation. Celle d'un patient est supprimée (recréée vierge au prochain usage) ; un onglet
- * garde son identité mais perd son contenu, sa génération éventuelle étant interrompue.
- */
+/** Réinitialise un onglet : il garde son identité (titre, patient) mais perd son contenu, sa génération éventuelle étant interrompue. */
 function resetConversation(conversationId) {
     const conversation = conversations.get(conversationId);
-    if (conversation?.meta.kind === 'home' || !conversation) {
-        conversations.delete(conversationId);
-        return;
-    }
+    if (!conversation) return;
     conversation.generationController?.abort();
     conversation.chatHistory.splice(1);
     conversation.timeline.length = 0;
@@ -105,6 +97,7 @@ function stopGeneration(conversationId) {
 }
 
 function setModel(conversationId, model) {
+    if (!conversationId) return;
     getOrCreateConversation(conversationId).then(conversation => { conversation.selectedModel = model; });
 }
 
@@ -113,6 +106,7 @@ function setModel(conversationId, model) {
  * après un rechargement de page (le content script ne conserve lui-même aucun état).
  */
 async function sendStateSync(tabId, conversationId) {
+    if (!conversationId) return;
     const conversation = await getOrCreateConversation(conversationId);
     sendToTab(tabId, {
         type: 'stateSync',
@@ -150,9 +144,9 @@ function recordTimeline(conversation, entry) {
     conversation.meta.updatedAt = Date.now();
 }
 
-/** Onglets listés (hors conversations de patient et tâches de fond), pour la barre d'onglets et l'historique du chat. */
+/** Onglets listés (hors tâches de fond), pour la barre d'onglets et l'historique du chat. */
 function listConversationTabs() {
-    return [...conversations].filter(([, c]) => c.meta.kind !== 'home' && !c.meta.hidden).map(([id, c]) => {
+    return [...conversations].filter(([, c]) => !c.meta.hidden).map(([id, c]) => {
         const job = [...jobs.values()].find(j => j.conversationId === id);
         return { id, ...c.meta, state: job ? job.state : 'idle' };
     });
@@ -172,9 +166,10 @@ function sendConversations(tabId) {
 }
 
 /** Crée un onglet (ou met à jour le titre/la visibilité d'un existant). */
-async function openConversation({ conversationId, title, hidden = false }) {
-    const conversation = await getOrCreateConversation(conversationId, { ...(title ? { title } : {}), hidden });
+async function openConversation({ conversationId, title, hidden = false, patientId = null, patientLabel = null }) {
+    const conversation = await getOrCreateConversation(conversationId, { ...(title ? { title } : {}), hidden, patientId, patientLabel });
     if (title) conversation.meta.title = title;
+    if (patientId && !conversation.meta.patientId) Object.assign(conversation.meta, { patientId, patientLabel });
     conversation.meta.hidden = hidden;
     broadcastConversations();
 }
@@ -182,7 +177,7 @@ async function openConversation({ conversationId, title, hidden = false }) {
 /** Ferme un onglet : sa génération éventuelle est annulée, il reste consultable dans l'historique. */
 function closeConversation(conversationId) {
     const conversation = conversations.get(conversationId);
-    if (!conversation || conversation.meta.kind === 'home') return;
+    if (!conversation) return;
     cancelConversationRequests(conversationId);
     conversation.meta.closed = true;
     pruneClosedConversations();
@@ -200,10 +195,15 @@ function reopenConversation(conversationId) {
 /** Supprime définitivement un onglet (ouvert ou fermé) et son contenu. */
 function deleteConversation(conversationId) {
     const conversation = conversations.get(conversationId);
-    if (!conversation || conversation.meta.kind === 'home') return;
+    if (!conversation) return;
     cancelConversationRequests(conversationId);
     conversations.delete(conversationId);
     broadcastConversations();
+}
+
+/** Renvoie le journal d'affichage d'un onglet (sans le créer), pour l'aperçu de l'historique. */
+function sendConversationPreview(tabId, conversationId) {
+    sendToTab(tabId, { type: 'conversationPreview', conversationId, timeline: conversations.get(conversationId)?.timeline ?? [] });
 }
 
 /** Annule les requêtes en file ou en cours d'une conversation. */
@@ -259,10 +259,10 @@ function broadcastToConversation(conversationId, message) {
  * `executeToolCall` d'openAiClient.
  * @returns {Promise<*>} Le résultat renvoyé par le content script.
  */
-function executeToolCallOnTab(tabId, name, args, requestId, timeoutMs) {
+function executeToolCallOnTab(tabId, name, args, requestId, timeoutMs, conversation) {
     return new Promise((resolve, reject) => {
         const callId = crypto.randomUUID();
-        const pending = { tabId, requestId, resolve, reject, timeoutId: null };
+        const pending = { tabId, requestId, conversation, resolve, reject, timeoutId: null };
 
         const armTimeout = () => {
             clearTimeout(pending.timeoutId);
@@ -275,7 +275,8 @@ function executeToolCallOnTab(tabId, name, args, requestId, timeoutMs) {
         pending.armTimeout = armTimeout;
         armTimeout();
         pendingToolCalls.set(callId, pending);
-        sendToTab(tabId, { type: 'toolCallRequest', callId, name, args });
+        // patientId : patient auquel l'onglet est rattaché (null s'il ne l'est pas encore), que la page doit confirmer (@see offscreenBridge.js).
+        sendToTab(tabId, { type: 'toolCallRequest', callId, name, args, patientId: conversation.meta.patientId });
     });
 }
 
@@ -294,11 +295,16 @@ function keepaliveToolCall({ callId }) {
  * Résout un appel de fonction en attente à partir de la réponse envoyée par le content script.
  * @param {{callId: string, result?: *, error?: string}} message
  */
-function resolveToolCall({ callId, result, error }) {
+function resolveToolCall({ callId, result, error, boundPatientId, boundPatientLabel }) {
     const pending = pendingToolCalls.get(callId);
     if (!pending) return; // Réponse tardive (timeout déjà déclenché) ou callId inconnu, on ignore
     clearTimeout(pending.timeoutId);
     pendingToolCalls.delete(callId);
+    // Premier outil lié à un patient dans un onglet qui n'en avait pas : l'onglet se rattache à ce patient, définitivement.
+    if (boundPatientId && !pending.conversation.meta.patientId) {
+        Object.assign(pending.conversation.meta, { patientId: boundPatientId, patientLabel: boundPatientLabel ?? null });
+        broadcastConversations();
+    }
     if (error) pending.reject(new Error(error));
     else pending.resolve(result);
 }
@@ -413,6 +419,9 @@ function finishJob(job, { status, error = null, content = null, finishReason = n
     if (conversation) {
         conversation.meta.lastStatus = status;
         conversation.meta.updatedAt = Date.now();
+        // Demande du code menée à son terme (outil attendu appelé avec succès) : son onglet n'a plus d'utilité, il est archivé
+        // (consultable dans l'historique). Un échec reste ouvert pour être examiné.
+        if (conversation.meta.kind === 'job' && job.capture && status === 'success') conversation.meta.closed = true;
         // Tâche de fond (jamais affichée) : rien à consulter, on ne garde pas sa conversation.
         if (conversation.meta.hidden && ![...jobs.values()].some(other => other.conversationId === job.conversationId)) {
             conversations.delete(job.conversationId);
@@ -469,7 +478,7 @@ async function runJob(job) {
             tools: await listerDefinitionsOutils(),
             chaineInitiale: job.chaine,
             signal: controller.signal,
-            executeToolCall: (name, args) => executeToolCallOnTab(tabId, name, args, requestId, toolCallTimeoutMs),
+            executeToolCall: (name, args) => executeToolCallOnTab(tabId, name, args, requestId, toolCallTimeoutMs, conversation),
             onChunk: (chunk) => {
                 job.touch();
                 if (chunk.contentDelta) {

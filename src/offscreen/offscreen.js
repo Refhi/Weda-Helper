@@ -54,6 +54,9 @@ function connectToBackground() {
             case 'deleteConversation':
                 deleteConversation(message.conversationId);
                 break;
+            case 'requestConversationPreview':
+                sendConversationPreview(message.tabId, message.conversationId);
+                break;
             case 'requestConversations':
                 sendConversations(message.tabId);
                 break;

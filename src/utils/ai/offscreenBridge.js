@@ -127,7 +127,30 @@ async function resolveCurrentPatientIdWithWait() {
     return id;
 }
 
-async function executeRequestedToolCall({ callId, name, args }) {
+/**
+ * Libellé du patient pour l'en-tête des onglets du chat : « NOM Prénom — date de naissance », lu via l'API de Weda
+ * (@see getPatientInfo), à défaut le nom affiché dans la page ; jamais le numéro de dossier.
+ * @param {string|number} patientId
+ * @returns {Promise<string>}
+ */
+async function getCurrentPatientLabel(patientId) {
+    const info = await getPatientInfo(patientId).catch(() => null);
+    if (info?.lastName) {
+        const name = [info.lastName, info.firstNames].filter(Boolean).join(' ');
+        return info.dateOfBirth?.date ? `${name} — ${info.dateOfBirth.date}` : name;
+    }
+    const pageName = document.querySelector('#pdfParserPatientName')?.textContent
+        || document.querySelector('#LabelInfoPatientNom')?.textContent;
+    return pageName?.replace(/\s+/g, ' ').trim() || 'Patient (identité indisponible)';
+}
+
+/**
+ * Exécute localement l'outil demandé. `patientId` est le patient auquel l'onglet du chat est rattaché : pour un outil qui agit
+ * sur un dossier (`necessitePatient`), le patient réellement affiché doit être le même, sinon l'appel est REFUSÉ sans rien
+ * exécuter (jamais de lecture ni d'écriture sur le dossier d'un autre patient). Un onglet encore sans patient se rattache à
+ * celui de la page : `boundPatientId` est alors renvoyé au moteur.
+ */
+async function executeRequestedToolCall({ callId, name, args, patientId: expectedPatientId }) {
     // Signale régulièrement à l'engine que l'exécution est toujours en cours, afin qu'il remette
     // son timer à zéro (@see offscreenChatEngine.js keepaliveToolCall). Permet aux fonctions
     // lentes (ex: data scrapping) de dépasser le timeout de base sans que celui-ci soit élevé.
@@ -137,14 +160,23 @@ async function executeRequestedToolCall({ callId, name, args }) {
     );
     try {
         if (!availableFunctions[name]) throw new Error(`fonction inconnue "${name}"`);
-        const result = await availableFunctions[name].execute(args, await resolveCurrentPatientIdWithWait());
-        sendOffscreenMessage({ type: 'toolCallResult', callId, result });
+        const currentPatientId = await resolveCurrentPatientIdWithWait();
+        let binding = {};
+        if (availableFunctions[name].necessitePatient) {
+            if (expectedPatientId && String(currentPatientId) !== String(expectedPatientId)) {
+                throw new Error(currentPatientId
+                    ? `Refusé : cet onglet est rattaché au patient ${expectedPatientId} mais la page affiche le patient ${currentPatientId}. Aucune action n'a été effectuée.`
+                    : `Refusé : cet onglet est rattaché au patient ${expectedPatientId} mais aucun patient n'est identifiable sur cette page. Aucune action n'a été effectuée.`);
+            }
+            if (!expectedPatientId && currentPatientId) {
+                binding = { boundPatientId: String(currentPatientId), boundPatientLabel: await getCurrentPatientLabel(currentPatientId) };
+            }
+        }
+        const result = await availableFunctions[name].execute(args, currentPatientId);
+        sendOffscreenMessage({ type: 'toolCallResult', callId, result, ...binding });
     } catch (error) {
         sendOffscreenMessage({ type: 'toolCallResult', callId, error: error.message || String(error) });
     } finally {
         clearInterval(keepaliveId);
     }
 }
-
-
-

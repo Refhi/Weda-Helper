@@ -23,10 +23,6 @@ const CHAT_SLASH_COMMANDS = {
         description: "Demande une blague à l'IA.",
         run: (context) => context.sendUserPrompt("Raconte-moi une blague, si possible une bonne blague de poisson d'avril.")
     },
-    patient: {
-        description: "Associe la conversation à un autre patient, ex. /patient 65407357 (réinitialise l'affichage sur sa conversation).",
-        run: (context, arg) => context.switchPatient(arg)
-    },
     set: {
         description: "Enregistre un raccourci de prompt (/0 à /9), ex. /set 2 fait les courses. Sans texte, reprend le dernier message envoyé : /set 2.",
         run: (context, arg) => context.setShortcut(arg)
@@ -54,7 +50,6 @@ const CHAT_SLASH_COMMANDS = {
  *   triggerShortcut: (index: number) => Promise<boolean>,
  *   showSystemNotice: (text: string) => void,
  *   showHelp: (commands: typeof CHAT_SLASH_COMMANDS) => void,
- *   switchPatient: (patientId: string) => void,
  *   setShortcut: (arg: string) => void,
  *   deleteShortcut: (arg: string) => void
  * }} context
