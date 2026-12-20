@@ -60,6 +60,9 @@ function connectToBackground() {
             case 'requestConversations':
                 sendConversations(message.tabId);
                 break;
+            case 'rechercheCim10':
+                repondreRechercheCim10(message);
+                break;
             case 'tabDisconnected':
                 rejectPendingToolCallsForTab(message.tabId);
                 cancelCodeRequestsForTab(message.tabId);
@@ -75,6 +78,19 @@ function connectToBackground() {
         // les prochains messages dès qu'il redémarre.
         connectToBackground();
     });
+}
+
+/**
+ * Recherche floue CIM-10 demandée par un onglet (champ de recherche de la page des antécédents) : exécutée ici
+ * pour ne pas figer la page Weda pendant le calcul. La réponse est routée vers l'onglet par son tabId.
+ */
+async function repondreRechercheCim10({ tabId, requestId, terme }) {
+    const resultats = await rechercherCim10({ terme });
+    try {
+        backgroundPort.postMessage({ type: 'rechercheCim10Result', tabId, requestId, resultats });
+    } catch (e) {
+        console.warn('[offscreen] Port déconnecté, résultat de recherche CIM-10 non transmis :', e.message);
+    }
 }
 
 connectToBackground();

@@ -430,7 +430,7 @@ function toCssSize(value) {
  * @param {string} [options.className] - Classe(s) CSS ajoutée(s) à la fenêtre.
  * @param {() => boolean} [options.canClose] - Appelé avant la fermeture ; false l'empêche.
  * @param {() => void} [options.onClose] - Appelé à la fermeture (croix ou closeFloatingWindow).
- * @returns {Promise<{element: HTMLElement, content: HTMLElement, close: () => void, layout: object}>}
+ * @returns {Promise<{element: HTMLElement, content: HTMLElement, titleEl: HTMLElement, close: () => void, layout: object}>}
  *   content : conteneur (défilant) où placer le contenu de la fenêtre.
  */
 async function createFloatingWindow({
@@ -517,5 +517,5 @@ async function createFloatingWindow({
     });
     await layout.ready;
     element.style.visibility = '';
-    return { element, content, close, layout };
+    return { element, content, titleEl, close, layout };
 }

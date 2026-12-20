@@ -11,7 +11,7 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 - L’info-bulle pour informer de l’édition des antécédents par un clic droit s’affiche une seule fois pour tout le panneau antécédents.
 - [#813](https://github.com/Refhi/Weda-Helper/issues/813) - amélioration du nom de fichier cda au téléchargement et implémentation de raccourcis claviers.
 
-- Page des antécédents, en mode recherche CIM-10 : un second champ de recherche floue (base CIM-10 de Weda-Helper) propose les 20 résultats les plus probables ; cliquer sur l'un d'eux lance la recherche de son code dans Weda et prépare l'ajout de l'antécédent (option « fuseCIM10 »).
+- Page des antécédents, en mode recherche CIM-10 : pendant la frappe dans le champ de recherche de Weda, les 20 résultats les plus probables de la recherche floue (base CIM-10 de Weda-Helper) s'affichent sur la moitié droite de la zone des résultats ; cliquer sur l'un d'eux lance la recherche de son code dans Weda et prépare l'ajout de l'antécédent (option « fuseCIM10 »).
 
 ### IA :
 - Fiabilisation de la boucle de travail : toute demande au chat IA (message saisi, PDF Parser, résumé de pièce jointe, analyse de biologie) passe par un point d'entrée unique et reçoit un statut final explicite (succès, échec, blocage, annulation, file pleine), sans attente à l'aveugle.

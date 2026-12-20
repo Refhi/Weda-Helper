@@ -180,3 +180,38 @@ async function executeRequestedToolCall({ callId, name, args, patientId: expecte
         clearInterval(keepaliveId);
     }
 }
+
+// Recherches CIM-10 en cours dans l'offpage, par requestId
+const recherchesCim10EnCours = new Map();
+const RECHERCHE_CIM10_TIMEOUT_MS = 20000;
+let ecouteurRechercheCim10Ajoute = false;
+
+/**
+ * Recherche floue CIM-10 (@see callableFunctions.js rechercherCim10) exécutée dans l'offpage, pour ne pas figer la
+ * page Weda pendant le calcul.
+ * @param {string} terme
+ * @returns {Promise<Array<{code: string, label: string}>>}
+ */
+function rechercherCim10HorsPage(terme) {
+    if (!ecouteurRechercheCim10Ajoute) {
+        // Un seul écouteur, ajouté à la première utilisation
+        ecouteurRechercheCim10Ajoute = true;
+        onOffscreenMessage((message) => {
+            if (message?.type !== 'rechercheCim10Result') return;
+            const attente = recherchesCim10EnCours.get(message.requestId);
+            if (!attente) return;
+            recherchesCim10EnCours.delete(message.requestId);
+            clearTimeout(attente.timeoutId);
+            attente.resolve(Array.isArray(message.resultats) ? message.resultats : []);
+        });
+    }
+    return new Promise((resolve, reject) => {
+        const requestId = crypto.randomUUID();
+        const timeoutId = setTimeout(() => {
+            recherchesCim10EnCours.delete(requestId);
+            reject(new Error('Délai dépassé en attendant la recherche CIM-10 de l\'offpage'));
+        }, RECHERCHE_CIM10_TIMEOUT_MS);
+        recherchesCim10EnCours.set(requestId, { resolve, timeoutId });
+        sendOffscreenMessage({ type: 'rechercheCim10', requestId, terme });
+    });
+}

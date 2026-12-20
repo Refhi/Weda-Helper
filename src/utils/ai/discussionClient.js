@@ -1392,6 +1392,9 @@ async function addAIChatClient() {
                 break;
             }
 
+            case 'rechercheCim10Result': // géré par offscreenBridge.js (rechercherCim10HorsPage)
+                break;
+
             default:
                 console.warn('[discussionClient] Message offpage de type inconnu ignoré :', message);
         }
