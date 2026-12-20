@@ -19,7 +19,6 @@
  */
 
 
-
 const keyCommands = {
     'push_valider': push_valider,
     'push_annuler': push_annuler,
@@ -362,7 +361,6 @@ afterMutations({ delay: 300, callback: addAllShortcuts, callBackId: 'ajout racco
 afterMutations({ delay: 1000, callback: addAllShortcuts, callBackId: 'ajout raccourcis aux iframes' });; // 2e ajout car parfois fonctionne mal
 
 
-
 /**
  * Bascule l'affichage des antécédents en cliquant sur le bouton approprié.
  */
@@ -530,8 +528,6 @@ function GenericClicker(valueName, value) {
 }
 
 
-
-
 // Clique sur un bouton selon son Id
 function clickElementById(elementId) {
     var element = document.getElementById(elementId);
@@ -553,7 +549,6 @@ function clickCarteVitale() {
         recordMetrics({ clicks: 1, drags: 1 });
     }
 }
-
 
 
 /** Clique sur un élément du menu selon sa description
@@ -643,18 +638,6 @@ function clickElementByChildtextContent(childtextContent) {
     console.log('No elements found', childtextContent);
     return false
 }
-
-// focus on the first element with asked Name
-function focusElementByName(elementName) {
-    console.log('Focusing element:', elementName);
-    var element = document.getElementsByName(elementName)[0];
-    if (element) {
-        element.focus();
-        recordMetrics({ clicks: 1, drags: 1 });
-        console.log('Focusing element success:', elementName);
-    }
-}
-
 
 
 function openSearch() {

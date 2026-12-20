@@ -48,8 +48,6 @@
 })();
 
 
-
-
 // FLUX PRINCIPAL DU SCRIPT
 // ------------------------
 
@@ -198,8 +196,6 @@ addTweak('/FolderMedical/UpLoaderForm.aspx', 'debugModePdfParser', function () {
     document.body.prepend(debugButton);
     document.body.prepend(debugMode);
 });
-
-
 
 
 // Analyses d'import en cours par token de la boucle (@see importLoop.js) : le watchdog se ré-arme tant qu'une
@@ -923,7 +919,6 @@ function addPatientNameDisplay(patientName, patientElement = null) {
 }
 
 
-
 // Fonctions utilitaires
 function returnMessageBodyES() {
     // Sélection de l'élément messageBody
@@ -1225,9 +1220,6 @@ async function setCommentaireIfNeededES(commentaire, attachmentZone = getActiveA
     commentInput.dispatchEvent(new Event('input'));
     console.log("[pdfParser] Commentaire inséré :", commentaire);
 }
-
-
-
 
 
 /**
@@ -1642,7 +1634,6 @@ function actualImportActionLine() {
 }
 
 
-
 // marque les données comme déjà importées
 function markDataAsImported(hashId, extractedData) {
     console.log("[pdfParser] Marquage des données comme déjà importées pour le PDF avec hashId :", hashId);
@@ -1960,16 +1951,6 @@ function completeExtractedData(extractedData, dataMatrixReturn) {
     }
 }
 
-// Vérifie si les données d'un pdf ont déjà été extraites
-function checkAlreadyExtractedData(hashId) {
-    const alreadyExtractedData = JSON.parse(sessionStorage.getItem(hashId));
-    if (alreadyExtractedData) {
-        return true;
-    } else {
-        return false;
-    }
-}
-
 
 // Renvoie la liste des patients trouvés après recherche
 function getPatientsList() {
@@ -2135,10 +2116,6 @@ function isValidSearchType(searchType) {
     }
     return true;
 }
-
-
-
-
 
 
 // Renvoie l'URL du PDF de l'iframe quand elle est chargée 
@@ -2442,7 +2419,6 @@ async function extractRelevantData(fullText) {
     const custom3 = await extractCategoryFromOptions(fullText, categoryExtractorsOptions.custom3);
 
 
-
     // ASSEMBLAGE DES DONNÉES EXTRAITES
     // =================================
     let extractedData = {
@@ -2479,8 +2455,6 @@ async function extractRelevantData(fullText) {
         // resetButtonExists.title += "\n\n=== Log d'extraction ===\n" + logToShow;
         addLogMessageOnMouseOver("#pdfParserResetButton", "\n\n=== Log d'extraction ===\n" + logToShow);
     }
-
-
 
 
     return extractedData;
@@ -3001,24 +2975,6 @@ function* generateSubCanvases(canvases) {
     }
 }
 
-function displaySubCanvases(subCanvases) {
-    const newWindow = window.open('', '_blank');
-    newWindow.document.write('<html><head><title>SubCanvases</title></head><body>');
-    newWindow.document.write('<h1>SubCanvases</h1>');
-
-    for (const [coordinates, subCanvas] of Object.entries(subCanvases)) {
-        const binaryBitmap = generateBinaryBitmap(subCanvas);
-        const dataURL = visualizeBinaryBitmap(binaryBitmap);
-        newWindow.document.write(`<div style="display:inline-block; margin:10px;">`);
-        newWindow.document.write(`<p>${coordinates}</p>`);
-        newWindow.document.write(`<img src="${dataURL}" alt="SubCanvas at ${coordinates}"/>`);
-        newWindow.document.write(`</div>`);
-    }
-
-    newWindow.document.write('</body></html>');
-    newWindow.document.close();
-}
-
 
 function parseTextDataMatrix(text) {
     const result = {};
@@ -3232,8 +3188,6 @@ function addDocumentTypesButton() {
     initButton.onclick = handleDocumentTypesConsent;
     exitButton.parentNode.insertBefore(initButton, exitButton);
 }
-
-
 
 
 async function buildTitle(caracteristics) {
@@ -3471,7 +3425,6 @@ function extractDoctorName(fullText) {
     return null;
 
 
-
     function isAnAddress(line) {
         // vérifier qu’il ne s’agisse pas non plus d’une rue, avenue etc
         const streetPatterns = [
@@ -3490,18 +3443,6 @@ function extractDoctorName(fullText) {
     }
 }
 
-/**
- * Normalise un texte pour une recherche flexible en supprimant les espaces multiples, 
- * sauts de ligne, et caractères de contrôle
- * @param {string} text - Le texte à normaliser
- * @returns {string} Le texte normalisé
- */
-function normalizeTextForSearch(text) {
-    return text
-        .replace(/[\n\r\t]+/g, ' ')  // Remplacer sauts de ligne et tabs par un espace
-        .replace(/\s+/g, ' ')         // Remplacer les espaces multiples par un seul espace
-        .trim();                      // Supprimer les espaces de début et fin
-}
 
 /**
  * Masque les occurrences des phrases-types à exclure dans le texte, pour que les dates qu'elles contiennent
@@ -3785,7 +3726,6 @@ async function customHash(str, urlPDF) {
     // console.log('[pdfParser] hash', hash.toString(16)); // Afficher le hash en hexadécimal
     return hash.toString(16); // Retourner en chaîne hexadécimale
 }
-
 
 
 function properArrayOfCategoryMatchingRules(rawOptionOutput) {

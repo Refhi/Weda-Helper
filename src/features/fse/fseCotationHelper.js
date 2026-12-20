@@ -282,18 +282,3 @@ function getActualMTSituation() {
     return mtSituationList ? mtSituationList.value : '';
 }
 
-const mtSituationOptions = {
-    "03": "Je suis le médecin traitant",
-    "11": "Orienté par le MT",
-    "12": "Orienté par un Médecin autre que le MT",
-    "04": "Nouveau Médecin Traitant",
-    "05": "Médecin Traitant de substitution",
-    "06": "Généraliste récemment installé",
-    "07": "Médecin installé en zone sous Médicalisée",
-    "08": "Hors résidence",
-    "09": "Accès direct spécifique",
-    "10": "Hors accès direct spécifique",
-    "13": "Non respect du parcours de soin",
-    "01": "Exclusion du parcours de soin",
-    "02": "Urgence"
-};

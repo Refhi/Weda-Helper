@@ -94,7 +94,6 @@ addTweak(['/FolderMedical/PatientViewForm.aspx', '/FolderMedical/PopUpViewBinary
             }
 
 
-
             // 2. Cochage et validation du formulaire
             if (isSecondDetection) {
                 let checkBoxes = document.querySelectorAll('#ContentPlaceHolder1_dmpContainer input[type="checkbox"]');
@@ -215,24 +214,6 @@ function getWorkflow() {
     }
 }
 
-/**
- * Met à jour le workflow avec de nouvelles données.
- * Fusionne les données existantes avec les nouvelles.
- * 
- * @param {Object} updates - Données à fusionner dans le workflow
- */
-function updateWorkflow(updates) {
-    const workflow = getWorkflow();
-    if (!workflow) {
-        console.error('[MT Workflow] Tentative de mise à jour sur workflow inexistant');
-        return null;
-    }
-    
-    const updated = { ...workflow, ...updates };
-    sessionStorage.setItem(MT_WORKFLOW_KEY, JSON.stringify(updated));
-    console.log('[MT Workflow] Mis à jour', updated);
-    return updated;
-}
 
 /**
  * Marque une étape du workflow comme complétée.
@@ -299,22 +280,6 @@ function cleanWorkflow() {
     const workflow = getWorkflow();
     console.log('[MT Workflow] Nettoyage', workflow);
     sessionStorage.removeItem(MT_WORKFLOW_KEY);
-}
-
-/**
- * Gère les erreurs du workflow en affichant un message et nettoyant.
- * 
- * @param {string} message - Message d'erreur à afficher
- */
-function handleWorkflowError(message) {
-    sendWedaNotifAllTabs({
-        message: message,
-        type: 'undefined',
-        icon: 'help_outline'
-    });
-    console.error('[MT Workflow] ' + message);
-    cleanWorkflow();
-    return false;
 }
 
 
@@ -584,26 +549,4 @@ function selectMTContact(prenom) {
     return true;
 }
 
-// III.b.1. Fonctions de support à nouveau
-function timeStampUpdate() {
-    console.log("[autoMTIncludeAndCheckContact] Mise à jour du timestamp");
-    sessionStorage.setItem('autoMTIncludeAndCheckContact', Date.now());
-}
 
-function verifierTimestamp() {
-    const timestamp = sessionStorage.getItem('autoMTIncludeAndCheckContact');
-    if (!timestamp) {
-        console.log("[autoMTIncludeAndCheckContact] Aucun timestamp trouvé");
-        return false;
-    }
-    const timeDiff = Date.now() - parseInt(timestamp);
-    const resultCheck = timeDiff < 5000;
-    console.log("[autoMTIncludeAndCheckContact] Vérification du timestamp : ", resultCheck);
-    return resultCheck;
-}
-
-function nettoyerTimestamp() {
-    let timeStampActuel = sessionStorage.getItem('autoMTIncludeAndCheckContact');
-    console.log("[autoMTIncludeAndCheckContact] Nettoyage du timestamp", timeStampActuel);
-    sessionStorage.removeItem('autoMTIncludeAndCheckContact');
-}

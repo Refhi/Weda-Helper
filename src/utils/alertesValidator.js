@@ -135,17 +135,3 @@ async function getAlerteSchema() {
   });
 }
 
-/**
- * Valide un tableau d'alertes en récupérant automatiquement le schéma
- * @param {Array} alertes - Tableau d'alertes à valider
- * @returns {Promise<Object>} { valid: boolean, errors: Array<string> }
- */
-async function validateAlertesWithSchema(alertes) {
-  const schema = await getAlerteSchema();
-  
-  if (!schema) {
-    return { valid: false, errors: ['Schéma de validation non disponible'] };
-  }
-  
-  return validateAlertes(alertes, schema);
-}
