@@ -250,6 +250,59 @@ function injectChatWidgetStyles() {
             font-size: 12px;
         }
         #wedaHelper-disable-connector:hover { background: #c23f3f; }
+        #wedaHelper-chat-tabs {
+            display: flex;
+            align-items: stretch;
+            gap: 2px;
+            padding: 4px 6px 0;
+            background: #e9e9ec;
+            overflow-x: auto;
+            flex-shrink: 0;
+        }
+        #wedaHelper-chat-tabs button, #wedaHelper-chat-tabs .tab {
+            font-family: inherit;
+        }
+        #wedaHelper-chat-tabs .tab {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            max-width: 150px;
+            padding: 4px 8px;
+            border-radius: 6px 6px 0 0;
+            background: #d4d4d9;
+            color: #333;
+            font-size: 12px;
+            cursor: pointer;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        #wedaHelper-chat-tabs .tab.active { background: #f7f7f8; font-weight: bold; }
+        #wedaHelper-chat-tabs .tab .tab-title { overflow: hidden; text-overflow: ellipsis; }
+        #wedaHelper-chat-tabs .tab .tab-close { background: none; border: none; cursor: pointer; padding: 0 2px; color: #666; font-size: 13px; line-height: 1; }
+        #wedaHelper-chat-tabs .tab .tab-close:hover { color: #c23f3f; }
+        #wedaHelper-chat-tabs .tab .tab-icon.running { animation: wedaHelper-tab-pulse 1.2s ease-in-out infinite; }
+        @keyframes wedaHelper-tab-pulse { 50% { opacity: 0.3; } }
+        #wedaHelper-chat-tabs .tabs-action {
+            background: none; border: none; cursor: pointer; padding: 4px 8px; font-size: 13px; color: #444; flex-shrink: 0;
+        }
+        #wedaHelper-chat-tabs .tabs-action:hover { color: #10a37f; }
+        #wedaHelper-chat-history {
+            display: none;
+            max-height: 45%;
+            overflow-y: auto;
+            background: #fff;
+            border-bottom: 1px solid #ddd;
+            font-size: 12px;
+            flex-shrink: 0;
+        }
+        #wedaHelper-chat-history.open { display: block; }
+        #wedaHelper-chat-history .history-title { padding: 6px 10px; font-weight: bold; background: #f0f0f2; }
+        #wedaHelper-chat-history .history-empty { padding: 10px; color: #888; font-style: italic; }
+        #wedaHelper-chat-history .history-row { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-top: 1px solid #eee; }
+        #wedaHelper-chat-history .history-row .history-label { flex-grow: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #wedaHelper-chat-history .history-row .history-date { color: #888; font-size: 11px; white-space: nowrap; }
+        #wedaHelper-chat-history .history-row button { cursor: pointer; border: 1px solid #ccc; background: #fafafa; border-radius: 4px; font-size: 11px; padding: 2px 6px; }
+        #wedaHelper-chat-history .history-row button:hover { background: #eee; }
         #wedaHelper-chat-messages {
             flex-grow: 1;
             padding: 15px;
@@ -562,6 +615,8 @@ function createChatWidgetElement() {
                     <button id="wedaHelper-close-chat" type="button">&times;</button>
                 </div>
             </div>
+            <div id="wedaHelper-chat-tabs"></div>
+            <div id="wedaHelper-chat-history"></div>
             <div id="wedaHelper-info-popover"></div>
             <div id="wedaHelper-chat-messages"></div>
             <form id="wedaHelper-chat-form">

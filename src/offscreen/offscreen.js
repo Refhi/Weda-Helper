@@ -42,6 +42,21 @@ function connectToBackground() {
             case 'requestState':
                 sendStateSync(message.tabId, message.conversationId);
                 break;
+            case 'openConversation':
+                openConversation(message);
+                break;
+            case 'closeConversation':
+                closeConversation(message.conversationId);
+                break;
+            case 'reopenConversation':
+                reopenConversation(message.conversationId);
+                break;
+            case 'deleteConversation':
+                deleteConversation(message.conversationId);
+                break;
+            case 'requestConversations':
+                sendConversations(message.tabId);
+                break;
             case 'tabDisconnected':
                 rejectPendingToolCallsForTab(message.tabId);
                 cancelCodeRequestsForTab(message.tabId);

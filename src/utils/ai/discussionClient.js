@@ -38,12 +38,12 @@ async function addAIChatClient() {
     const homeConversationId = () => chatPatientId ?? 'default';
 
     /**
-     * Conversation actuellement affichée : la conversation maison, ou une conversation éphémère 'job:<uuid>' créée par une
-     * demande lancée depuis le code (PDF Parser, résumé de pièce jointe...) qui laisse ainsi intacte celle de l'utilisateur.
-     * Un message saisi, Stop, ↺ ou le choix du modèle visent toujours la conversation affichée.
+     * Conversation actuellement affichée : la conversation maison (premier onglet), ou un onglet du chat ('chat:<uuid>'
+     * ouvert avec « + », 'job:<uuid>' créé par une demande du code : PDF Parser, résumé de pièce jointe...). Un message
+     * saisi, Stop, ↺ ou le choix du modèle visent toujours la conversation affichée.
      */
     let chatConversationId = homeConversationId();
-    const isViewingJobConversation = () => chatConversationId !== homeConversationId();
+    const isViewingTab = () => chatConversationId !== homeConversationId();
 
     injectChatWidgetStyles();
 
@@ -89,6 +89,8 @@ async function addAIChatClient() {
     const chatSubmitButton = widget.querySelector('#wedaHelper-chat-submit');
     const chatStopButton = widget.querySelector('#wedaHelper-chat-stop');
     const chatMessages = widget.querySelector('#wedaHelper-chat-messages');
+    const chatTabs = widget.querySelector('#wedaHelper-chat-tabs');
+    const chatHistoryPanel = widget.querySelector('#wedaHelper-chat-history');
     const infoButton = widget.querySelector('#wedaHelper-info-chat');
     const infoPopover = widget.querySelector('#wedaHelper-info-popover');
     const resetButton = widget.querySelector('#wedaHelper-reset-chat');
@@ -366,25 +368,185 @@ async function addAIChatClient() {
         renderAttachmentsPreview();
         chatMessages.innerHTML = '';
         infoPopover.classList.remove('open');
+        chatHistoryPanel.classList.remove('open');
         hasRenderedInitialState = !sync;
         sendOffscreenMessage({ type: 'subscribe', conversationId });
         if (sync) sendOffscreenMessage({ type: 'requestState', conversationId });
+        renderTabs();
     }
 
-    /**
-     * Réinitialise la conversation affichée (bouton ↺ et commande /clear). Une conversation éphémère est supprimée
-     * et l'affichage revient à la conversation du patient.
-     */
+    /** Réinitialise la conversation affichée (bouton ↺ et commande /clear) : l'onglet reste ouvert, vidé de son contenu. */
     function resetConversation() {
         sendOffscreenMessage({ type: 'resetChat', conversationId: chatConversationId });
-        if (isViewingJobConversation()) {
-            showConversation(homeConversationId());
-            return;
-        }
         pendingAttachments = [];
         renderAttachmentsPreview();
         chatMessages.innerHTML = '';
         infoPopover.classList.remove('open');
+    }
+
+    // --- Onglets du chat ---
+    // La liste des onglets (ouverts et fermés) appartient au moteur offpage et est partagée par toutes les pages Weda ouvertes :
+    // il la diffuse à chaque changement ('conversationsList'). Le premier onglet, la conversation du patient, est implicite.
+    let conversationList = [];
+    // Onglets déjà vus dans la liste : seul un onglet connu qui disparaît ou se ferme fait revenir à la conversation maison
+    // (un onglet tout juste créé n'est pas encore dans la liste, sa création est en cours côté moteur).
+    let knownTabIds = new Set();
+    const TAB_STATUS_ICONS = { success: '✅', failed: '❌', stalled: '⚠️', aborted: '⏹️' };
+    const CHAIN_TITLES = {
+        completerDocument: 'Analyse document',
+        verifierAntecedentsDepuisDocument: 'Vérif. antécédents',
+        renommerPieceJointe: 'Résumé pièce jointe',
+        analyserBiologie: 'Analyse biologie'
+    };
+
+    /** Icône d'état d'un onglet : en cours, en attente, ou issue de sa dernière requête. */
+    function tabStatusIcon(tab) {
+        if (tab.state === 'running') return '⚙️';
+        if (tab.state === 'queued') return '⏳';
+        return TAB_STATUS_ICONS[tab.lastStatus] || '';
+    }
+
+    /** Affiche l'onglet demandé (sans effet s'il l'est déjà). */
+    function selectTab(conversationId) {
+        if (conversationId === chatConversationId) return;
+        showConversation(conversationId);
+    }
+
+    /** Ouvre une nouvelle discussion indépendante, dans un nouvel onglet. */
+    function openNewTab() {
+        const conversationId = `chat:${crypto.randomUUID()}`;
+        sendOffscreenMessage({ type: 'openConversation', conversationId, title: 'Nouvelle discussion' });
+        showConversation(conversationId, { sync: false });
+        chatInput.focus();
+    }
+
+    /** Ferme un onglet (génération en cours comprise) : il reste consultable dans l'historique. */
+    function closeTab(conversationId) {
+        sendOffscreenMessage({ type: 'closeConversation', conversationId });
+        if (conversationId === chatConversationId) showConversation(homeConversationId());
+    }
+
+    /** Supprime définitivement un onglet et son contenu, après confirmation. */
+    function deleteTab(conversationId, title) {
+        if (!confirm(`Supprimer définitivement l'onglet « ${title} » et tout son contenu ?`)) return;
+        sendOffscreenMessage({ type: 'deleteConversation', conversationId });
+        if (conversationId === chatConversationId) showConversation(homeConversationId());
+    }
+
+    /** Rouvre un onglet fermé depuis l'historique et l'affiche. */
+    function reopenTab(conversationId) {
+        knownTabIds.delete(conversationId); // évite qu'une liste encore « fermé » en transit ne nous renvoie à la conversation maison
+        sendOffscreenMessage({ type: 'reopenConversation', conversationId });
+        showConversation(conversationId);
+    }
+
+    function createTabElement({ id, label, icon = '', iconState = '', closable = false, title = '' }) {
+        const tab = document.createElement('div');
+        tab.className = `tab${id === chatConversationId ? ' active' : ''}`;
+        tab.title = title || label;
+        if (icon) {
+            const iconElement = document.createElement('span');
+            iconElement.className = `tab-icon ${iconState}`;
+            iconElement.textContent = icon;
+            tab.appendChild(iconElement);
+        }
+        const titleElement = document.createElement('span');
+        titleElement.className = 'tab-title';
+        titleElement.textContent = label;
+        tab.appendChild(titleElement);
+        tab.addEventListener('click', () => selectTab(id));
+        if (closable) {
+            const close = document.createElement('button');
+            close.type = 'button';
+            close.className = 'tab-close';
+            close.textContent = '×';
+            close.title = 'Fermer (annule la requête en cours ; reste consultable dans l\'historique)';
+            close.addEventListener('click', (event) => { event.stopPropagation(); closeTab(id); });
+            tab.appendChild(close);
+            // Clic droit : suppression définitive.
+            tab.addEventListener('contextmenu', (event) => { event.preventDefault(); deleteTab(id, label); });
+        }
+        return tab;
+    }
+
+    function createTabsAction(text, title, onClick) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'tabs-action';
+        button.textContent = text;
+        button.title = title;
+        button.addEventListener('click', onClick);
+        return button;
+    }
+
+    /** Redessine la barre d'onglets : conversation du patient, onglets ouverts, « + » et historique. */
+    function renderTabs() {
+        chatTabs.replaceChildren();
+        chatTabs.appendChild(createTabElement({ id: homeConversationId(), label: 'Conversation', title: 'Conversation avec le dossier du patient' }));
+        for (const tab of conversationList.filter(c => !c.closed)) {
+            const icon = tabStatusIcon(tab);
+            chatTabs.appendChild(createTabElement({
+                id: tab.id, label: tab.title, icon, iconState: tab.state, closable: true,
+                title: `${tab.title}\nClic droit : supprimer définitivement`
+            }));
+        }
+        const closedCount = conversationList.filter(c => c.closed).length;
+        chatTabs.appendChild(createTabsAction('+', 'Nouvelle discussion dans un nouvel onglet', openNewTab));
+        chatTabs.appendChild(createTabsAction(`🗂${closedCount ? ` ${closedCount}` : ''}`, 'Historique des onglets fermés', () => {
+            chatHistoryPanel.classList.toggle('open');
+            renderHistoryPanel();
+        }));
+    }
+
+    /** Liste des onglets fermés : réouverture (pour relire notamment les appels d'outils) ou suppression. */
+    function renderHistoryPanel() {
+        chatHistoryPanel.replaceChildren();
+        const title = document.createElement('div');
+        title.className = 'history-title';
+        title.textContent = 'Onglets fermés';
+        chatHistoryPanel.appendChild(title);
+        const closed = conversationList.filter(c => c.closed).sort((a, b) => b.updatedAt - a.updatedAt);
+        if (!closed.length) {
+            const empty = document.createElement('div');
+            empty.className = 'history-empty';
+            empty.textContent = 'Aucun onglet fermé.';
+            chatHistoryPanel.appendChild(empty);
+            return;
+        }
+        for (const tab of closed) {
+            const row = document.createElement('div');
+            row.className = 'history-row';
+            const label = document.createElement('span');
+            label.className = 'history-label';
+            label.textContent = `${TAB_STATUS_ICONS[tab.lastStatus] || ''} ${tab.title}`.trim();
+            label.title = tab.title;
+            const date = document.createElement('span');
+            date.className = 'history-date';
+            date.textContent = new Date(tab.updatedAt).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+            const openButton = document.createElement('button');
+            openButton.type = 'button';
+            openButton.textContent = 'Ouvrir';
+            openButton.addEventListener('click', () => reopenTab(tab.id));
+            const deleteButton = document.createElement('button');
+            deleteButton.type = 'button';
+            deleteButton.textContent = '🗑';
+            deleteButton.title = 'Supprimer définitivement';
+            deleteButton.addEventListener('click', () => deleteTab(tab.id, tab.title));
+            row.append(label, date, openButton, deleteButton);
+            chatHistoryPanel.appendChild(row);
+        }
+    }
+
+    /** Applique la liste des onglets reçue du moteur. */
+    function applyConversationList(conversations) {
+        conversationList = conversations;
+        const current = conversationList.find(c => c.id === chatConversationId);
+        if (isViewingTab() && knownTabIds.has(chatConversationId) && (!current || current.closed)) {
+            showConversation(homeConversationId()); // onglet fermé/supprimé depuis une autre page
+        }
+        knownTabIds = new Set(conversationList.map(c => c.id));
+        renderTabs();
+        if (chatHistoryPanel.classList.contains('open')) renderHistoryPanel();
     }
 
     /** Ramène « pas de patient » (null, undefined, '', 0, '0') à null, sinon l'id en chaîne. */
@@ -397,36 +559,44 @@ async function addAIChatClient() {
      * Change le patient associé à ce chat (commande /patient) : la conversation offpage étant indexée par patient, cela
      * revient à basculer sur une autre conversation (nouvelle, ou déjà existante si un autre onglet discute avec ce
      * patient). Un id vide (null, undefined, '', 0 ou '0') désigne le « patient 0 » : la conversation non nominative
-     * ('default' côté offpage). Depuis une conversation éphémère, ramène aussi à la conversation du patient.
+     * ('default' côté offpage). Depuis un autre onglet, ramène aussi à la conversation du patient.
      * @param {string|number|null} newPatientId
      * @returns {boolean} false si rien ne change (déjà sur ce patient).
      */
     function switchToPatient(newPatientId) {
         const targetPatientId = normalizePatientId(newPatientId);
-        if (targetPatientId === chatPatientId && !isViewingJobConversation()) return false;
+        if (targetPatientId === chatPatientId && !isViewingTab()) return false;
         chatPatientId = targetPatientId;
         showConversation(homeConversationId());
         return true;
     }
 
     /**
-     * Reconstruit l'affichage à partir de l'historique conversationnel renvoyé par l'offpage (voir
-     * 'stateSync'), suite à un rechargement de page : seuls les tours user/assistant sont rejoués
-     * (le détail du raisonnement et des appels de fonction d'origine n'est pas conservé par l'offpage).
-     * @param {Array} history
+     * Reconstruit l'affichage à partir du journal d'affichage renvoyé par l'offpage (voir 'stateSync') : rechargement de
+     * page, changement d'onglet ou onglet rouvert depuis l'historique. Les appels d'outils sont rejoués avec leur
+     * résultat ; le raisonnement du modèle n'est en revanche pas conservé.
+     * @param {Array<{type: string}>} timeline
      */
-    function renderHistoryFromState(history) {
+    function renderTimelineFromState(timeline) {
         chatMessages.innerHTML = '';
         promptHistory = [];
-        history.forEach(entry => {
-            const textParts = Array.isArray(entry.content)
-                ? entry.content.filter(part => part.type === 'text').map(part => part.text).join('\n')
-                : entry.content;
-            if (!textParts) return;
-            const msgDiv = appendMessage(entry.role === 'user' ? 'user' : 'bot', textParts);
-            if (entry.role !== 'user') renderMarkdownInBubble(msgDiv, textParts);
-            else promptHistory.push(textParts);
-        });
+        const replay = { toolCallBubbles: new Map(), loadingMsg: null, contentStarted: false, reasoningMsg: null };
+        for (const entry of timeline) {
+            if (entry.type === 'user') {
+                appendMessage('user', entry.text);
+                promptHistory.push(entry.text);
+            } else if (entry.type === 'assistant') {
+                renderMarkdownInBubble(appendMessage('bot', entry.text), entry.text);
+            } else if (entry.type === 'toolCall') {
+                applyToolCallEvent(replay, { id: entry.id, name: entry.name, args: entry.args, status: 'start' });
+                applyToolCallEvent(replay, entry);
+            } else if (entry.type === 'notice') {
+                const notice = appendMessage('bot', `⚠️ ${entry.text}`);
+                notice.classList.remove('bot');
+                notice.classList.add('tool-call', 'error');
+            }
+        }
+        scrollChatToBottom(true);
     }
 
     // S'abonne auprès du background au patient courant, pour recevoir les diffusions (broadcast)
@@ -440,7 +610,9 @@ async function addAIChatClient() {
     onOffscreenReconnect(() => {
         sendOffscreenMessage({ type: 'subscribe', conversationId: chatConversationId });
         sendOffscreenMessage({ type: 'requestState', conversationId: chatConversationId });
+        sendOffscreenMessage({ type: 'requestConversations' });
     });
+    renderTabs();
     scrollChatToBottom(true); // ouverture du chat : toujours ancré en bas
 
     // Le textarea insère un saut de ligne par défaut sur Entrée : on force la soumission,
@@ -936,6 +1108,10 @@ async function addAIChatClient() {
     }
 
     function handleOffscreenMessage(message) {
+        if (message.type === 'conversationsList') {
+            applyConversationList(message.conversations);
+            return;
+        }
         if (message.conversationId !== chatConversationId && message.type !== 'toolCallRequest') return;
 
         switch (message.type) {
@@ -947,7 +1123,7 @@ async function addAIChatClient() {
                 // notices système et bulles de réflexion déjà affichées, absentes de l'historique persisté.
                 if (!hasRenderedInitialState) {
                     hasRenderedInitialState = true;
-                    renderHistoryFromState(message.history || []);
+                    renderTimelineFromState(message.timeline || []);
                 }
                 if (message.liveGeneration) {
                     // Une génération est déjà en cours (lancée depuis un autre onglet) : on rejoue son
@@ -1209,18 +1385,18 @@ async function addAIChatClient() {
     });
 
     // Publie le pont utilisable par d'autres scripts (ex: pdfParserAIExtraction.js) pour envoyer une demande au chat
-    // "comme si l'utilisateur l'avait tapée", dans sa propre conversation éphémère (la conversation de l'utilisateur
-    // reste intacte). Options : chaine et capture (@see sendAiRequest) ; visible (défaut true) affiche cette conversation
-    // dans le chat (l'utilisateur peut la suivre, la poursuivre ou revenir à la sienne avec ↺), sinon la demande tourne
-    // en tâche de fond. Renvoie le suivi { requestId, promise, cancel } : la promesse se résout toujours avec un statut
-    // explicite (success, failed, stalled, aborted, queue_full).
+    // "comme si l'utilisateur l'avait tapée", dans son propre onglet (la conversation de l'utilisateur reste intacte et
+    // l'affichage n'est pas déplacé : l'onglet apparaît dans la barre, avec son état). Options : chaine et capture
+    // (@see sendAiRequest) ; title (défaut : selon la chaîne) ; visible (défaut true), sinon tâche de fond sans onglet.
+    // Renvoie le suivi { requestId, promise, cancel } : la promesse se résout toujours avec un statut explicite
+    // (success, failed, stalled, aborted, queue_full).
     publishChatApi({
-        request: (text, attachments = [], { chaine, capture, visible = true } = {}) => {
+        request: (text, attachments = [], { chaine, capture, visible = true, title } = {}) => {
             const conversationId = `job:${crypto.randomUUID()}`;
-            if (visible) {
-                showConversation(conversationId, { sync: false });
-                return submitUserMessage(text, attachments, { chaine, capture });
-            }
+            sendOffscreenMessage({
+                type: 'openConversation', conversationId, hidden: !visible,
+                title: title ?? CHAIN_TITLES[chaine?.nom] ?? text.replace(/\s+/g, ' ').trim().slice(0, 28)
+            });
             return sendAiRequest({
                 conversationId, model: getCurrentModel(), capture, chaine,
                 content: buildUserMessageContent(text, attachments)

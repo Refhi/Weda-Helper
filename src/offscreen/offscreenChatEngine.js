@@ -26,9 +26,17 @@ const REQUEST_ALIVE_INTERVAL_MS = 10000;
 // Uniquement en mémoire : perdues à la fermeture du navigateur.
 const conversations = new Map();
 
-const EPHEMERAL_PREFIX = 'job:';
-// Nombre de conversations éphémères terminées conservées (consultables dans le chat), les plus anciennes sont supprimées.
-const MAX_FINISHED_EPHEMERAL_CONVERSATIONS = 10;
+// Conversations listées comme onglets du chat : 'chat:<uuid>' (ouvertes par l'utilisateur avec « + ») et 'job:<uuid>'
+// (demandes lancées depuis le code). Toute autre id est une conversation de patient, implicite et jamais listée.
+const USER_TAB_PREFIX = 'chat:';
+const JOB_TAB_PREFIX = 'job:';
+// Nombre d'onglets fermés conservés dans l'historique (consultable pour relire les appels d'outils) : les plus anciens sont supprimés.
+const MAX_CLOSED_CONVERSATIONS = 30;
+// Nombre d'onglets de demandes du code (terminées) gardés ouverts : les plus anciens passent seuls dans l'historique,
+// pour que l'import d'un lot de documents ne noie pas la barre d'onglets.
+const MAX_FINISHED_JOB_TABS_OPEN = 6;
+// Taille maximale d'une chaîne conservée dans le journal d'affichage (résultats d'outils volumineux tronqués).
+const MAX_TIMELINE_STRING_LENGTH = 20000;
 
 /**
  * Requêtes (jobs) connues du moteur, indexées par requestId, de leur mise en file à leur fin.
@@ -49,12 +57,19 @@ const pendingToolCalls = new Map();
  * si elle n'existe pas encore.
  * @returns {Promise<object>} La conversation : { chatHistory, selectedModel, generationController }
  */
-async function getOrCreateConversation(conversationId) {
+async function getOrCreateConversation(conversationId, meta = {}) {
     if (conversations.has(conversationId)) return conversations.get(conversationId);
 
     const aiParams = await getAiParams();
     if (conversations.has(conversationId)) return conversations.get(conversationId); // créée entre-temps par un appel concurrent
+    const kind = conversationId.startsWith(USER_TAB_PREFIX) ? 'user' : conversationId.startsWith(JOB_TAB_PREFIX) ? 'job' : 'home';
+    const now = Date.now();
     const conversation = {
+        // Onglet du chat : titre, nature, masqué (tâche de fond, jamais listé), fermé (dans l'historique), dernier statut.
+        meta: { kind, title: 'Nouvelle discussion', hidden: false, closed: false, createdAt: now, updatedAt: now, lastStatus: null, ...meta },
+        // Journal d'affichage ordonné ({type:'user'|'assistant'|'toolCall'|'notice'}) : permet de reconstruire l'écran
+        // d'une conversation (rechargement, onglet rouvert depuis l'historique), appels d'outils compris.
+        timeline: [],
         chatHistory: [{ role: 'system', content: aiParams.basicSystemPrompt }],
         selectedModel: aiParams.defaultModel,
         generationController: null, // AbortController de la génération en cours, pour permettre son arrêt (stopGeneration)
@@ -67,8 +82,22 @@ async function getOrCreateConversation(conversationId) {
     return conversation;
 }
 
+/**
+ * Réinitialise une conversation. Celle d'un patient est supprimée (recréée vierge au prochain usage) ; un onglet
+ * garde son identité mais perd son contenu, sa génération éventuelle étant interrompue.
+ */
 function resetConversation(conversationId) {
-    conversations.delete(conversationId);
+    const conversation = conversations.get(conversationId);
+    if (conversation?.meta.kind === 'home' || !conversation) {
+        conversations.delete(conversationId);
+        return;
+    }
+    conversation.generationController?.abort();
+    conversation.chatHistory.splice(1);
+    conversation.timeline.length = 0;
+    conversation.liveGeneration = null;
+    conversation.meta.lastStatus = null;
+    broadcastConversations();
 }
 
 function stopGeneration(conversationId) {
@@ -91,11 +120,113 @@ async function sendStateSync(tabId, conversationId) {
         // Le message système (prompt de base) n'a pas sa place dans l'affichage, on ne renvoie que
         // les tours user/assistant.
         history: conversation.chatHistory.filter(m => m.role !== 'system'),
+        timeline: conversation.timeline,
         selectedModel: conversation.selectedModel,
         // Permet à l'onglet qui se connecte de rattraper immédiatement une génération déjà en cours
         // (lancée depuis un autre onglet sur ce même patient).
         liveGeneration: conversation.liveGeneration
     });
+}
+
+/** Texte d'un contenu de message utilisateur (les pièces jointes en data URL n'ont pas leur place dans le journal). */
+function contentToText(content) {
+    return Array.isArray(content) ? content.filter(part => part.type === 'text').map(part => part.text).join('\n') : (content ?? '');
+}
+
+/** Copie d'une valeur pour le journal d'affichage : images (data URL) remplacées par une icône, longues chaînes tronquées. */
+function sanitizeForTimeline(value, depth = 0) {
+    if (typeof value === 'string') {
+        if (value.startsWith('data:image/')) return '🖼️';
+        return value.length > MAX_TIMELINE_STRING_LENGTH ? `${value.slice(0, MAX_TIMELINE_STRING_LENGTH)}… [tronqué]` : value;
+    }
+    if (!value || typeof value !== 'object' || depth > 12) return value;
+    if (Array.isArray(value)) return value.map(item => sanitizeForTimeline(item, depth + 1));
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, sanitizeForTimeline(item, depth + 1)]));
+}
+
+/** Ajoute une entrée au journal d'affichage d'une conversation. */
+function recordTimeline(conversation, entry) {
+    conversation.timeline.push(entry);
+    conversation.meta.updatedAt = Date.now();
+}
+
+/** Onglets listés (hors conversations de patient et tâches de fond), pour la barre d'onglets et l'historique du chat. */
+function listConversationTabs() {
+    return [...conversations].filter(([, c]) => c.meta.kind !== 'home' && !c.meta.hidden).map(([id, c]) => {
+        const job = [...jobs.values()].find(j => j.conversationId === id);
+        return { id, ...c.meta, state: job ? job.state : 'idle' };
+    });
+}
+
+/** Diffuse à tous les onglets du navigateur la liste des onglets du chat (@see listConversationTabs). */
+function broadcastConversations() {
+    try {
+        backgroundPort.postMessage({ type: 'conversationsList', conversations: listConversationTabs(), broadcastAll: true });
+    } catch (e) {
+        console.warn('[offscreenChatEngine] Port déconnecté, liste des onglets non transmise :', e.message);
+    }
+}
+
+function sendConversations(tabId) {
+    sendToTab(tabId, { type: 'conversationsList', conversations: listConversationTabs() });
+}
+
+/** Crée un onglet (ou met à jour le titre/la visibilité d'un existant). */
+async function openConversation({ conversationId, title, hidden = false }) {
+    const conversation = await getOrCreateConversation(conversationId, { ...(title ? { title } : {}), hidden });
+    if (title) conversation.meta.title = title;
+    conversation.meta.hidden = hidden;
+    broadcastConversations();
+}
+
+/** Ferme un onglet : sa génération éventuelle est annulée, il reste consultable dans l'historique. */
+function closeConversation(conversationId) {
+    const conversation = conversations.get(conversationId);
+    if (!conversation || conversation.meta.kind === 'home') return;
+    cancelConversationRequests(conversationId);
+    conversation.meta.closed = true;
+    pruneClosedConversations();
+    broadcastConversations();
+}
+
+/** Rouvre un onglet fermé depuis l'historique. */
+function reopenConversation(conversationId) {
+    const conversation = conversations.get(conversationId);
+    if (!conversation) return;
+    conversation.meta.closed = false;
+    broadcastConversations();
+}
+
+/** Supprime définitivement un onglet (ouvert ou fermé) et son contenu. */
+function deleteConversation(conversationId) {
+    const conversation = conversations.get(conversationId);
+    if (!conversation || conversation.meta.kind === 'home') return;
+    cancelConversationRequests(conversationId);
+    conversations.delete(conversationId);
+    broadcastConversations();
+}
+
+/** Annule les requêtes en file ou en cours d'une conversation. */
+function cancelConversationRequests(conversationId) {
+    for (const job of [...jobs.values()]) {
+        if (job.conversationId === conversationId) cancelRequest(job.requestId);
+    }
+}
+
+/** Ferme d'office les plus anciens onglets de demandes du code terminées, au-delà de MAX_FINISHED_JOB_TABS_OPEN. */
+function autoCloseFinishedJobTabs() {
+    const busy = new Set([...jobs.values()].map(job => job.conversationId));
+    const finished = [...conversations].filter(([id, c]) => c.meta.kind === 'job' && !c.meta.hidden && !c.meta.closed && !busy.has(id))
+        .sort(([, a], [, b]) => a.meta.updatedAt - b.meta.updatedAt);
+    for (const [, conversation] of finished.slice(0, Math.max(0, finished.length - MAX_FINISHED_JOB_TABS_OPEN))) conversation.meta.closed = true;
+    pruneClosedConversations();
+}
+
+/** Supprime les plus anciens onglets fermés au-delà de MAX_CLOSED_CONVERSATIONS. */
+function pruneClosedConversations() {
+    const closed = [...conversations].filter(([, c]) => c.meta.closed)
+        .sort(([, a], [, b]) => a.meta.updatedAt - b.meta.updatedAt);
+    for (const [id] of closed.slice(0, Math.max(0, closed.length - MAX_CLOSED_CONVERSATIONS))) conversations.delete(id);
 }
 
 /**
@@ -185,15 +316,6 @@ function rejectPendingToolCallsForTab(tabId) {
     }
 }
 
-/** Supprime les plus anciennes conversations éphémères terminées au-delà de MAX_FINISHED_EPHEMERAL_CONVERSATIONS. */
-function pruneEphemeralConversations() {
-    const busy = new Set([...jobs.values()].map(job => job.conversationId));
-    const finished = [...conversations.keys()].filter(id => id.startsWith(EPHEMERAL_PREFIX) && !busy.has(id));
-    for (const id of finished.slice(0, Math.max(0, finished.length - MAX_FINISHED_EPHEMERAL_CONVERSATIONS))) {
-        conversations.delete(id);
-    }
-}
-
 /**
  * Met en file une requête (message utilisateur saisi, ou demande lancée depuis le code) : elle sera
  * traitée dès qu'un créneau est libre (@see pumpJobs), sans jamais être rejetée pour cause d'occupation.
@@ -222,6 +344,7 @@ async function enqueueRequest({ tabId, requestId, conversationId, content, model
     jobQueue.push(job);
     job.aliveTimerId = setInterval(() => notifyJobState(job, 'requestAlive'), REQUEST_ALIVE_INTERVAL_MS);
     notifyJobState(job, 'requestQueued');
+    broadcastConversations();
     pumpJobs();
 }
 
@@ -286,7 +409,17 @@ function finishJob(job, { status, error = null, content = null, finishReason = n
         type: 'requestEnd', requestId: job.requestId, conversationId: job.conversationId, status, started, error, content, finishReason,
         result: job.captured
     });
-    pruneEphemeralConversations();
+    const conversation = conversations.get(job.conversationId);
+    if (conversation) {
+        conversation.meta.lastStatus = status;
+        conversation.meta.updatedAt = Date.now();
+        // Tâche de fond (jamais affichée) : rien à consulter, on ne garde pas sa conversation.
+        if (conversation.meta.hidden && ![...jobs.values()].some(other => other.conversationId === job.conversationId)) {
+            conversations.delete(job.conversationId);
+        }
+    }
+    autoCloseFinishedJobTabs();
+    broadcastConversations();
     pumpJobs();
 }
 
@@ -301,6 +434,12 @@ async function runJob(job) {
     const { stallTimeoutMs, toolCallTimeoutMs } = await getAiParams();
 
     conversation.chatHistory.push({ role: 'user', content: job.content });
+    const userText = contentToText(job.content);
+    recordTimeline(conversation, { type: 'user', text: userText });
+    // Premier message d'une discussion ouverte avec « + » : il en devient le titre.
+    if (conversation.meta.kind === 'user' && conversation.meta.title === 'Nouvelle discussion') {
+        conversation.meta.title = userText.replace(/\s+/g, ' ').trim().slice(0, 28) || conversation.meta.title;
+    }
     const controller = new AbortController();
     conversation.generationController = controller;
     conversation.liveGeneration = { reasoning: '', content: '', toolCalls: [] };
@@ -317,6 +456,7 @@ async function runJob(job) {
     };
     job.touch();
     notifyJobState(job, 'requestStarted');
+    broadcastConversations();
 
     let accumulatedContent = ''; // Permet, en cas d'arrêt volontaire, de conserver le texte déjà généré
     let lastFinishReason = null;
@@ -351,6 +491,12 @@ async function runJob(job) {
                 if (event.status === 'success' && job.capture?.includes(event.name)) {
                     job.captured = { name: event.name, args: event.args, result: event.result };
                 }
+                if (event.status !== 'start') {
+                    recordTimeline(conversation, {
+                        type: 'toolCall', id: event.id, name: event.name, status: event.status,
+                        args: sanitizeForTimeline(event.args), result: sanitizeForTimeline(event.result), error: event.error
+                    });
+                }
                 const toolCalls = conversation.liveGeneration.toolCalls;
                 const index = toolCalls.findIndex(t => t.id === event.id);
                 if (index === -1) toolCalls.push({ ...event });
@@ -364,12 +510,14 @@ async function runJob(job) {
             // Le modèle s'est arrêté sans produire de réponse finale (limite de tokens, filtre de
             // contenu...) : on retire le message utilisateur pour permettre de reformuler proprement.
             conversation.chatHistory.pop();
+            recordTimeline(conversation, { type: 'notice', text: "Le modèle n'a renvoyé aucune réponse." });
             broadcastToConversation(conversationId, { type: 'assistantEmpty', requestId, finishReason: lastFinishReason });
             outcome = job.captured
                 ? { status: 'success', finishReason: lastFinishReason }
                 : { status: 'failed', error: "Le modèle n'a renvoyé aucune réponse.", finishReason: lastFinishReason };
         } else {
             conversation.chatHistory.push({ role: 'assistant', content: finalContent });
+            recordTimeline(conversation, { type: 'assistant', text: finalContent });
             broadcastToConversation(conversationId, { type: 'assistantDone', requestId, content: finalContent, finishReason: lastFinishReason });
             const manquant = job.capture && !job.captured
                 ? `Le modèle a terminé sans appeler avec succès ${job.capture.join(' ou ')}.`
@@ -382,20 +530,24 @@ async function runJob(job) {
         if (error.name === 'AbortError' && job.stalled) {
             conversation.chatHistory.pop();
             const message = `Aucune activité depuis ${stallTimeoutMs / 1000} s : requête abandonnée.`;
+            recordTimeline(conversation, { type: 'notice', text: message });
             broadcastToConversation(conversationId, { type: 'assistantError', requestId, error: message });
             outcome = { status: 'stalled', error: message };
         } else if (error.name === 'AbortError' && accumulatedContent.trim()) {
             // Arrêt volontaire (bouton Stop) : le contenu partiel déjà généré est conservé comme réponse.
             conversation.chatHistory.push({ role: 'assistant', content: accumulatedContent });
+            recordTimeline(conversation, { type: 'assistant', text: accumulatedContent });
             broadcastToConversation(conversationId, { type: 'assistantAborted', requestId, content: accumulatedContent });
             outcome = { status: 'aborted', content: accumulatedContent };
         } else if (error.name === 'AbortError') {
             conversation.chatHistory.pop();
+            recordTimeline(conversation, { type: 'notice', text: 'Génération interrompue.' });
             broadcastToConversation(conversationId, { type: 'assistantError', requestId, error: 'Génération interrompue.' });
             outcome = { status: 'aborted', error: 'Génération interrompue.' };
         } else {
             conversation.chatHistory.pop(); // retire le message utilisateur pour permettre de reformuler/réessayer
             console.error('[offscreenChatEngine] Erreur lors du traitement du message utilisateur :', error);
+            recordTimeline(conversation, { type: 'notice', text: `Erreur : ${error.message || String(error)}` });
             broadcastToConversation(conversationId, { type: 'assistantError', requestId, error: error.message || String(error) });
             outcome = { status: 'failed', error: error.message || String(error) };
         }

@@ -105,6 +105,10 @@ chrome.runtime.onConnect.addListener((port) => {
         // Relais offpage -> onglet(s) concerné(s) : soit un onglet précis (champ tabId), soit tous
         // les onglets abonnés à la conversation concernée (champ conversationId + broadcast: true).
         port.onMessage.addListener((message) => {
+            if (message?.broadcastAll) {
+                for (const chatPort of chatPortsByTabId.values()) chatPort.postMessage(message);
+                return;
+            }
             if (message?.broadcast) {
                 for (const [tabId, chatPort] of chatPortsByTabId) {
                     if (conversationIdByTabId.get(tabId) === message.conversationId) chatPort.postMessage(message);
