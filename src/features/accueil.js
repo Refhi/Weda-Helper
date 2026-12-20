@@ -11,11 +11,15 @@
  * @requires storage.js (getOptionPromise)
  * @requires keyCommands.js (clickCarteVitale)
  * @requires notifications.js (sendWedaNotif)
+ * @requires selfTestsIndicator.js (showSelfTestsIndicator)
  */
 let homePageUrls = [
     '/FolderMedical/FindPatientForm.aspx',
     '/FolderMedical/PatientViewForm.aspx'
 ];
+
+// Pastille verte/rouge des auto-tests du projet (@see tests/selfTests.js, option opt-in), affichée sur les pages d'accueil
+addTweak(homePageUrls, 'selfTestsIndicator', showSelfTestsIndicator);
 
 // Note : La gestion des alertes de dates d'antécédents (preAlertATCD) a été déplacée dans alertesDates.js
 

@@ -17,7 +17,35 @@
 
 ## 📁 Structure du projet
 
-Vérifier les 20 premières lignes de chaque fichier mentionnés dans manifest.json pour une vue à jour du projet.
+```
+manifest.json          Liste (et ordre !) des scripts chargés ; tout fichier ajouté, renommé ou déplacé doit y être mis à jour
+src/background.js     Service worker : charge background/ et tests/ via importScripts
+src/background/       Handlers du service worker (onglets, permissions, offscreen, Heidi, ameli)
+  settings/           Options par défaut (settingsDefinitions.js), raccourcis, dictionnaires par défaut
+src/features/         Une fonctionnalité par page Weda (agenda, courrier, prescription...)
+  fse/                Feuille de soins : fse, fseAutoscor, fseCommon, fseCotationHelper, fseHistory, fseVtt
+  alertes/            Alertes ATCD et alertes de dates
+  consultation/       Page de consultation et piano d'observation
+  pdf/                Imports : PDF Parser, upload, boucle d'import, analyse de biologie, recherche patient
+src/offscreen/        Document offpage qui héberge le moteur du chat IA
+src/ui/               Popup, page d'options, viewer markdown, tooltips
+src/tests/            Auto-tests (voir « Auto-tests » plus bas)
+src/utils/            Utilitaires partagés
+  ai/                 Chat IA, appels au modèle, outils (tool calling)
+  data/               dataScrapper (lecture des données Weda) et dataInserters (écriture)
+  dom/                domHelpers, domObserver (waitForElement...), iframeHelpers
+  options/            storage (getOption), configs, optionUpdater, permissions optionnelles
+  panels/             notifications, hoverInfoPanel (bulles d'info), floatingPanelLayout
+  quickAccess/        Navigation rapide par raccourcis
+FW_scripts/           « Fonctions Weda » injectées dans la page (accès à window.weda)
+lib/                  Dépendances tierces (ne pas modifier)
+resources/            Ressources chargées à l'exécution (base CIM-10)
+docs/, Images/        Documentation et captures
+```
+
+Chaque fichier JS/HTML commence par un en-tête `/** @file ... @description ... */` (et, selon le cas, `@exports` / `@requires`) : lire les ~20 premières lignes d'un fichier suffit à savoir à quoi il sert. Tout nouveau fichier doit en avoir un, et un fichier déplacé doit voir ses références mises à jour.
+
+**Conventions de nommage** : fichiers en camelCase (`domObserver.js`).
 
 ---
 
@@ -111,15 +139,21 @@ addTweak('*', '*AutoSave', function () {
 
 ## 🛠️ Comment ajouter une nouvelle option
 
-### Étape 1 : Ajouter l'option dans `background.js`
+### Étape 1 : Déclarer l'option dans `src/background/settings/settingsDefinitions.js`
+
+L'option est ajoutée dans la catégorie (`advancedDefaultSettings`) qui convient. Elle sert à la fois de valeur par défaut et de définition de la page d'options (générée automatiquement).
 
 ```javascript
-// src/background.js
-const DEFAULT_OPTIONS = {
-  // ... options existantes ...
-  'MonNouvelleOption': true,  // ou false selon le défaut souhaité
-};
+{
+    "name": "MonNouvelleOption",
+    "type": TYPE_BOOL,            // TYPE_BOOL, TYPE_TEXT, TYPE_SMALLTEXT, TYPE_SELECT, TYPE_JSON...
+    "description": "Ce que fait l'option, affiché dans la page d'options.",
+    "longDescription": "Facultatif : détail affiché au survol du point d'exclamation.",
+    "default": true
+}
 ```
+
+Les propriétés `name`, `type`, `description` et `default` sont vérifiées au démarrage par un auto-test (voir plus bas).
 
 ### Étape 2 : Implémenter le tweak dans la feature correspondante
 
@@ -140,9 +174,9 @@ function montreFonctionnalite() {
 }
 ```
 
-### Étape 3 : Ajouter à l'interface options (optionnel)
+### Étape 3 : Interface des options
 
-Modifier `src/ui/options.html` et `src/background/optionsInit.js` pour permettre à l'utilisateur de configurer l'option via la page d'options.
+Rien à faire : `src/ui/options.js` génère la page d'options à partir de `settingsDefinitions.js`.
 
 ### Exemple complet
 
@@ -167,82 +201,72 @@ function afficherBMI() {
 
 ## 📚 Utilitaires essentiels
 
-### 1. **Storage & Options** (`storage.js`)
+Lire l'en-tête (`@exports`) du fichier pour la liste complète.
+
+### 1. **Storage & Options** (`utils/options/storage.js`)
 
 ```javascript
-// Récupérer une option
-getOption('MonOption', function (value) {
-  console.log(value);
-});
+// Récupérer une option (callback)
+getOption('MonOption', function (value) { console.log(value); });
 
-// Récupérer plusieurs options
-getOption(['Opt1', 'Opt2'], function (values) {
-  console.log(values.Opt1, values.Opt2);
-});
+// Plusieurs options à la fois
+getOption(['Opt1', 'Opt2'], function (values) { console.log(values); });
 
-// Sauvegarder une option
-chrome.storage.local.set({ 'MonOption': true });
+// Version Promise
+const valeur = await getOptionPromise('MonOption');
 ```
 
-### 2. **DOM Observer** (`domObserver.js`)
+### 2. **DOM Observer** (`utils/dom/domObserver.js`)
 
 ```javascript
 // Attendre un élément
-waitForElement('#monElement', function (element) {
-  element.addEventListener('click', function () {
-    console.log('Cliqué');
-  });
+waitForElement({
+  selector: '#monElement',
+  callback: function (elements) { elements[0].addEventListener('click', () => console.log('Cliqué')); }
 });
 
 // Attendre que Weda soit chargé
 await waitForWeda({ logWait: 'MonOption' });
 
-// Observer les mutations
-afterMutations('.consultation-container', function (mutations) {
-  console.log('Mutation détectée');
-});
+// Agir une fois les mutations du DOM terminées
+afterMutations({ delay: 100, callback: () => console.log('Mutations terminées') });
 
-// Observer la disparition
-observeDisappearance('#modal', function () {
-  console.log('Modal fermée');
-});
+// Observer la disparition d'un élément
+observeDiseapearance(element, () => console.log('Élément disparu'));
 ```
 
-### 3. **Date/Heure** (`dateTimeHelpers.js`)
+### 3. **Date/Heure** (`utils/dateTimeHelpers.js`)
 
 ```javascript
-// Date du jour au format "JJ/MM/AAAA"
-getCurrentDate();
-
-// Parser une date partielle "0512" → "05/12/2025"
-formatPartialDate('0512');
-
-// Ajouter des jours à une date
-addDaysToDate(new Date(), 7);
+await sleep(500);                 // délai asynchrone
+convertDate('0512');              // date tronquée → date complète au format JJ/MM/AAAA
 ```
 
-### 4. **DOM Helpers** (`domHelpers.js`)
+### 4. **DOM Helpers** (`utils/dom/domHelpers.js`)
 
 ```javascript
-// Cliquer programmatiquement
-clickElement(element);
-
-// Modifier la valeur d'un input
-setInputValue(inputElement, 'nouvelleValeur');
-
-// Trouver les enfants
-findAllChildren(parent, selector);
+// Clic sur un élément que la CSP empêche de cliquer depuis le content script
+clicCSPLockedElement('#monBouton');
+clickElementByOnclick("valeur de l'attribut onclick");
+getConnectedDoctorName();
 ```
 
-### 5. **Données** (`dataScrapper.js`)
+### 5. **Données patient** (`utils/data/`)
 
 ```javascript
-// Extraire les données du dossier patient
-const patientData = scrapPatientData();
-console.log(patientData.nom, patientData.prenom);
+// Lire des données de l'historique patient (mises en cache par patient)
+const data = await recoverData({ categories: ["consultations", "etatCivil"], fullPage: true });
 
-// Insérer des données automatiquement
-insertDataIntoConsultation(data);
+// Écrire dans Weda via un point d'entrée unique
+await insertData('toConsultation', { /* données propres à la cible */ });
+```
+
+### 6. **Interface** (`utils/panels/`)
+
+```javascript
+sendWedaNotif({ message: "Fait !", icon: "home", type: "success" });   // notification Weda
+attachHoverInfo(element, { content: "Texte affiché au survol", placement: "bottom" });  // bulle d'information
+recordMetrics({ clicks: 1, drags: 0, keyStrokes: 0 });                  // clics économisés (statistiques)
 ```
 
 ---
@@ -374,6 +398,24 @@ Fixes #763"
 
 ---
 
+## 🧪 Auto-tests
+
+Les auto-tests vérifient la cohérence du projet à chaque démarrage du service worker, dans `src/tests/`. Leur résultat est stocké dans `chrome.storage.local` (clé `selfTestResults`) et lu par les pages Weda, le service worker n'étant pas une page :
+
+| Fichier | Rôle |
+|---------|------|
+| `loadSelfTests.js` | Point d'entrée unique (une ligne dans l'`importScripts` de `background.js`) : importe le moteur et tous les fichiers de test |
+| `selfTests.js` | Moteur : `registerSelfTest(nom, fonction)` et `runSelfTests()` |
+| `settingsTest.js` | Les paramètres de `settingsDefinitions.js` sont valides (`validateSettings`) |
+| `manifestPathsTest.js` | Les fichiers cités par `manifest.json`, les `importScripts` de `background.js` et de `loadSelfTests.js` et les `<script src>` des pages HTML existent |
+| `selfTestsIndicator.js` | Content script (`showSelfTestsIndicator`) : affiche sur Weda une pastille déplaçable en bas à gauche, **rouge** si un test échoue, **verte** si tout réussit ; le survol liste les tests et leurs erreurs. Appelé par un `addTweak` de `features/accueil.js`, uniquement si l'option `selfTestsIndicator` (désactivée par défaut) est cochée |
+
+Pour ajouter un test : créer un fichier dans `src/tests/`, y appeler `registerSelfTest('Libellé', () => [...erreurs])` (liste vide = test réussi, fonction async possible), puis l'ajouter à l'`importScripts` de `src/tests/loadSelfTests.js`.
+
+**Après tout renommage, déplacement ou ajout de fichier** : recharger l'extension et vérifier (option `selfTestsIndicator` cochée) que la pastille de Weda est verte (et lire `[selfTests]` dans la console du service worker).
+
+---
+
 ## 🐛 Debugging
 
 ### Logs de base
@@ -419,15 +461,17 @@ chrome.storage.local.get(null, (all) => console.log(all));
 
 **Objectif** : Ajouter une option "AfficherDateLastVSM" pour afficher la date du dernier VSM dans les antécédents.
 
-### 1. `background.js`
+### 1. `src/background/settings/settingsDefinitions.js`
 ```javascript
-const DEFAULT_OPTIONS = {
-  // ...
-  'AfficherDateLastVSM': true,
-};
+{
+  "name": "AfficherDateLastVSM",
+  "type": TYPE_BOOL,
+  "description": "Affiche la date du dernier VSM dans les antécédents.",
+  "default": true
+}
 ```
 
-### 2. `src/features/antecedent.js`
+### 2. `src/features/antecedent.js` (ou le fichier de la page concernée)
 ```javascript
 // À la fin du fichier
 addTweak('/FolderAntecedent/Antecedent.aspx', 'AfficherDateLastVSM', function () {
@@ -486,10 +530,10 @@ Avant de toucher du code :
 - [ ] Lire `README.md` pour comprendre les features
 - [ ] Localiser le fichier feature ou util concerné
 - [ ] Vérifier l'URL cible pour le tweak
-- [ ] Vérifier qu'une option existe (ou la créer dans `background.js`)
+- [ ] Vérifier qu'une option existe (ou la créer dans `src/background/settings/settingsDefinitions.js`)
 - [ ] Utiliser `waitForElement()` ou `afterMutations()` si besoin d'attendre le DOM
 - [ ] Préférer les utilitaires existants dans `utils/`
-- [ ] Tester localement avant de soumettre
+- [ ] Tester localement avant de soumettre (pastille d'auto-test verte sur Weda, option `selfTestsIndicator` cochée)
 - [ ] Logs préfixés `[MonFeature]` dans la console
 
 ---
@@ -514,4 +558,4 @@ chrome.storage.local.set({ 'MonOption': false }, () => {
 ```
 
 
-*Dernière mise à jour : 2026-11-18*
+*Dernière mise à jour : 2026-12-20*

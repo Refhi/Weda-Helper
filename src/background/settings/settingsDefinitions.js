@@ -1334,5 +1334,11 @@ var advancedDefaultSettings = [
             "description": "Active le panneau de test de dataInserter.",
             "longDescription": "Affiche un panneau pour tester rapidement l'insertion de documents (consultation, certificat, demande, courrier). Utile pour les développeurs.",
             "default": false
+        }, {
+            "name": "selfTestsIndicator",
+            "type": TYPE_BOOL,
+            "description": "Affiche la pastille des auto-tests.",
+            "longDescription": "Affiche, sur la page d'accueil patient, une pastille verte (tous les auto-tests de l'extension réussis) ou rouge (au moins un échec ; le survol détaille les erreurs). Utile pour les développeurs.",
+            "default": false
         }],
     }];

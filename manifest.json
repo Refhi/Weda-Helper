@@ -44,6 +44,7 @@
         "src/utils/dom/domHelpers.js",
         "src/utils/panels/floatingPanelLayout.js",
         "src/utils/panels/hoverInfoPanel.js",
+        "src/tests/selfTestsIndicator.js",
         "src/utils/panels/notifications.js",
         "src/utils/alertesValidator.js",
         "src/utils/tweaks.js",

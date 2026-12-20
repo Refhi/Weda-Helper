@@ -21,7 +21,8 @@ importScripts(
     'background/heidiContextHandler.js',
     'background/ameliPreventionHandler.js',
     'background/offscreenHandler.js',
-    'utils/metrics.js'
+    'utils/metrics.js',
+    'tests/loadSelfTests.js'
 );
 
 // Métriques IA envoyées par le document offpage (sans accès à chrome.storage)
