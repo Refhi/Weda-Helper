@@ -314,7 +314,8 @@ function injectChatWidgetStyles() {
         #wedaHelper-chat-window.history-open #wedaHelper-chat-patient { display: none; }
         #wedaHelper-chat-history .history-title { padding: 6px 10px; font-weight: bold; background: #f0f0f2; }
         #wedaHelper-chat-history .history-empty { padding: 10px; color: #888; font-style: italic; }
-        #wedaHelper-chat-history .history-row { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-top: 1px solid #eee; }
+        #wedaHelper-chat-history .history-row { cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-top: 1px solid #eee; }
+        #wedaHelper-chat-history .history-row:hover { background: #f0f7f4; }
         #wedaHelper-chat-history .history-row .history-label { flex-grow: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         #wedaHelper-chat-history .history-row .history-date { color: #888; font-size: 11px; white-space: nowrap; }
         #wedaHelper-chat-history .history-row button { cursor: pointer; border: 1px solid #ccc; background: #fafafa; border-radius: 4px; font-size: 11px; padding: 2px 6px; }

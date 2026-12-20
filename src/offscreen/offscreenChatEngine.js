@@ -259,7 +259,7 @@ function broadcastToConversation(conversationId, message) {
  * `executeToolCall` d'openAiClient.
  * @returns {Promise<*>} Le résultat renvoyé par le content script.
  */
-function executeToolCallOnTab(tabId, name, args, requestId, timeoutMs, conversation) {
+function executeToolCallOnTab(tabId, name, args, requestId, timeoutMs, conversation, conversationId) {
     return new Promise((resolve, reject) => {
         const callId = crypto.randomUUID();
         const pending = { tabId, requestId, conversation, resolve, reject, timeoutId: null };
@@ -276,7 +276,7 @@ function executeToolCallOnTab(tabId, name, args, requestId, timeoutMs, conversat
         armTimeout();
         pendingToolCalls.set(callId, pending);
         // patientId : patient auquel l'onglet est rattaché (null s'il ne l'est pas encore), que la page doit confirmer (@see offscreenBridge.js).
-        sendToTab(tabId, { type: 'toolCallRequest', callId, name, args, patientId: conversation.meta.patientId });
+        sendToTab(tabId, { type: 'toolCallRequest', callId, name, args, patientId: conversation.meta.patientId, conversationId, hidden: conversation.meta.hidden });
     });
 }
 
@@ -356,7 +356,12 @@ async function enqueueRequest({ tabId, requestId, conversationId, content, model
 
 /** Informe l'onglet demandeur de l'état de sa requête (état + position dans la file). */
 function notifyJobState(job, type) {
-    sendToTab(job.tabId, { type, requestId: job.requestId, conversationId: job.conversationId, state: job.state, position: jobQueue.indexOf(job) + 1 });
+    const meta = conversations.get(job.conversationId)?.meta;
+    // hidden et patientId : permettent à la page de décider d'afficher l'onglet sans attendre la liste des onglets.
+    sendToTab(job.tabId, {
+        type, requestId: job.requestId, conversationId: job.conversationId, state: job.state, position: jobQueue.indexOf(job) + 1,
+        hidden: !!meta?.hidden, patientId: meta?.patientId ?? null
+    });
 }
 
 /**
@@ -478,7 +483,7 @@ async function runJob(job) {
             tools: await listerDefinitionsOutils(),
             chaineInitiale: job.chaine,
             signal: controller.signal,
-            executeToolCall: (name, args) => executeToolCallOnTab(tabId, name, args, requestId, toolCallTimeoutMs, conversation),
+            executeToolCall: (name, args) => executeToolCallOnTab(tabId, name, args, requestId, toolCallTimeoutMs, conversation, conversationId),
             onChunk: (chunk) => {
                 job.touch();
                 if (chunk.contentDelta) {

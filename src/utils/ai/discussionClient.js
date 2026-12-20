@@ -414,7 +414,10 @@ async function addAIChatClient() {
     let pendingNewTab = null;
 
     const findTab = (id) => conversationList.find(c => c.id === id);
-    const visibleOpenTabs = () => conversationList.filter(c => !c.closed && !isForeignTab(c));
+    // Onglet de demande du code archivé d'office après son succès : s'il est affiché, il y reste (et reste dans la barre) jusqu'à
+    // ce qu'on en change, pour qu'on ait le temps de voir le résultat.
+    const isAutoArchivedAndShown = (c) => c.id === chatConversationId && c.closed && c.kind === 'job' && c.lastStatus === 'success';
+    const visibleOpenTabs = () => conversationList.filter(c => (!c.closed || isAutoArchivedAndShown(c)) && !isForeignTab(c));
     const isReadOnlyView = () => { const tab = findTab(chatConversationId); return !!tab && isForeignTab(tab); };
 
     // L'historique se comporte comme un onglet : ouvert, il remplace l'affichage de la conversation (barre de saisie comprise)
@@ -613,9 +616,10 @@ async function addAIChatClient() {
     }
 
     /** Ajoute une ligne (onglet, date, boutons) à l'historique. */
-    function appendHistoryRow(tab, buttons) {
+    function appendHistoryRow(tab, onOpen, buttons) {
         const row = document.createElement('div');
         row.className = 'history-row';
+        row.addEventListener('click', onOpen); // un clic sur la ligne ouvre l'onglet
         const label = document.createElement('span');
         label.className = 'history-label';
         // Titre : nom du patient (sans sa date de naissance) quand l'onglet en a un, puis intitulé de l'onglet.
@@ -635,7 +639,7 @@ async function addAIChatClient() {
             button.type = 'button';
             button.textContent = text;
             if (title) button.title = title;
-            button.addEventListener('click', onClick);
+            button.addEventListener('click', (event) => { event.stopPropagation(); onClick(); });
             row.appendChild(button);
         }
         chatHistoryPanel.appendChild(row);
@@ -661,8 +665,7 @@ async function addAIChatClient() {
         const closed = conversationList.filter(c => c.closed && !isForeignTab(c)).sort((a, b) => b.updatedAt - a.updatedAt);
         if (!closed.length) appendHistoryHeading('Aucun onglet fermé.', 'history-empty');
         for (const tab of closed) {
-            appendHistoryRow(tab, [
-                { text: 'Ouvrir', onClick: () => reopenTab(tab.id) },
+            appendHistoryRow(tab, () => reopenTab(tab.id), [
                 { text: '🗑', title: 'Supprimer définitivement', onClick: () => removeTab(tab.id) }
             ]);
         }
@@ -680,8 +683,7 @@ async function addAIChatClient() {
             return;
         }
         for (const tab of foreign) {
-            appendHistoryRow(tab, [
-                { text: 'Consulter', title: 'Lecture seule', onClick: () => viewForeignTab(tab.id) },
+            appendHistoryRow(tab, () => viewForeignTab(tab.id), [
                 { text: '🗑', title: 'Supprimer définitivement', onClick: () => removeTab(tab.id) }
             ]);
         }
@@ -695,7 +697,7 @@ async function addAIChatClient() {
         // Onglet à quitter : aucun encore affiché (premier chargement), ou onglet connu fermé/supprimé depuis une autre page
         // (un onglet tout juste créé n'est pas encore dans la liste : sa création est en cours côté moteur).
         const mustLeave = chatConversationId === null
-            || (knownTabIds.has(chatConversationId) && (!current || current.closed));
+            || (knownTabIds.has(chatConversationId) && (!current || (current.closed && !isAutoArchivedAndShown(current))));
         knownTabIds = new Set(conversationList.map(c => c.id));
         if (mustLeave) chooseDefaultTab(chatConversationId);
         else renderTabs();
@@ -1240,7 +1242,33 @@ async function addAIChatClient() {
         scrollChatToBottom();
     }
 
+    /**
+     * Affiche l'onglet qui travaille (démarrage de sa demande, appel d'outil), sauf tâche de fond masquée ou onglet rattaché à un
+     * autre patient que celui de la page. Décidé sur le message lui-même, sans dépendre de la liste des onglets, qui peut ne pas
+     * encore contenir un onglet tout juste créé.
+     */
+    function followWorkingTab({ conversationId, hidden, patientId }) {
+        const urlPatientId = getCurrentPatientId();
+        const foreign = !!urlPatientId && !!patientId && String(patientId) !== String(urlPatientId);
+        if (!conversationId || hidden || foreign) return;
+        if (conversationId !== chatConversationId) showConversation(conversationId);
+        else if (historyOpen) { setHistoryOpen(false); renderTabs(); }
+    }
+
     function handleOffscreenMessage(message) {
+        // Un outil s'exécute pour un onglet : l'affichage bascule sur cet onglet, pour suivre ce qu'il fait (sauf onglet
+        // d'un autre patient, jamais affiché ici).
+        // La décision se prend sur la demande elle-même (onglet masqué ou patient rattaché), sans dépendre de la liste des onglets
+        // qui peut ne pas encore contenir un onglet tout juste créé.
+        if (message.type === 'toolCallRequest') {
+            followWorkingTab(message);
+            return;
+        }
+        // Une demande du code démarre dans son onglet : l'affichage le suit (les messages saisis démarrent dans l'onglet déjà affiché).
+        if (message.type === 'requestStarted') {
+            if (message.conversationId?.startsWith('job:')) followWorkingTab(message);
+            return;
+        }
         if (message.type === 'conversationPreview') {
             previewCache.set(message.conversationId, { text: formatTimelinePreview(message.timeline), at: Date.now() });
             return;
