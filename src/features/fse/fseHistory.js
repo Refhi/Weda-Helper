@@ -2,7 +2,7 @@
  * @file fseHistory.js
  * @description Affichage de l'historique des facturations dans la page FSE.
  * Récupère l'historique via recoverData() (dataScrapper.js), filtre les recettes de
- * l'utilisateur connecté et les affiche dans un panneau fixe de l'interface.
+ * l'utilisateur connecté et les affiche dans une fenêtre flottante.
  * Expose getHiddenBillingData(), utilisée par fseCotationHelper.js.
  *
  * @requires tweaks.js (addTweak)
@@ -10,6 +10,7 @@
  * @requires dataScrapper.js (recoverData)
  * @requires dataInserter.js (insertData), dataInserterFseVtt.js (cible toFseVttCotations, sur /vtt/fse.aspx uniquement)
  * @requires notifications.js (sendWedaNotif)
+ * @requires floatingPanelLayout.js (createFloatingWindow)
  */
 
 // Cache partagé
@@ -136,7 +137,7 @@ function addShowBillingHistoryButton() {
 }
 
 /**
- * Récupère l'historique des facturations et l'affiche dans un panneau fixe de l'interface.
+ * Récupère l'historique des facturations et l'affiche dans une fenêtre flottante.
  */
 async function displayBillingHistory() {
     const loggedInUser = getConnectedDoctorName();
@@ -200,7 +201,13 @@ function trimOldBillingData(billingData, olderThanYears) {
 }
 
 async function showBillingData(billingData, billingDataFiltered) {
-    const billingDataContainer = createBillingDataContainer();
+    // Fenêtre flottante standard : déplaçable, redimensionnable, position et taille mémorisées
+    const { content: billingDataContainer, titleEl } = await createFloatingWindow({
+        id: 'WedaHelperBillingHistory',
+        title: 'Historique des facturations',
+        defaultPosition: { right: 20, top: 40 },
+        minWidth: 260
+    });
 
     const toggleButton = document.createElement('button');
     toggleButton.textContent = 'Afficher toutes les données';
@@ -219,13 +226,8 @@ async function showBillingData(billingData, billingDataFiltered) {
     infoIcon.style.cursor = 'pointer';
     infoIcon.title = "Historique des facturations affiché via Weda-Helper. Si non désiré ou s'il gène l'affichage sur un écran en 4:3, vous pouvez le désactiver dans les options";
 
-    const title = document.createElement('h3');
-    title.textContent = 'Historique des facturations';
-    title.appendChild(infoIcon);
-
-    billingDataContainer.appendChild(title);
+    titleEl.appendChild(infoIcon);
     billingDataContainer.appendChild(toggleButton);
-    document.body.appendChild(billingDataContainer);
 
     // Create a hidden div to store the billingData
     const hiddenBillingData = document.createElement('div');
@@ -298,13 +300,4 @@ async function filterBillingData(billingData) {
     }
 
     return billingData.filter(checkIfCotationOk);
-}
-
-function createBillingDataContainer() {
-    const container = document.createElement('div');
-    container.style = 'position: fixed; top: 40px; right: 20px; padding: 10px; border: 1px solid #ccc; border-radius: 5px; width: 300px; height: auto;';
-    container.style.maxHeight = '80vh'; // Limite la hauteur à 80% de la hauteur de la fenêtre
-    container.style.overflowY = 'auto'; // Active le défilement vertical si nécessaire
-    container.style.width = 'auto';
-    return container;
 }

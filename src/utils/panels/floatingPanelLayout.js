@@ -317,12 +317,24 @@ function attachFloatingPanel(element, {
     };
     window.addEventListener('resize', onViewportResize);
 
+    // Une fenêtre ancrée en bas/droite grandit vers le haut quand son contenu s'agrandit : sa barre de titre pourrait alors
+    // sortir de l'écran. À chaque changement de taille, on la recale (setPosition borne la position pour que tout reste dans
+    // le viewport). Les fenêtres ancrées en haut (top défini, voir createFloatingWindow) grandissent vers le bas : rien à faire.
+    const sizeObserver = new ResizeObserver(() => {
+        if (!element.getClientRects().length || !element.style.right || !element.style.bottom) return;
+        if (element.style.top && element.style.top !== 'auto') return;
+        const { right, bottom } = getGeometry();
+        setPosition(right, bottom);
+    });
+    sizeObserver.observe(element);
+
     return {
         applyGeometry,
         getGeometry,
         destroy: () => {
             dragCleanup();
             resizeCleanup();
+            sizeObserver.disconnect();
             window.removeEventListener('resize', onViewportResize);
         }
     };
@@ -423,7 +435,8 @@ function toCssSize(value) {
  * @param {boolean} [options.resizable=true]
  * @param {number} [options.minWidth=220]
  * @param {number} [options.minHeight=120]
- * @param {{right:number,bottom:number}} [options.defaultPosition] - Position par défaut (distance depuis bas/droite) quand rien n'est mémorisé.
+ * @param {{right:number,bottom?:number,top?:number}} [options.defaultPosition] - Position par défaut (distance depuis droite, et depuis bas ou, si `top` est fourni, depuis le haut) quand rien n'est mémorisé.
+ *   Ancrée en haut, la fenêtre grandit vers le bas avec son contenu ; ancrée en bas, elle est recalée pour que sa barre de titre reste visible.
  * @param {{width:number|string,height:number|string}} [options.defaultSize] - Taille par défaut (nombre en px ou valeur CSS) ; sinon la fenêtre s'adapte à son contenu.
  * @param {object|null} [options.geometry] - Géométrie imposée à l'ouverture (@see attachPersistentFloatingPanel), à la place de celle mémorisée.
  * @param {number} [options.zIndex=10000]
@@ -455,7 +468,10 @@ async function createFloatingWindow({
     element.id = id;
     if (className) element.className = className;
     Object.assign(element.style, {
-        position: 'fixed', right: `${defaultPosition.right}px`, bottom: `${defaultPosition.bottom}px`,
+        position: 'fixed', right: `${defaultPosition.right}px`,
+        ...(defaultPosition.top !== undefined
+            ? { top: `${defaultPosition.top}px`, bottom: 'auto' }
+            : { bottom: `${defaultPosition.bottom}px` }),
         boxSizing: 'border-box', zIndex: String(zIndex), display: 'flex', flexDirection: 'column',
         maxWidth: '100vw', maxHeight: '90vh', background: '#fff', border: '1px solid #888', borderRadius: '4px',
         font: '12px sans-serif', boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
