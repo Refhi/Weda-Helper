@@ -7,7 +7,7 @@
  * @exports addTweak - Enregistre un tweak conditionnel
  * 
  * @requires storage.js (getOption)
- * @requires dom-oberver.js (waitForWeda)
+ * @requires domObserver.js (waitForWeda)
  * @requires configs.js (baseUrl)
  */
 

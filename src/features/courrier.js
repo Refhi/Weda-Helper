@@ -6,7 +6,7 @@
  * - Coche automatique comme destinataire principal
  * 
  * @requires tweaks.js (addTweak)
- * @requires dom-oberver.js (waitForElement)
+ * @requires domObserver.js (waitForElement)
  * @requires metrics.js (recordMetrics)
  */
 

@@ -1,9 +1,9 @@
 /**
- * @file fse_history.js
+ * @file fseHistory.js
  * @description Affichage de l'historique des facturations dans la page FSE.
  * Récupère l'historique via recoverData() (dataScrapper.js), filtre les recettes de
  * l'utilisateur connecté et les affiche dans un panneau fixe de l'interface.
- * Expose getHiddenBillingData(), utilisée par fse_cotation_helper.js.
+ * Expose getHiddenBillingData(), utilisée par fseCotationHelper.js.
  *
  * @requires tweaks.js (addTweak)
  * @requires storage.js (getOptionPromise)
@@ -138,7 +138,7 @@ function addShowBillingHistoryButton() {
  */
 async function displayBillingHistory() {
     const loggedInUser = getConnectedDoctorName();
-    console.log('[fse_history] utilisateur connecté :', loggedInUser);
+    console.log('[fseHistory] utilisateur connecté :', loggedInUser);
 
     const data = await getRecoverData();
 
@@ -161,7 +161,7 @@ async function displayBillingHistory() {
  * @returns {Array<Object>} - Tableau d'objets de facturation avec Date, Actes, Montant
  */
 function extractBillingData(data, loggedInUser) {
-    console.log('[fse_history] données de recettes récupérées :', data, loggedInUser);
+    console.log('[fseHistory] données de recettes récupérées :', data, loggedInUser);
     const days = data?.consultations || [];
     const nom = loggedInUser.trim();
     const billingData = [];

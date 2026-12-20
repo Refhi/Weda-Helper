@@ -5,7 +5,7 @@
  * - Clic droit sur un RDV pour ouvrir directement le dossier patient
  * 
  * @requires tweaks.js (addTweak)
- * @requires dom-oberver.js (waitForElement)
+ * @requires domObserver.js (waitForElement)
  * @requires metrics.js (recordMetrics)
  */
 

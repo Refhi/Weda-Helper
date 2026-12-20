@@ -1,12 +1,12 @@
 /**
- * @file fse_vtt.js
+ * @file fseVtt.js
  * @description Fonctionnalités pour la nouvelle page de facturation /vtt/fse.aspx.
  * Code repris à l'identique de fse.js (ancienne page /vitalzen/fse.aspx) :
  * - Raccourcis n/o (accident causé par un tiers, ALD...) et t/c/Entrée
  * - Cotations par défaut
  * - Envoi du montant au TPE
  *
- * @requires fse_common.js (patientAgeInFSE, estMTdeclareOuReferent, tpesender)
+ * @requires fseCommon.js (patientAgeInFSE, estMTdeclareOuReferent, tpesender)
  */
 
 const vttFseUrl = '/vtt/fse.aspx';
@@ -363,7 +363,7 @@ addTweak(vttFseUrl, 'TweakFSECreation', function tweakFSEVariantButtonsVtt() {
         // Ouvre la définition d'un bénéficiaire via l'icône "Empreintes cartes Vitale"
         const fingerprint = document.querySelector('vtt-empreintes-icon a');
         if (!fingerprint) {
-            console.warn('[fse_vtt] icône empreintes introuvable');
+            console.warn('[fseVtt] icône empreintes introuvable');
             return;
         }
         fingerprint.click();

@@ -11,15 +11,15 @@
  * - Envoi automatique du montant au TPE
  * - Utilitaires FSE partagés : patientAgeInFSE, estMTdeclareOuReferent
  *
- * L'aide à la cotation a été déplacée dans fse_cotation_helper.js.
- * L'historique des facturations a été déplacé dans fse_history.js.
+ * L'aide à la cotation a été déplacée dans fseCotationHelper.js.
+ * L'historique des facturations a été déplacé dans fseHistory.js.
  *
  * @requires tweaks.js (addTweak)
  * @requires storage.js (getOptionPromise)
  * @requires companionLink.js (sendtpeinstruction)
  * @requires notifications.js (sendWedaNotif, sendWedaNotifAllTabs)
  * @requires metrics.js (recordMetrics)
- * @requires dom-helpers.js (getConnectedDoctorName)
+ * @requires domHelpers.js (getConnectedDoctorName)
  */
 
 let fseUrl = '/vitalzen/fse.aspx';
@@ -679,7 +679,7 @@ addTweak('/vitalzen/fse.aspx', 'autoValidateSCOR', function () {
  * -------------------------------------------------------------
  */
 
-// patientAgeInFSE, patientAgeInDaysAndMonthsInFSE, estMTdeclareOuReferent et tpesender sont dans fse_common.js
+// patientAgeInFSE, patientAgeInDaysAndMonthsInFSE, estMTdeclareOuReferent et tpesender sont dans fseCommon.js
 
 /**
  * Vérifie et sélectionne automatiquement le patient correspondant dans le widget de lecture CV.

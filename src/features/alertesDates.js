@@ -7,8 +7,8 @@
  * 
  * @requires tweaks.js (addTweak)
  * @requires storage.js (getOption)
- * @requires dom-oberver.js (waitForElement)
- * @requires date-time-helpers.js (fonctions de calcul de dates)
+ * @requires domObserver.js (waitForElement)
+ * @requires dateTimeHelpers.js (fonctions de calcul de dates)
  */
 
 // ============================================================================

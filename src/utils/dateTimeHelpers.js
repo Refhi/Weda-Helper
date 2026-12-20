@@ -1,5 +1,5 @@
 /**
- * @file date-time-helpers.js
+ * @file dateTimeHelpers.js
  * @description Utilitaires pour la manipulation et conversion de dates et temps.
  * Fournit des fonctions pour convertir des dates tronquées, gérer les délais,
  * et enregistrer des timestamps pour diverses opérations (impression, etc.).

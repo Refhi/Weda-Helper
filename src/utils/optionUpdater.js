@@ -1,5 +1,5 @@
 /**
- * @file option-updater.js
+ * @file optionUpdater.js
  * @description Système de mise à jour automatique des options utilisateur.
  * Permet d'ajouter ou de modifier automatiquement des valeurs d'options
  * pour les utilisateurs existants, avec gestion de dates limites et tracking.

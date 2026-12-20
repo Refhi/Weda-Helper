@@ -11,7 +11,7 @@
  * 
  * @requires tweaks.js (addTweak)
  * @requires storage.js (getOption)
- * @requires dom-oberver.js (waitForElement, afterMutations)
+ * @requires domObserver.js (waitForElement, afterMutations)
  * @requires metrics.js (recordMetrics)
  */
 

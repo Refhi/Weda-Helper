@@ -8,7 +8,7 @@
  * @exports getOptionPromise - Récupère une option via Promise
  * @exports getDefaultOption - Récupère la valeur par défaut d'une option
  * 
- * @requires dom-oberver.js (waitForWeda)
+ * @requires domObserver.js (waitForWeda)
  * @requires configs.js (WedaOverloadOptions)
  * @requires background.js (defaultSettings, advancedDefaultSettings)
  */

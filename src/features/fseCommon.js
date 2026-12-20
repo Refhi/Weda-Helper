@@ -1,5 +1,5 @@
 /**
- * @file fse_common.js
+ * @file fseCommon.js
  * @description Utilitaires partagés par les pages de facturation (/vitalzen/fse.aspx et /vtt/fse.aspx) :
  * patientAgeInFSE, patientAgeInDaysAndMonthsInFSE, estMTdeclareOuReferent, tpesender.
  *

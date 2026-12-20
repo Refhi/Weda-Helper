@@ -184,7 +184,7 @@ getOption(['Opt1', 'Opt2'], function (values) {
 chrome.storage.local.set({ 'MonOption': true });
 ```
 
-### 2. **DOM Observer** (`dom-oberver.js`)
+### 2. **DOM Observer** (`domObserver.js`)
 
 ```javascript
 // Attendre un élément
@@ -208,7 +208,7 @@ observeDisappearance('#modal', function () {
 });
 ```
 
-### 3. **Date/Heure** (`date-time-helpers.js`)
+### 3. **Date/Heure** (`dateTimeHelpers.js`)
 
 ```javascript
 // Date du jour au format "JJ/MM/AAAA"
@@ -221,7 +221,7 @@ formatPartialDate('0512');
 addDaysToDate(new Date(), 7);
 ```
 
-### 4. **DOM Helpers** (`dom-helpers.js`)
+### 4. **DOM Helpers** (`domHelpers.js`)
 
 ```javascript
 // Cliquer programmatiquement

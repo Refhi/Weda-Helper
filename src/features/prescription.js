@@ -13,7 +13,7 @@
  * 
  * @requires tweaks.js (addTweak)
  * @requires storage.js (getOption)
- * @requires dom-helpers.js (clickElementByOnclick)
+ * @requires domHelpers.js (clickElementByOnclick)
  * @requires metrics.js (recordMetrics)
  */
 

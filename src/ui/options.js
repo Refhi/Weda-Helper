@@ -10,7 +10,7 @@
  *   - options-import-export.js : Import/export JSON
  *   - options-search.js : Fonctionnalité de recherche
  *   - options-init.js : Initialisation et événements
- *   Les charger dynamiquement comme alertes-validator.js et alert-editor-modal.js
+ *   Les charger dynamiquement comme alertesValidator.js et alertEditorModal.js
  * 
  * @exports traverseOptions - Parcourt les options récursivement
  * @exports generateOptionsPage - Génère l'interface des options
@@ -19,13 +19,13 @@
  * 
  * @requires storage.js (getOption)
  * @requires background.js (advancedDefaultSettings, defaultShortcuts)
- * @requires alertes-validator.js (validateProperty, validateAlertes, getAlerteSchema)
+ * @requires alertesValidator.js (validateProperty, validateAlertes, getAlerteSchema)
  */
 
 // Charger le validateur d'alertes dynamiquement
 (function loadValidator() {
   const script = document.createElement('script');
-  script.src = '../utils/alertes-validator.js';
+  script.src = '../utils/alertesValidator.js';
   script.onerror = () => console.error('❌ Erreur de chargement du validateur d\'alertes');
   document.head.appendChild(script);
 })();
@@ -33,7 +33,7 @@
 // Charger l'éditeur modal d'alertes dynamiquement
 (function loadAlertEditor() {
   const script = document.createElement('script');
-  script.src = 'alert-editor-modal.js';
+  script.src = 'alertEditorModal.js';
   script.onerror = () => console.error('❌ Erreur de chargement de l\'éditeur d\'alertes');
   document.head.appendChild(script);
 })();
@@ -58,10 +58,10 @@ function formatJsonPretty(jsonString) {
 
 /**
  * Note: Les fonctions de validation des alertes (validateProperty, validateAlertes)
- * sont maintenant dans src/utils/alertes-validator.js pour être partagées
+ * sont maintenant dans src/utils/alertesValidator.js pour être partagées
  * entre options.js et alertesAtcd.js
  * 
- * La fonction openAlertEditorModal() est dans alert-editor-modal.js
+ * La fonction openAlertEditorModal() est dans alertEditorModal.js
  * et sera appelée automatiquement par le bouton "✏️ Assistant"
  */
 

@@ -1,5 +1,5 @@
 /**
- * @file alertes-validator.js
+ * @file alertesValidator.js
  * @description Fonctions de validation des alertes personnalisées
  * Utilisé à la fois dans options.js et alertesAtcd.js pour une validation cohérente
  * 

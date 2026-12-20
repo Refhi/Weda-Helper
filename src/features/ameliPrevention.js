@@ -8,7 +8,7 @@
  * le retirer), "onDemand" (récupération au clic sur ↻) et "auto" (à l'ouverture du dossier).
  *
  * @requires tweaks.js (addTweak)
- * @requires dom-oberver.js (waitForElement)
+ * @requires domObserver.js (waitForElement)
  * @requires patientLink.js (getCurrentPatientId, getPatientInfo)
  * @requires hoverInfoPanel.js (attachHoverInfo)
  */

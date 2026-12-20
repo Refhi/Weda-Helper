@@ -1,8 +1,8 @@
 /**
- * @file alert-editor-modal.js
+ * @file alertEditorModal.js
  * @description Interface modale pour éditer les alertes personnalisées de manière guidée
  * 
- * @requires alertes-validator.js (pour la validation)
+ * @requires alertesValidator.js (pour la validation)
  * @requires chrome.storage.local (pour récupérer alerteSchema)
  */
 

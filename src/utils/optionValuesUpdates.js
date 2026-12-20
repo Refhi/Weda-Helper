@@ -4,7 +4,7 @@
  * Ce fichier contient les appels à autoAddToOption pour mettre à jour
  * les options des utilisateurs existants lors des nouvelles versions.
  * 
- * @requires option-updater.js (autoAddToOption)
+ * @requires optionUpdater.js (autoAddToOption)
  * 
  * @example
  * // Ajouter des cotations lors d'une mise à jour

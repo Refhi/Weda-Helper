@@ -9,7 +9,7 @@
  * L'éditeur est la seule source de vérité : l'utilisateur peut retoucher le texte, ajouter ses propres lignes
  * ou en supprimer sans perturber le piano, qui ne touche qu'aux lignes qu'il a lui-même créées.
  *
- * @requires tweaks.js (addTweak), dom-oberver.js (waitForElement), storage.js (getOptionPromise)
+ * @requires tweaks.js (addTweak), domObserver.js (waitForElement), storage.js (getOptionPromise)
  * @requires consultation.js (getEditorIframeNumber), floatingPanelLayout.js (createFloatingWindow, closeFloatingWindow)
  * @requires hoverInfoPanel.js (attachHoverInfo)
  */

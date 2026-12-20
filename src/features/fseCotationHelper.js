@@ -1,5 +1,5 @@
 /**
- * @file fse_cotation_helper.js
+ * @file fseCotationHelper.js
  * @description Aide à la cotation dans la page FSE.
  * Analyse le contexte clinique (âge du patient, situation MT, cotations en cours,
  * historique de facturation) et propose des suggestions de cotations via notifications.
@@ -7,9 +7,9 @@
  * @requires tweaks.js (addTweak)
  * @requires storage.js (getOptionPromise)
  * @requires notifications.js (sendWedaNotif)
- * @requires fse_common.js (patientAgeInFSE, patientAgeInDaysAndMonthsInFSE, estMTdeclareOuReferent)
- * @requires fse_history.js (getHiddenBillingData)
- * @requires dom-helpers.js (getConnectedDoctorName)
+ * @requires fseCommon.js (patientAgeInFSE, patientAgeInDaysAndMonthsInFSE, estMTdeclareOuReferent)
+ * @requires fseHistory.js (getHiddenBillingData)
+ * @requires domHelpers.js (getConnectedDoctorName)
  */
 
 addTweak(['/vitalzen/fse.aspx', '/vtt/fse.aspx'], 'cotationHelper2', function () {

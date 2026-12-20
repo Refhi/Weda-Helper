@@ -1,6 +1,6 @@
 
 /**
- * @file dom-oberver.js
+ * @file domObserver.js
  * @description Observateurs et utilitaires pour la manipulation et l'observation du DOM.
  * Fournit des fonctions pour attendre l'apparition d'éléments, observer les mutations du DOM,
  * et gérer les états de chargement des pages.

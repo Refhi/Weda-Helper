@@ -12,7 +12,7 @@
  * 
  * @requires storage.js (getOption)
  * @requires metrics.js (recordMetrics)
- * @requires dom-oberver.js (waitForElement)
+ * @requires domObserver.js (waitForElement)
  * 
  * @typedef {Object} KeyCommand
  * @property {Function} action - La fonction exécutée lorsque la commande clé est activée.

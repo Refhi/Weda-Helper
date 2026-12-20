@@ -33,7 +33,7 @@ const DATA_SCRAPPER_CATEGORIES = [
 let _cim10IndexPromise = null;
 
 /**
- * ressources/cim10.parquet : base CIM-10 FR PMSI (~19 075 lignes, dont ~18 778 codes exploitables de type "category" ;
+ * resources/cim10.parquet : base CIM-10 FR PMSI (~19 075 lignes, dont ~18 778 codes exploitables de type "category" ;
  * les ~297 lignes restantes sont des regroupements "chapter"/"block" non assignables à un patient).
  * Colonnes disponibles (seules "code", "label", "type" et "synonymes" sont chargées ici) :
  *   - code (string)              ex. "A00.0"
@@ -47,7 +47,7 @@ async function chargerIndexCim10() {
     if (!_cim10IndexPromise) {
         _cim10IndexPromise = (async () => {
             const { parquetReadObjects } = await import(chrome.runtime.getURL('lib/hyparquet/index.js'));
-            const file = await fetch(chrome.runtime.getURL('ressources/cim10.parquet')).then(r => r.arrayBuffer());
+            const file = await fetch(chrome.runtime.getURL('resources/cim10.parquet')).then(r => r.arrayBuffer());
             const rows = await parquetReadObjects({ file, columns: ['code', 'label', 'type', 'synonymes'] });
             // Seuls les codes "category" sont de véritables diagnostics assignables (chapter/block sont des regroupements).
             const codes = rows.filter(r => r.type === 'category');

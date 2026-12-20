@@ -11,7 +11,7 @@
  * @requires storage.js (getOption)
  * @requires companionLink.js (sendToCompanion)
  * @requires notifications.js (sendWedaNotif)
- * @requires date-time-helpers.js (setLastPrintDate, sleep)
+ * @requires dateTimeHelpers.js (setLastPrintDate, sleep)
  * @requires optionalPermissions.js (handleTabsFeature)
  * 
  * @typedef {Object} PrintOptions

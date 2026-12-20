@@ -3,7 +3,7 @@
  * @description Tweaks spécifiques à la page FormulaireForm.aspx.
  *
  * @requires tweaks.js (addTweak)
- * @requires dom-oberver.js (waitForElement)
+ * @requires domObserver.js (waitForElement)
  */
 
 // Inhibe l'événement 'input' sur les champs ForText* (id^="ForText", class="entry")

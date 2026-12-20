@@ -8,7 +8,7 @@
  * 
  * @requires tweaks.js (addTweak)
  * @requires storage.js (getOption)
- * @requires dom-oberver.js (waitForElement)
+ * @requires domObserver.js (waitForElement)
  */
 
 // Page Messagerie sécurisée

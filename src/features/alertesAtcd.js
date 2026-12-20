@@ -9,7 +9,7 @@
  * 
  * @requires tweaks.js (addTweak)
  * @requires storage.js (getOption)
- * @requires dom-oberver.js (waitForElement)
+ * @requires domObserver.js (waitForElement)
  */
 
 // Fichier contenant les paramètres d'alerte, initialement pour les ETP.
@@ -150,7 +150,7 @@ const alertesAtcdGlobal = {
 
 /**
  * Vérifie la structure des alertes et affiche des avertissements en console en cas de problème
- * Utilise le validateur mutualisé depuis alertes-validator.js
+ * Utilise le validateur mutualisé depuis alertesValidator.js
  * @param {Object} alertes - L'objet alertesAtcd à valider
  * @returns {Promise<void>}
  */

@@ -1,5 +1,5 @@
 /**
- * @file dom-helpers.js
+ * @file domHelpers.js
  * @description Fonctions d'aide pour la manipulation DOM et contournement CSP.
  * Fournit des utilitaires pour cliquer sur des éléments protégés par CSP
  * en passant par des scripts injectés dans le contexte de la page.
