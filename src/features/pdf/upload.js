@@ -9,8 +9,6 @@
  * @requires tweaks.js (addTweak)
  * @requires companionLink.js (sendToCompanion)
  */
-
-// Fonctions permettant l'upload automatique d'un fichier transmis par le Companion
 addTweak('/FolderMedical/PopUpUploader.aspx', '*hotkeyUpload', function () {
     chrome.storage.local.get('automaticUpload', function (result) { //On vérifie que le flag automaticUpload est bien présent
         if (result.automaticUpload == true) {

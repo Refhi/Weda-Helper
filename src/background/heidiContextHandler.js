@@ -1,4 +1,7 @@
-// Lecture ponctuelle du DOM Heidi : aucune API privée, aucun stockage du contenu médical.
+/**
+ * @file heidiContextHandler.js
+ * @description Lecture ponctuelle du contenu de la page Heidi (scribe) ouverte dans un onglet, pour le fournir à l'assistant IA. Aucune API privée, aucun stockage du contenu médical.
+ */
 const HEIDI_CONTEXT_ORIGIN = "https://scribe.heidihealth.com/*";
 const heidiContextReads = new Set();
 

@@ -1,3 +1,7 @@
+/**
+ * @file clickElement.js
+ * @description Fonction Weda (FW) injectée dans la page : clique sur un élément du DOM, éventuellement situé dans une iframe, dans le contexte de la page (contourne la CSP).
+ */
 console.log("[clickElement.js]");
 
 

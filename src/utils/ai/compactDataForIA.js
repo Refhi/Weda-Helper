@@ -1,5 +1,6 @@
 /**
- * Stratégie de minimisation des tokens envoyés au modèle lors d'un tool call.
+ * @file compactDataForIA.js
+ * @description Stratégie de minimisation des tokens envoyés au modèle lors d'un tool call.
  * Appliquée uniquement sur le résultat renvoyé au modèle, jamais en amont : le dataScrapper et son
  * cache conservent les données complètes. Les fonctions ne mutent pas leur entrée (partagée avec le cache).
  *

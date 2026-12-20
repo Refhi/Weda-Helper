@@ -1,5 +1,6 @@
 /**
- * Cette partie du data inserter permet de créer/modifier/supprimer des antécédents
+ * @file dataInserterATCD.js
+ * @description Cette partie du data inserter permet de créer/modifier/supprimer des antécédents
  * elle prend pour entrée un json structuré pouvant être libre ou en CIM-10
  * 
  * Elle gère les antécédents en saisie libre, ou en CIM-10.

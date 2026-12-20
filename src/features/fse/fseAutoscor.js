@@ -1,7 +1,6 @@
 /**
- * --------------------------------------------------------------
- * Gestion du SCOR automatique
- * --------------------------------------------------------------
+ * @file fseAutoscor.js
+ * @description Sélection automatique du type SCOR (dégradée) sur la page vitalzen/gestion.aspx.
  */
 addTweak('/vitalzen/gestion.aspx', 'TweakSCORDegradee', function () {
     waitForElement({

@@ -14,7 +14,6 @@
  * @requires metrics.js (recordMetrics)
  * @requires configs.js (baseUrl)
  */
-
 // [Page de Consultation]
 // addTabsToIframe est appelé depuis keyCommands.js au moment où on injecte les raccourcis clavier via addShortcutsToIframe
 

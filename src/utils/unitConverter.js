@@ -1,5 +1,6 @@
 /**
- * Dans certaines zones de Weda, existent des tableaux .hprimgrid qui contiennent
+ * @file unitConverter.js
+ * @description Dans certaines zones de Weda, existent des tableaux .hprimgrid qui contiennent
  * des résultats d'examen dans des unités parfois inadaptées aux usages du praticien
  * Les principales problématiques concernent le cholestérol
  * 

@@ -1,8 +1,8 @@
 /**
- * Retourne la configuration du Quick Access
+ * @file quickAccessConfig.js
+ * @description Retourne la configuration du Quick Access
  * hélas très granulaire et spécifique à chaque élément, pour
  * que les cibles soient réellement pertinentes
- * @returns 
  */
 
 

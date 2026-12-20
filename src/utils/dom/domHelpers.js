@@ -11,10 +11,6 @@
  * 
  * @requires metrics.js (recordMetrics)
  */
-
-// Clic sur certains éléments où le CSP bloque le clic quand on est en isolated
-// Passe par un script injecté pour contourner le problème
-
 // Initialise d'abord clickElement.js
 function startClicScript() {
     var scriptClicElements = document.createElement('script');

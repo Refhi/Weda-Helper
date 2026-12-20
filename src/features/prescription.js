@@ -16,8 +16,6 @@
  * @requires domHelpers.js (clickElementByOnclick)
  * @requires metrics.js (recordMetrics)
  */
-
-// // Page de prescription
 let demandeUrl = '/FolderMedical/DemandeForm.aspx'
 let prescriptionUrl = '/FolderMedical/PrescriptionForm.aspx'
 let DemandeForm = window.location.href.startsWith(`${baseUrl}${demandeUrl}`);

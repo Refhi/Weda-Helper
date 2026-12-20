@@ -1,10 +1,12 @@
-// Définir les options par défaut. Définie ici pour être accessible de façon globale
-
-// Ordre important : les fichiers de "settings/" dépendent les uns des autres (dictionnaires
-// PDF Parser et alertes utilisés par advancedDefaultSettings, lui-même utilisé par la
-// validation et la génération de defaultSettings). tabsHandler/permissionsHandler n'ont pas
-// de contrainte d'ordre stricte entre eux (les fonctions qu'ils s'échangent ne sont appelées
-// que de façon asynchrone, après le chargement complet du service worker).
+/**
+ * @file background.js
+ * @description Point d'entrée du service worker de l'extension : charge, dans un ordre qui compte, les définitions d'options par défaut (settings/) et les gestionnaires (onglets, permissions, offscreen, Heidi, ameli).
+ * Ordre important : les fichiers de "settings/" dépendent les uns des autres (dictionnaires
+ * PDF Parser et alertes utilisés par advancedDefaultSettings, lui-même utilisé par la
+ * validation et la génération de defaultSettings). tabsHandler/permissionsHandler n'ont pas
+ * de contrainte d'ordre stricte entre eux (les fonctions qu'ils s'échangent ne sont appelées
+ * que de façon asynchrone, après le chargement complet du service worker).
+ */
 importScripts(
     'background/settings/pdfParserDefautParams.js',
     'background/settings/noemieDefautParams.js',

@@ -1,5 +1,6 @@
 /**
- * Configuration des paramètres avancés (v2.9+)
+ * @file settingsDefinitions.js
+ * @description Configuration des paramètres avancés (v2.9+)
  * Cette variable contient les options de Weda-Helper.
  * Elle est lue pour connaitre les options par défaut, et générer automatiquement options.html
  * 

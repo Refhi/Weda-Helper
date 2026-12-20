@@ -1,14 +1,13 @@
 /**
  * @file forms.js
  * @description Tweaks spécifiques à la page FormulaireForm.aspx.
+ * Inhibe l'événement 'input' sur les champs ForText* (id^="ForText", class="entry")
+ * Ces champs ont un listener Weda en phase bubble qui déclenche une action indésirable.
+ * On l'intercepte en phase de capture avant qu'il n'atteigne les listeners de la page.
  *
  * @requires tweaks.js (addTweak)
  * @requires domObserver.js (waitForElement)
  */
-
-// Inhibe l'événement 'input' sur les champs ForText* (id^="ForText", class="entry")
-// Ces champs ont un listener Weda en phase bubble qui déclenche une action indésirable.
-// On l'intercepte en phase de capture avant qu'il n'atteigne les listeners de la page.
 addTweak('/FolderMedical/FormulaireForm.aspx', '*InhibitForTextInputEvent', function () {
     waitForElement({
         selector: 'input[id^="ForText"]',

@@ -1,8 +1,8 @@
-
 /**
- * Configuration par défaut des alertes antécédents personnalisées
- * Format conforme à alerteSchema (voir alertesAtcd.js)
- * ⚠️ EXEMPLES UNIQUEMENT - À personnaliser selon vos besoins
+ * @file alertesParams.js
+ * @description Schéma de validation (alerteSchema) et exemples par défaut des alertes antécédents personnalisées (configuration par défaut).
+ * Format conforme à alerteSchema (voir alertesAtcd.js).
+ * ⚠️ EXEMPLES UNIQUEMENT - À personnaliser selon vos besoins.
  */
 
 /**

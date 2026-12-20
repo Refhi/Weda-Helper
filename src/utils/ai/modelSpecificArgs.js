@@ -1,5 +1,6 @@
 /**
- * Adaptations requises par certains modèles ou familles de modèles.
+ * @file modelSpecificArgs.js
+ * @description Adaptations requises par certains modèles ou familles de modèles.
  * Les clés correspondent au nom exact du modèle ou au préfixe de sa famille.
  * Une clé peut contenir des jokers : `*` (n'importe quelle suite de caractères) et `[a-z]` (un caractère d'une classe).
  */

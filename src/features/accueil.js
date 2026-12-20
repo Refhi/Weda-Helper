@@ -12,8 +12,6 @@
  * @requires keyCommands.js (clickCarteVitale)
  * @requires notifications.js (sendWedaNotif)
  */
-
-// // [page d'accueil]
 let homePageUrls = [
     '/FolderMedical/FindPatientForm.aspx',
     '/FolderMedical/PatientViewForm.aspx'

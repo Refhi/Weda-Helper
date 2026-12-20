@@ -1,4 +1,8 @@
 /**
+ * @file callableFunctions.js
+ * @description Fonctions appelables par le modèle d'IA (function/tool calling) et leurs définitions : lecture des données patient, recherche CIM-10, lecture de PDF, contexte de page, etc.
+ */
+/**
  * Fonction de test appelable par le modèle (function/tool calling).
  * Renvoie simplement une confirmation d'appel avec les arguments reçus.
  */

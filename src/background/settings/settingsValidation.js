@@ -1,4 +1,7 @@
-
+/**
+ * @file settingsValidation.js
+ * @description Parcours et validation de advancedDefaultSettings, puis génération de defaultSettings (valeurs par défaut de toutes les options).
+ */
 /**
  * Traverse les options, sous-options et sous-sections d'un ensemble de paramètres et applique une fonction de rappel à chaque option.
  * @param {Array} settings - La liste des catégories de paramètres.

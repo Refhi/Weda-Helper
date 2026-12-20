@@ -10,9 +10,6 @@
  * @requires keyCommands.js (submenuDict)
  * @requires storage.js (getOption)
  */
-
-// // Gestion de l'affichage de l'aide
-// afficher une infobulle à côté des entrées W avec la clé de submenuDict
 function tooltipshower() {
     // vérifier que la fenêtre est active et que le focus est sur la page
     if (!document.hasFocus() || document.hidden) {

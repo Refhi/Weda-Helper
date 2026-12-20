@@ -10,8 +10,6 @@
  * @requires storage.js (getOption)
  * @requires domObserver.js (waitForElement)
  */
-
-// Page Messagerie sécurisée
 addTweak("/FolderMedical/WedaEchanges/", "secureExchangeOpenNextAfterImport", function () {
     const getRows = () => [...document.querySelectorAll("#messageList .messageListItem")];
     const getRowKey = row => row.querySelector(".messageLineItem")?.textContent.replace(/\s+/g, " ").trim();

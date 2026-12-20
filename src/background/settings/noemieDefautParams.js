@@ -1,5 +1,7 @@
-// Définition de substitutions NOEMIE par défaut
-
+/**
+ * @file noemieDefautParams.js
+ * @description Table par défaut des substitutions NOEMIE (nom de CPAM → libellé du fichier à sélectionner), utilisée par features/noemie.js.
+ */
 const NoemieSubstitutionTableDefaut = JSON.stringify([
 ["Toulouse",["CPAM TOULOUSE","1"]],
 ["Bordeaux",["CPAM BORDEAUX","1"]],

@@ -11,9 +11,6 @@
  * @requires storage.js (getOption)
  * @requires metrics.js (recordMetrics)
  */
-
-
-// Surveillance de la date du dernier VSM
 addTweak('/FolderMedical/PatientViewForm.aspx', '*preAlertVSM', async function () {
     let preAlertDuration = await getOptionPromise('preAlertVSM');
     // Si la valeur est négative, on ne fait rien

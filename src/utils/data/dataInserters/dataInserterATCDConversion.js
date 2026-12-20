@@ -1,5 +1,6 @@
 /**
- * Conversion d'un antécédent existant (le plus souvent libre) en antécédent codé CIM-10.
+ * @file dataInserterATCDConversion.js
+ * @description Conversion d'un antécédent existant (le plus souvent libre) en antécédent codé CIM-10.
  * S'appuie sur les fonctions de dataInserterATCD.js (contexte _atcdDoc, ouverture/lecture du panneau, insertion CIM-10).
  */
 

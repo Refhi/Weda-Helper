@@ -13,9 +13,6 @@
  * @requires optionalPermissions.js (handleTabsFeature, closeCurrentTab)
  * @requires notifications.js (sendWedaNotif)
  */
-
-// Contrôle de l'IMTi
-
 // Contrôle automatique du MT :
 addTweak('/FolderMedical/PatientViewForm.aspx', 'autoControlMT', function () {
     getOption(['autoMTnewTab'], function ([autoMTnewTab]) {

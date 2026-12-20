@@ -1,8 +1,8 @@
-// fichier de Fonction Weda de notification
-
-// ce fichier doit être static car le navigateur
-// ne veut pas utiliser des fichiers en one-line
-
+/**
+ * @file FWNotif.js
+ * @description Fonction Weda (FW) de notification : affiche une notification Weda (`weda.actions.showNotification`) à la réception de l'évènement DOM `showNotification`.
+ * Fichier volontairement statique (non minifié en une ligne) pour pouvoir être injecté dans la page.
+ */
 // let weda = window.weda || {}; => neutralisé car déjà défini dans FWData.js
 
 // récupère la valeur présente dans le chrome storage local "notifToSend"

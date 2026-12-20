@@ -1,4 +1,8 @@
 /**
+ * @file tabsHandler.js
+ * @description Gestion des actions sur les onglets (create, update, query, reload, close, capture, insertCSS...) pour les content scripts, avec vérification et demande de la permission `tabs`.
+ */
+/**
  * Gère les fonctionnalités liées aux onglets, vérifie et demande les permissions nécessaires
  * @param {string} action - L'action à effectuer sur les onglets
  * @param {Object} [options={}] - Options pour l'action spécifiée : create, update, query, getCurrentTab, reload, close, capture, insertCSS

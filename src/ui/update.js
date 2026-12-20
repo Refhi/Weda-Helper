@@ -10,8 +10,6 @@
  * @requires notifications.js (sendWedaNotif, addUrlLink)
  * @requires storage.js (getOption)
  */
-
-// // gestion des affichages en cas de mise à jour.
 // // variables contenant le message à afficher en cas de premier lancement et de mise à jour
 let currentVersion = chrome.runtime.getManifest().version;
 function htmlMaker(text) {

@@ -11,8 +11,6 @@
  * 
  * @requires FW_scripts/FWNotif.js (script d'écoute des notifications)
  */
-
-// // Lien avec les notifications de Weda
 // Exemple de load de notification
 let notifToSend = {
     message: "Notification de test 2", // message displayed

@@ -1,4 +1,7 @@
-// Affiche un fichier markdown de l'extension (paramètre ?file=, limité aux fichiers autorisés).
+/**
+ * @file markdownViewer.js
+ * @description Affiche un fichier markdown de l'extension (paramètre ?file=, limité à une liste de fichiers autorisés) dans markdownViewer.html.
+ */
 const ALLOWED_FILES = ['README.md', 'docs/IA-distante-wiki.md'];
 
 // Fonction améliorée pour convertir le Markdown en HTML

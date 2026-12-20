@@ -1,6 +1,7 @@
-// --------------- gestion des permissions optionnelles ---------------
-
-// Système de gestion centralisée des messages pour les permissions et opérations
+/**
+ * @file permissionsHandler.js
+ * @description Gestion centralisée des permissions optionnelles Chrome côté background : répond aux messages `optionalPermissionHandler` (vérification, demande avec confirmation, révocation).
+ */
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     // Vérification du format attendu de la requête
     if (!request || typeof request !== 'object') {

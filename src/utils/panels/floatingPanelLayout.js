@@ -1,5 +1,6 @@
 /**
- * Déplacement et redimensionnement de fenêtres flottantes positionnées dans le viewport.
+ * @file floatingPanelLayout.js
+ * @description Déplacement et redimensionnement de fenêtres flottantes positionnées dans le viewport.
  */
 // clientWidth/clientHeight excluent la scrollbar, comme le viewport des éléments position: fixed (contrairement à innerWidth/innerHeight).
 function getViewportWidth() {

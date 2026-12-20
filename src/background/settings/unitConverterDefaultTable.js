@@ -1,6 +1,8 @@
-
-// Table de conversion d'unités par défaut pour les tableaux de résultats d'examens (.hprimgrid)
-// Suit le format attendu par TYPE_JSON : [libellé (correspond au code du résultat), [unité source, facteur de conversion, unité cible, décimales (optionnel)]]
+/**
+ * @file unitConverterDefaultTable.js
+ * @description Table de conversion d'unités par défaut pour les tableaux de résultats d'examens (.hprimgrid), utilisée par utils/unitConverter.js.
+ * Suit le format attendu par TYPE_JSON : [libellé (correspond au code du résultat), [unité source, facteur de conversion, unité cible, décimales (optionnel)]]
+ */
 const unitConverterDefaultTable = JSON.stringify([
     ["CHOLESTEROL", ["mmol/L", "0.3862", "g/L"]],
     ["CHOLESTEROL", ["g/L", "2.5893", "mmol/L"]],

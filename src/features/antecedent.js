@@ -10,8 +10,6 @@
  * @requires storage.js (getOption)
  * @requires metrics.js (recordMetrics)
  */
-
-// Ajoute des cases pour trier les atcds CIM-10 par ordre alphabétique et pour masquer les CIM-10 secondaires
 addTweak('/FolderMedical/AntecedentForm.aspx', '*trimCIM10', function () {
     // Trim et Sort modifieraient l'arbre CIM-10 sur lequel s'appuie l'insertion automatique d'antécédents (voir dataInserterATCD.js)
     if (window.frameElement?.id === 'WedaHelperAntecedentIframe') return;

@@ -16,9 +16,6 @@
  * @requires lib/fuse.js (recherche floue)
  * @requires metrics.js (recordMetrics)
  */
-
-// Arrêts de travail automatisés
-// Ajout d'un bouton "AT sans CV" à côté du bouton original "AT avec CV" pour shunter la lecture automatique de la carte vitale
 addTweak('/FolderMedical/PatientViewForm.aspx', 'autoAATI', function () {
     let selecteurBoutonAT = '[title="Transmettre un avis d\'arrêt de travail via le téléservice AATi"]';
     function processButton(elements) {

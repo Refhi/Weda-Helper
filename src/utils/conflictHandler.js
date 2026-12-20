@@ -1,4 +1,7 @@
-// Injecter un canari pour détecter la présence de l'extension
+/**
+ * @file conflictHandler.js
+ * @description Détecte la présence simultanée de plusieurs versions de Weda-Helper (stable/beta) via un « canari » injecté dans la page, et avertit l'utilisateur.
+ */
 (function injectCanary() {
   const KNOWN_VERSIONS = {
     'dbdodecalholckdneehnejnipbgalami': 'Weda-Helper Stable',

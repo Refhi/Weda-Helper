@@ -9,8 +9,6 @@
  * @requires domObserver.js (waitForElement)
  * @requires metrics.js (recordMetrics)
  */
-
-// Coche automatiquement le médecin traitant comme destinataire et destinataire principal
 addTweak("/FolderMedical/CourrierForm.aspx", "autoSelectMT", function () {
     function listDestinataires() {
         var destinataires = document.querySelectorAll("label[for^='ContentPlaceHolder1_PatientContactsGrid_CheckBoxContactPatient_']");

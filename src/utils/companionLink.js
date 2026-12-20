@@ -13,12 +13,6 @@
  * @requires storage.js (getOption)
  * @requires notifications.js (sendWedaNotif)
  */
-
-// // lien avec Weda-Helper-Companion
-// Cette partie s'occupe d'envoyer les instructions, quelles qu'elles soient, à Weda-Helper-Companion.
-// Donc le montant tpe et l'impression.
-// Vérifie également la présence du Companion et propose de l'activer si les options sont désactivées.
-
 // Défini le numéro de version dans le storage local
 chrome.storage.local.set({ 'version': '1.2' });
 

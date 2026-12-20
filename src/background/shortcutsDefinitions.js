@@ -1,4 +1,6 @@
-/** Raccourcis claviers par défaut **
+/**
+ * @file shortcutsDefinitions.js
+ * @description Raccourcis claviers par défaut
  * Une fois appelés, ils sont interprétés dans keyCommands.js
  * via lib/hotkeys.js
  * Ils sont modifiables par l'utilisateurs dans les options, cf. options.js

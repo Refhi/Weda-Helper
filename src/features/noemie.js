@@ -1,4 +1,7 @@
-// Fonctions permettant de mettre automatiquement la date à J+1 d'une noémie automatique d'un fichier transmis par le Companion
+/**
+ * @file noemie.js
+ * @description Positionne automatiquement la date à J+1 d'une Noémie automatique issue d'un fichier transmis par le Companion (page NoemieForm.aspx).
+ */
 addTweak('/FolderGestion/NoemieForm.aspx', 'autoNoemie',  function() {
     waitForElement({
         selector: "select[id='ContentPlaceHolder1_ListBoxSelection']",

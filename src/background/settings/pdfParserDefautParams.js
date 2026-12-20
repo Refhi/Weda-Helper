@@ -1,5 +1,7 @@
-
-// Définition de catégories par défaut pour le PDF Parser
+/**
+ * @file pdfParserDefautParams.js
+ * @description Dictionnaires par défaut du PDF Parser (catégories automatiques, etc.), classés par niveau de spécificité (@see features/pdf/pdfParser.js).
+ */
 const PdfParserAutoCategoryDefaut = JSON.stringify([
     // Niveau 1 de spécificité : la présence du mot-clé signe directement le type de document sans ambiguïté
     ["LABORATOIRE/BIO", ["BIOCEANE", "LABORATOIRE"]],

@@ -13,11 +13,6 @@
  * @requires companionLink.js (sendtpeinstruction)
  * @requires print.js (handlePrint)
  */
-
-// // Différentes petites fonctions ajoutées ou supprimées de Weda
-// // Ne justifiant pas la création d'un fichier séparé
-
-
 // // Change certains éléments selon l'URL les options
 // [page de recettes] Appuie automatiquement sur le bouton "rechercher" après avoir sélectionné la page des recettes
 // seulement si la page est /FolderGestion/RecetteForm.aspx, appuis sur id="ContentPlaceHolder1_ButtonFind"
