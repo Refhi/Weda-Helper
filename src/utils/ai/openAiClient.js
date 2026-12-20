@@ -133,7 +133,7 @@ const AI_OPTION_KEYS = [
     'AIAssistantToolCalling', 'IAassistantMaxToolCalls', 'IAassistantMainSystemPrompt',
     'IAassistantContextLimit', 'IAassistantMaxTokensOutput', 'IAassistantReasoningEffort',
     'IAassistantUseSecondProfile', 'IAassistantBaseUrl2', 'IAassistantApiKey2', 'IAassistantModelName2',
-    'IAassistantMaxConcurrentRequests', 'IAassistantMaxQueueSize',
+    'IAassistantMaxConcurrentRequests', 'IAassistantMaxQueueSize', 'IAassistantStallTimeout', 'IAassistantToolCallTimeout',
 ];
 const AI_PROMPT_SHORTCUT_KEYS = Array.from({ length: 10 }, (_, index) => `IAassistantPromptShortcut${index}`);
 
@@ -163,7 +163,7 @@ async function loadAiOptions() {
     const [
         baseUrl1, apiKey1, preferredModel1, toolCalling, maxToolCalls, basicSystemPrompt,
         contextTokenLimit, maxTokensOutput, reasoningEffort,
-        useSecondProfile, baseUrl2, apiKey2, preferredModel2, maxConcurrentRequests, maxQueueSize, ...promptShortcuts
+        useSecondProfile, baseUrl2, apiKey2, preferredModel2, maxConcurrentRequests, maxQueueSize, stallTimeout, toolCallTimeout, ...promptShortcuts
     ] = await getOptionPromise([...AI_OPTION_KEYS, ...AI_PROMPT_SHORTCUT_KEYS]);
 
     const baseUrlOption = useSecondProfile ? baseUrl2 : baseUrl1;
@@ -182,6 +182,9 @@ async function loadAiOptions() {
         maxTokensOutput: toPositiveIntegerOrFallback(maxTokensOutput, null),
         maxConcurrentRequests: toPositiveIntegerOrFallback(maxConcurrentRequests, 1), // Requêtes traitées simultanément par le moteur (@see offscreenChatEngine.js)
         maxQueueSize: toPositiveIntegerOrFallback(maxQueueSize, 20), // Requêtes pouvant attendre en file avant refus explicite
+        // Délais d'échec en ms (minimum 15 s : les keepalives d'outils partent toutes les 10 s, @see offscreenBridge.js)
+        stallTimeoutMs: Math.max(15, toPositiveIntegerOrFallback(stallTimeout, 120)) * 1000, // aucune activité avant abandon d'une requête (@see offscreenChatEngine.js)
+        toolCallTimeoutMs: Math.max(15, toPositiveIntegerOrFallback(toolCallTimeout, 20)) * 1000, // réponse d'un onglet à un appel d'outil
         reasoningEffort, // "auto"/"minimal"/"low"/"medium"/"high", "auto" = ne pas envoyer le paramètre
         promptShortcuts,
         // Ajout de la date du jour, pour que le modèle sache quelle est la date actuelle.

@@ -1086,6 +1086,18 @@ var advancedDefaultSettings = [
                 "longDescription": "Nombre maximum de requêtes pouvant attendre leur tour (en plus de celles en cours de traitement). Au-delà, une nouvelle requête est refusée avec un statut explicite plutôt que de s'accumuler indéfiniment.",
                 "default": "20"
             }, {
+                "name": "IAassistantStallTimeout",
+                "type": TYPE_SMALLTEXT,
+                "description": "Délai (en secondes) sans aucune activité avant d'abandonner une requête IA.",
+                "longDescription": "Si le modèle n'émet plus rien (ni texte, ni raisonnement, ni appel d'outil) pendant ce délai, la requête est abandonnée avec le statut « bloquée ». Le compteur repart à zéro à chaque activité : une réponse longue mais régulière n'est jamais interrompue. A augmenter si votre modèle met longtemps à traiter de gros documents avant de répondre (minimum 15).",
+                "default": "120"
+            }, {
+                "name": "IAassistantToolCallTimeout",
+                "type": TYPE_SMALLTEXT,
+                "description": "Délai (en secondes) d'attente de la réponse d'un onglet à un appel d'outil.",
+                "longDescription": "Délai au-delà duquel un appel d'outil (lecture du dossier, etc.) resté sans réponse de la page Weda est considéré comme échoué. Les outils longs envoient des signaux de vie qui remettent ce délai à zéro (minimum 15).",
+                "default": "20"
+            }, {
                 "name": "IAassistantMaxFileIds",
                 "type": TYPE_SMALLTEXT,
                 "description": "Nombre max. de pièces jointes lues par l'assistant en un seul appel.",

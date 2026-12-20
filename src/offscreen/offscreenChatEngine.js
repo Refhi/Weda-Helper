@@ -11,18 +11,8 @@
  * du content script (discussionClient.js).
  */
 
-// Délai avant d'abandonner un appel de fonction resté sans réponse de l'onglet (ex: page bloquée).
-// Un onglet fermé/qui navigue déclenche un rejet immédiat via rejectPendingToolCallsForTab, ce
-// timeout ne couvre donc que le cas d'un onglet resté ouvert mais qui ne répond jamais.
-// Les fonctions longues (ex: data scrapping) évitent ce timeout en envoyant des keepalives
-// périodiques (@see offscreenBridge.js executeRequestedToolCall), qui le remettent à zéro.
-const TOOL_CALL_TIMEOUT_MS = 20000;
-
-// Délai sans aucune activité (chunk, événement d'outil, keepalive) au bout duquel une requête en cours
-// est abandonnée avec le statut 'stalled'. Le compteur repart à zéro à chaque activité : une réponse
-// longue mais régulière n'est jamais interrompue, seul un blocage l'est.
-const STALL_TIMEOUT_MS = 120000;
-
+// Délais d'échec (appel d'outil sans réponse de l'onglet, requête sans activité) : options utilisateur,
+// lues au démarrage de chaque requête (@see getAiParams : toolCallTimeoutMs, stallTimeoutMs).
 // Intervalle des messages 'requestAlive' envoyés à l'onglet demandeur tant que sa requête est en
 // file ou en cours : le client en déduit que le moteur est vivant (@see utils/ai/aiRequests.js).
 const REQUEST_ALIVE_INTERVAL_MS = 10000;
@@ -134,7 +124,7 @@ function broadcastToPatient(patientId, message) {
  * `executeToolCall` d'openAiClient.
  * @returns {Promise<*>} Le résultat renvoyé par le content script.
  */
-function executeToolCallOnTab(tabId, name, args, patientId, requestId) {
+function executeToolCallOnTab(tabId, name, args, patientId, requestId, timeoutMs) {
     return new Promise((resolve, reject) => {
         const callId = crypto.randomUUID();
         const pending = { tabId, requestId, resolve, reject, timeoutId: null };
@@ -144,7 +134,7 @@ function executeToolCallOnTab(tabId, name, args, patientId, requestId) {
             pending.timeoutId = setTimeout(() => {
                 pendingToolCalls.delete(callId);
                 reject(new Error(`Délai dépassé en attendant la réponse de l'onglet pour la fonction "${name}"`));
-            }, TOOL_CALL_TIMEOUT_MS);
+            }, timeoutMs);
         };
 
         pending.armTimeout = armTimeout;
@@ -298,6 +288,7 @@ async function runJob(job) {
     if (job.freshConversation) resetConversation(patientId);
     const conversation = await getOrCreateConversation(patientId);
     if (job.model) conversation.selectedModel = job.model;
+    const { stallTimeoutMs, toolCallTimeoutMs } = await getAiParams();
 
     conversation.chatHistory.push({ role: 'user', content: job.content });
     const controller = new AbortController();
@@ -312,7 +303,7 @@ async function runJob(job) {
         job.stallTimerId = setTimeout(() => {
             job.stalled = true;
             controller.abort();
-        }, STALL_TIMEOUT_MS);
+        }, stallTimeoutMs);
     };
     job.touch();
     notifyJobState(job, 'requestStarted');
@@ -328,7 +319,7 @@ async function runJob(job) {
             tools: await listerDefinitionsOutils(),
             chaineInitiale: job.chaine,
             signal: controller.signal,
-            executeToolCall: (name, args) => executeToolCallOnTab(tabId, name, args, patientId, requestId),
+            executeToolCall: (name, args) => executeToolCallOnTab(tabId, name, args, patientId, requestId, toolCallTimeoutMs),
             onChunk: (chunk) => {
                 job.touch();
                 if (chunk.contentDelta) {
@@ -380,7 +371,7 @@ async function runJob(job) {
     } catch (error) {
         if (error.name === 'AbortError' && job.stalled) {
             conversation.chatHistory.pop();
-            const message = `Aucune activité depuis ${STALL_TIMEOUT_MS / 1000} s : requête abandonnée.`;
+            const message = `Aucune activité depuis ${stallTimeoutMs / 1000} s : requête abandonnée.`;
             broadcastToPatient(patientId, { type: 'assistantError', requestId, error: message });
             outcome = { status: 'stalled', error: message };
         } else if (error.name === 'AbortError' && accumulatedContent.trim()) {
