@@ -12,6 +12,7 @@
  * - Motif automatique pour les sorties sans restriction d’horaire
  * 
  * @requires tweaks.js (addTweak)
+ * @requires domObserver.js (pollForElement)
  * @requires storage.js (getOption)
  * @requires lib/fuse.js (recherche floue)
  * @requires metrics.js (recordMetrics)
@@ -146,7 +147,7 @@ addTweak('/FolderMedical/Aati.aspx', 'autoAATI', function () {
             clickProperButton(elements);
             // appuie sur le bouton "Envoyer" de la saisie manuelle si on est dans ce mode
             console.log('waitForElement pour boutonEnvoyerEntreeManuelle déclenché');
-            waitLegacyForElement("#mat-dialog-2 button span.mat-button-wrapper", "Envoyer", 5000, function (elements) {
+            pollForElement("#mat-dialog-2 button span.mat-button-wrapper", "Envoyer", 5000, function (elements) {
                 console.log('trouvé boutonEnvoyerEntreeManuelle', elements);
                 recordMetrics({ clicks: 1, drags: 1 });
                 elements.click();

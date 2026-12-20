@@ -11,7 +11,7 @@
  * 
  * @requires tweaks.js (addTweak)
  * @requires storage.js (getOption)
- * @requires domObserver.js (waitForElement, afterMutations)
+ * @requires domObserver.js (waitForElement, afterMutations, pollForElement)
  * @requires metrics.js (recordMetrics)
  */
 
@@ -87,7 +87,7 @@ function SearchBoxEntryListener(idsSearchBox, validTarget, listTabOrderer = fals
             if (event.key === 'Enter') {
                 console.log('Enter pressed in search box');
                 elementToLookFor = '[id^="' + validTarget + '"]';
-                waitLegacyForElement(elementToLookFor, null, 1000, function () {
+                pollForElement(elementToLookFor, null, 1000, function () {
                     console.log('element found');
                     setupUIInteractions();
                     watchForEarlyDOMChanges();

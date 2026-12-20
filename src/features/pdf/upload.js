@@ -7,6 +7,7 @@
  * - Nettoyage des flags après traitement
  * 
  * @requires tweaks.js (addTweak)
+ * @requires domObserver.js (pollForElement)
  * @requires companionLink.js (sendToCompanion)
  */
 addTweak('/FolderMedical/PopUpUploader.aspx', '*hotkeyUpload', function () {
@@ -33,7 +34,7 @@ addTweak('/FolderMedical/PopUpUploader.aspx', '*hotkeyUpload', function () {
                 let dataTransfer = new DataTransfer(); //On ne peut pas modifier l'input du file directement donc on simule un drag and drop https://dev.to/code_rabbi/programmatically-setting-file-inputs-in-javascript-2p7i
                 dataTransfer.items.add(file);
 
-                waitLegacyForElement("input[type=file]", null, 100, function (element) {
+                pollForElement("input[type=file]", null, 100, function (element) {
 
                     let fileInput = element;
                     fileInput.files = dataTransfer.files;

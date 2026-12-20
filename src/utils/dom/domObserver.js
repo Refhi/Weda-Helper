@@ -6,6 +6,7 @@
  * et gérer les états de chargement des pages.
  * 
  * @exports waitForElement - Fonction principale pour observer l'apparition d'éléments
+ * @exports pollForElement - Attend ponctuellement (scrutation, avec délai maximal) un élément, une seule fois
  * @exports afterMutations - Détecte la fin des mutations DOM
  * @exports observeDiseapearance - Observe la disparition d'un élément
  * @exports waitForWeda - Attend la réception des données de configuration Weda
@@ -14,14 +15,28 @@
  */
 
 /**
- * @deprecated Utilisez `waitForElement` à la place.
- * @see waitForElement
- * Tout de même utile dans certains cas.
+ * Attend, par scrutation (polling toutes les 100 ms, sans MutationObserver), qu'un élément du document apparaisse, puis
+ * appelle le callback une seule fois avec le premier élément correspondant. Contrairement à `waitForElement`, qui observe
+ * les mutations du DOM et peut se redéclencher à chaque nouvel élément, cette fonction :
+ * - s'arrête dès le premier élément trouvé ;
+ * - s'arrête aussi au bout de `timeout` ms, en se contentant de le noter dans la console (le callback n'est alors jamais
+ *   appelé et la Promesse éventuelle ne se résout jamais) ;
+ * - ne cherche que dans le document courant (pas de parentElement, pas d'iframe).
+ * À préférer à `waitForElement` pour un test ponctuel, avec limite de temps, d'un élément (ou de son texte) attendu.
+ *
+ * @param {string} selector - Sélecteur CSS des éléments candidats
+ * @param {string|null} [text=null] - Si fourni, ne retient que les éléments dont le textContent contient ce texte
+ * @param {number} timeout - Durée maximale d'attente en ms
+ * @param {Function} [callback] - Appelé avec l'élément trouvé. Si absent, la fonction renvoie une Promesse résolue avec l'élément.
+ * @returns {Promise<HTMLElement>|undefined} Une Promesse uniquement si aucun callback n'est fourni
+ *
+ * @example
+ * pollForElement('span', 'Carte Vitale non lue', 5000, (span) => { console.log('Trouvé :', span); });
  */
-function waitLegacyForElement(selector, text = null, timeout, callback) {
+function pollForElement(selector, text = null, timeout, callback) {
     if (!callback) {
         return new Promise(resolve => {
-            waitLegacyForElement(selector, text, timeout, resolve);
+            pollForElement(selector, text, timeout, resolve);
         });
     }
 

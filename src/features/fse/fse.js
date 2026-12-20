@@ -20,6 +20,7 @@
  * @requires notifications.js (sendWedaNotif, sendWedaNotifAllTabs)
  * @requires metrics.js (recordMetrics)
  * @requires domHelpers.js (getConnectedDoctorName)
+ * @requires domObserver.js (pollForElement)
  */
 
 let fseUrl = '/vitalzen/fse.aspx';
@@ -96,7 +97,7 @@ addTweak(fseUrl, 'TweakFSECreation', function tweakFSECarteVitale() {
         // - soit la présence du texte d'erreur de cv non lue
         var carteVitaleLue = false; // Indicateur pour suivre si la carte vitale a été lue
         console.log('CarteVitaleNonLue demarré : je vérifie la présence du texte d erreur ou de l absence de cv');
-        waitLegacyForElement('span', 'Le nom, le prénom et/ou la date de naissance sont différents entre les données du bénéficiaire et celles contenues dans le dossier patient Weda.', 5000, function (spanElement) {
+        pollForElement('span', 'Le nom, le prénom et/ou la date de naissance sont différents entre les données du bénéficiaire et celles contenues dans le dossier patient Weda.', 5000, function (spanElement) {
             if (carteVitaleLue) return; // Si la carte vitale a déjà été lue, arrête la surveillance
             console.log('Détecté : nom/prenom != dossier patient Weda. Je clique sur le bouton de lecture de la carte vitale');
             setTimeout(function () {
@@ -106,7 +107,7 @@ addTweak(fseUrl, 'TweakFSECreation', function tweakFSECarteVitale() {
             carteVitaleLue = true; // Indique que la carte vitale a été lue
         });
         setTimeout(function () {
-            waitLegacyForElement('span', 'Carte Vitale non lue', 5000, async function (spanElement) {
+            pollForElement('span', 'Carte Vitale non lue', 5000, async function (spanElement) {
                 if (carteVitaleLue) return; // Si la carte vitale a déjà été lue, arrête la surveillance
                 console.log('Détecté : Carte Vitale non lue. Je clique sur le bouton de lecture de la carte vitale');
                 await sleep(200); // petit délai pour laisser le temps au système de se stabiliser
@@ -140,7 +141,7 @@ addTweak(fseUrl, 'TweakFSECreation', function tweakFSEVariantButtons() {
         fingerprintIcon.click();
         recordMetrics({ clicks: 1, drags: 1 });
         // Attendre que le bouton contenant le texte "Degradée" existe et cliquer dessus
-        waitLegacyForElement('[class="mat-button-wrapper"]', type, 5000, function (degradeeButton) {
+        pollForElement('[class="mat-button-wrapper"]', type, 5000, function (degradeeButton) {
             setTimeout(function () {
                 console.log('Détecté : pression sur bouton ', type, '. Je clique sur le bouton degradé');
                 degradeeButton.click();
