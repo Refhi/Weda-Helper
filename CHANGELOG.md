@@ -13,6 +13,7 @@ Si vous souhaitez voir le détail, cliquez sur les numéros qui vous renverrons 
 
 ### IA :
 - Fiabilisation de la boucle de travail : toute demande au chat IA (message saisi, PDF Parser, résumé de pièce jointe, analyse de biologie) passe par un point d'entrée unique et reçoit un statut final explicite (succès, échec, blocage, annulation, file pleine), sans attente à l'aveugle.
+- Les demandes lancées par le code (PDF Parser, résumé de pièce jointe, analyse de biologie) ont chacune leur propre conversation et n'effacent plus celle de l'utilisateur ; elles peuvent tourner en parallèle. L'analyse de biologie en masse tourne en tâche de fond, sans s'afficher dans le chat. Le bouton ↺ depuis une analyse affichée ramène à la conversation du patient.
 - Les demandes sont désormais mises en file d'attente au lieu d'être refusées quand l'assistant est occupé. Deux nouvelles options : nombre de requêtes IA simultanées et taille maximale de la file d'attente. Les délais d'échec (requête sans activité, appel d'outil sans réponse) sont aussi réglables.
 
 ### Imports de masse

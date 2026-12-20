@@ -27,14 +27,23 @@ async function addAIChatClient() {
     if (document.getElementById('wedaHelper-chat-widget')) return;
 
     /**
-     * Identifiant du patient courant, déterminé une seule fois à l'initialisation du chat (le
-     * patient affiché ne change pas une fois la page chargée). Sert de clé de conversation côté
-     * offpage (@see offscreen/offscreenChatEngine.js), partagée entre tous les onglets ouverts sur
-     * ce même patient. `let` plutôt que `const` : modifiable via switchToPatient (@see plus bas et
-     * la commande /patient), utilisé notamment par le PDF Parser pour rattacher la complétion IA
-     * au bon dossier patient une fois celui-ci identifié.
+     * Patient associé à la conversation « maison » de ce chat, déterminé à l'initialisation (le patient affiché ne
+     * change pas une fois la page chargée) ; `let` car modifiable via switchToPatient (commande /patient).
+     * Sa conversation offpage (@see offscreen/offscreenChatEngine.js) est partagée entre tous les onglets ouverts sur
+     * ce même patient.
      */
     let chatPatientId = getCurrentPatientId();
+
+    /** Conversation maison : celle du patient courant ('default' en l'absence de patient identifié). */
+    const homeConversationId = () => chatPatientId ?? 'default';
+
+    /**
+     * Conversation actuellement affichée : la conversation maison, ou une conversation éphémère 'job:<uuid>' créée par une
+     * demande lancée depuis le code (PDF Parser, résumé de pièce jointe...) qui laisse ainsi intacte celle de l'utilisateur.
+     * Un message saisi, Stop, ↺ ou le choix du modèle visent toujours la conversation affichée.
+     */
+    let chatConversationId = homeConversationId();
+    const isViewingJobConversation = () => chatConversationId !== homeConversationId();
 
     injectChatWidgetStyles();
 
@@ -311,7 +320,7 @@ async function addAIChatClient() {
         await setActiveAiProfile(!useSecond);
         selectedModel = (await getAiParams()).defaultModel;
         refreshHeaderModel();
-        sendOffscreenMessage({ type: 'setModel', patientId: chatPatientId, model: selectedModel });
+        sendOffscreenMessage({ type: 'setModel', conversationId: chatConversationId, model: selectedModel });
         infoPopover.classList.remove('open');
         await refreshProfileToggle();
         await updateExternalWarning();
@@ -344,20 +353,39 @@ async function addAIChatClient() {
     }
     refreshHeaderModel();
 
-    /** Réinitialise la conversation en cours (utilisé par le bouton ↺ et la commande /clear). */
+    /**
+     * Bascule l'affichage sur une conversation : vide l'écran, s'abonne à ses diffusions et, sauf pour une conversation
+     * qui vient d'être créée (`sync: false`, rien à restaurer), en demande l'état pour reconstruire l'affichage.
+     * @param {string} conversationId
+     * @param {{sync?: boolean}} [options]
+     */
+    function showConversation(conversationId, { sync = true } = {}) {
+        chatConversationId = conversationId;
+        endActiveGeneration(); // la bulle en cours appartenait à l'ancienne conversation (une génération en cours dans la nouvelle est rattrapée par stateSync)
+        pendingAttachments = [];
+        renderAttachmentsPreview();
+        chatMessages.innerHTML = '';
+        infoPopover.classList.remove('open');
+        hasRenderedInitialState = !sync;
+        sendOffscreenMessage({ type: 'subscribe', conversationId });
+        if (sync) sendOffscreenMessage({ type: 'requestState', conversationId });
+    }
+
+    /**
+     * Réinitialise la conversation affichée (bouton ↺ et commande /clear). Une conversation éphémère est supprimée
+     * et l'affichage revient à la conversation du patient.
+     */
     function resetConversation() {
-        sendOffscreenMessage({ type: 'resetChat', patientId: chatPatientId });
+        sendOffscreenMessage({ type: 'resetChat', conversationId: chatConversationId });
+        if (isViewingJobConversation()) {
+            showConversation(homeConversationId());
+            return;
+        }
         pendingAttachments = [];
         renderAttachmentsPreview();
         chatMessages.innerHTML = '';
         infoPopover.classList.remove('open');
     }
-
-    // Callback appelé une seule fois, après que le prochain 'stateSync' pour le patient ciblé par
-    // switchToPatient ait été appliqué (@see handleOffscreenMessage 'stateSync') : permet à un
-    // appelant externe (ex: pdfParserAIExtraction.js) d'attendre la fin de la resynchronisation
-    // avant d'envoyer un prompt, pour éviter qu'il ne soit effacé par un stateSync arrivant après coup.
-    let onNextStateSyncRendered = null;
 
     /** Ramène « pas de patient » (null, undefined, '', 0, '0') à null, sinon l'id en chaîne. */
     function normalizePatientId(patientId) {
@@ -366,28 +394,18 @@ async function addAIChatClient() {
     }
 
     /**
-     * Change le patient associé à la conversation courante (commande /patient, ou appelé
-     * directement via l'API publiée par publishChatApi) : la conversation offpage étant indexée
-     * par patientId, changer d'id revient à basculer sur une conversation différente (nouvelle ou
-     * déjà existante si un autre onglet discute déjà avec ce patient).
-     * Un id vide (null, undefined, '', 0 ou '0') désigne le « patient 0 » : retour sur la
-     * conversation non nominative de base (clé 'default' côté offpage).
+     * Change le patient associé à ce chat (commande /patient) : la conversation offpage étant indexée par patient, cela
+     * revient à basculer sur une autre conversation (nouvelle, ou déjà existante si un autre onglet discute avec ce
+     * patient). Un id vide (null, undefined, '', 0 ou '0') désigne le « patient 0 » : la conversation non nominative
+     * ('default' côté offpage). Depuis une conversation éphémère, ramène aussi à la conversation du patient.
      * @param {string|number|null} newPatientId
-     * @param {() => void} [onSynced] - Rappelé une fois le prochain stateSync pour ce patient appliqué.
-     * @returns {boolean} false si c'est déjà le patient en cours (onSynced n'est alors jamais appelé).
+     * @returns {boolean} false si rien ne change (déjà sur ce patient).
      */
-    function switchToPatient(newPatientId, onSynced) {
+    function switchToPatient(newPatientId) {
         const targetPatientId = normalizePatientId(newPatientId);
-        if (targetPatientId === chatPatientId) return false;
+        if (targetPatientId === chatPatientId && !isViewingJobConversation()) return false;
         chatPatientId = targetPatientId;
-        pendingAttachments = [];
-        renderAttachmentsPreview();
-        chatMessages.innerHTML = '';
-        infoPopover.classList.remove('open');
-        hasRenderedInitialState = false;
-        onNextStateSyncRendered = onSynced || null;
-        sendOffscreenMessage({ type: 'subscribe', patientId: chatPatientId });
-        sendOffscreenMessage({ type: 'requestState', patientId: chatPatientId });
+        showConversation(homeConversationId());
         return true;
     }
 
@@ -420,8 +438,8 @@ async function addAIChatClient() {
     // perd en mémoire cet abonnement à chaque redémarrage (~30s d'inactivité), il faut donc le
     // refaire dès que la reconnexion aboutit, sans attendre une action de l'utilisateur.
     onOffscreenReconnect(() => {
-        sendOffscreenMessage({ type: 'subscribe', patientId: chatPatientId });
-        sendOffscreenMessage({ type: 'requestState', patientId: chatPatientId });
+        sendOffscreenMessage({ type: 'subscribe', conversationId: chatConversationId });
+        sendOffscreenMessage({ type: 'requestState', conversationId: chatConversationId });
     });
     scrollChatToBottom(true); // ouverture du chat : toujours ancré en bas
 
@@ -483,7 +501,7 @@ async function addAIChatClient() {
                 selectedModel = modelSelect.value;
                 refreshHeaderModel();
                 chrome.storage.local.set({ [await getActiveModelNameKey()]: selectedModel }); // enregistre le choix comme modèle préféré du profil actif
-                sendOffscreenMessage({ type: 'setModel', patientId: chatPatientId, model: selectedModel });
+                sendOffscreenMessage({ type: 'setModel', conversationId: chatConversationId, model: selectedModel });
                 infoPopover.innerHTML = await buildInfoContent();
                 bindInfoPopoverActions();
             });
@@ -863,38 +881,6 @@ async function addAIChatClient() {
     }
 
     /**
-     * Compte récursivement les data URL trouvées dans les tableaux `images` d'un résultat de tool
-     * call (@see resolvePdfAttachment, pdfAttachmentHelper.js), pour afficher une puce 🖼️ par image
-     * sur la bulle de résultat, comme pour une pièce jointe envoyée par l'utilisateur.
-     * @param {*} value
-     * @returns {number}
-     */
-    function countImagesInResult(value) {
-        if (Array.isArray(value)) return value.reduce((total, item) => total + countImagesInResult(item), 0);
-        if (value && typeof value === 'object') {
-            if (Array.isArray(value.images)) return value.images.length;
-            return Object.values(value).reduce((total, item) => total + countImagesInResult(item), 0);
-        }
-        return 0;
-    }
-
-    /**
-     * Ajoute à la bulle une liste de lignes lisibles produites par `formater`, fonction du registre
-     * (`afficherArguments` pour les arguments, `afficherResultat` pour le résultat, ex. calculerVolumeAlcoolPur) :
-     * les valeurs saisies par le modèle, et ce qu'il en a obtenu, restent ainsi vérifiables d'un coup d'œil.
-     */
-    function ajouterLignesVisibles(bubble, formater, valeur) {
-        if (typeof formater !== 'function') return;
-        const liste = document.createElement('ul');
-        for (const ligne of formater(valeur ?? {})) {
-            const item = document.createElement('li');
-            item.textContent = ligne;
-            liste.appendChild(item);
-        }
-        bubble.appendChild(liste);
-    }
-
-    /**
      * Applique un événement d'appel de fonction (début/succès/erreur) à l'état de génération
      * courant. Factorisé pour être rejoué tel quel lors d'un rattrapage d'état (stateSync).
      * @param {object} gen
@@ -950,7 +936,7 @@ async function addAIChatClient() {
     }
 
     function handleOffscreenMessage(message) {
-        if (message.patientId !== chatPatientId && message.type !== 'toolCallRequest') return;
+        if (message.conversationId !== chatConversationId && message.type !== 'toolCallRequest') return;
 
         switch (message.type) {
             case 'stateSync':
@@ -962,11 +948,6 @@ async function addAIChatClient() {
                 if (!hasRenderedInitialState) {
                     hasRenderedInitialState = true;
                     renderHistoryFromState(message.history || []);
-                }
-                if (onNextStateSyncRendered) {
-                    const callback = onNextStateSyncRendered;
-                    onNextStateSyncRendered = null;
-                    callback();
                 }
                 if (message.liveGeneration) {
                     // Une génération est déjà en cours (lancée depuis un autre onglet) : on rejoue son
@@ -1010,16 +991,7 @@ async function addAIChatClient() {
                 // Le modèle s'est arrêté (souvent après une phase de réflexion) sans produire de réponse finale
                 const gen = ensureActiveGeneration();
                 const finishReason = message.finishReason;
-                let reason;
-                if (finishReason === 'length') {
-                    reason = "la limite de tokens (maxTokens) a été atteinte avant la fin de sa réflexion — augmentez maxTokens ou raccourcissez le prompt système/l'historique.";
-                } else if (finishReason === 'content_filter') {
-                    reason = "la réponse a été bloquée par un filtre de contenu côté serveur.";
-                } else if (finishReason) {
-                    reason = `le serveur a renvoyé un arrêt inhabituel (finish_reason = "${finishReason}"), consultez les logs du serveur hébergeant le LLM pour plus de détails.`;
-                } else {
-                    reason = "aucune raison d'arrêt n'a été transmise par le serveur (connexion interrompue ?), consultez les logs du serveur hébergeant le LLM pour plus de détails.";
-                }
+                const reason = describeEmptyResponseReason(finishReason);
                 gen.loadingMsg.textContent = `⚠️ Le modèle n'a renvoyé aucune réponse : ${reason}`;
                 gen.loadingMsg.classList.remove('loading');
                 gen.loadingMsg.classList.add('tool-call', 'error');
@@ -1090,7 +1062,7 @@ async function addAIChatClient() {
 
     /** Arrête la génération en cours (utilisé par le bouton Stop et la commande /stop). */
     function stopGeneration() {
-        sendOffscreenMessage({ type: 'stopGeneration', patientId: chatPatientId });
+        sendOffscreenMessage({ type: 'stopGeneration', conversationId: chatConversationId });
         currentRequest?.cancel(); // couvre aussi une demande encore en file d'attente
     }
 
@@ -1178,31 +1150,25 @@ async function addAIChatClient() {
      * une demande lancée depuis le code (@see publishChatApi).
      * @param {string} userText
      * @param {Array} attachmentsForThisMessage
-     * @param {{chaine?: {nom: string, entree?: object}, capture?: string[], freshConversation?: boolean}} [options]
+     * @param {{chaine?: {nom: string, entree?: object}, capture?: string[]}} [options]
      * options de la demande (@see sendAiRequest)
      * @returns {{requestId: string, promise: Promise<object>, cancel: function(): void}} suivi de la demande
      */
-    function submitUserMessage(userText, attachmentsForThisMessage = [], { chaine, capture, freshConversation } = {}) {
+    function submitUserMessage(userText, attachmentsForThisMessage = [], { chaine, capture } = {}) {
         promptHistory.push(userText);
         promptHistoryIndex = null;
         const attachmentsLabel = attachmentsForThisMessage.length
             ? '\n\n' + attachmentsForThisMessage.map(att => `${att.kind === 'image' ? '🖼️' : '📄'} ${att.name}`).join('\n')
             : '';
-        if (freshConversation) {
-            pendingAttachments = [];
-            renderAttachmentsPreview();
-            chatMessages.innerHTML = '';
-            activeGeneration = null; // sa bulle vient d'être retirée de l'affichage
-        }
         appendMessage('user', userText + attachmentsLabel);
         chatInput.value = ''; // réinitialise le champ de saisie
 
         const generation = ensureActiveGeneration();
         const request = sendAiRequest({
-            patientId: chatPatientId,
+            conversationId: chatConversationId,
             model: getCurrentModel(),
             content: buildUserMessageContent(userText, attachmentsForThisMessage),
-            chaine, capture, freshConversation,
+            chaine, capture,
             onState: ({ state, position }) => {
                 // Mise en file : l'utilisateur voit que sa demande attend son tour plutôt qu'une réflexion fictive.
                 if (activeGeneration !== generation || generation.contentStarted) return;
@@ -1216,7 +1182,7 @@ async function addAIChatClient() {
             // Le moteur n'a rien diffusé pour une demande qui n'a jamais démarré (file pleine, annulée en file) ou qu'il
             // n'a pas pu joindre : on termine l'affichage ici, sinon la bulle de réflexion resterait affichée indéfiniment.
             if (!outcome.started || outcome.unreachable) {
-                handleOffscreenMessage({ type: 'assistantError', patientId: chatPatientId, error: outcome.error || 'Requête annulée.' });
+                handleOffscreenMessage({ type: 'assistantError', conversationId: chatConversationId, error: outcome.error || 'Requête annulée.' });
             }
         });
         return request;
@@ -1242,25 +1208,24 @@ async function addAIChatClient() {
         submitUserMessage(userText, attachmentsForThisMessage);
     });
 
-    // Publie le pont utilisable par d'autres scripts (ex: pdfParserAIExtraction.js) pour lancer une chaîne d'outils
-    // avec un prompt "comme si l'utilisateur l'avait tapé" (visible dans le chat, réponse via tool call) et
-    // rattacher la conversation au bon patient une fois celui-ci identifié.
+    // Publie le pont utilisable par d'autres scripts (ex: pdfParserAIExtraction.js) pour envoyer une demande au chat
+    // "comme si l'utilisateur l'avait tapée", dans sa propre conversation éphémère (la conversation de l'utilisateur
+    // reste intacte). Options : chaine et capture (@see sendAiRequest) ; visible (défaut true) affiche cette conversation
+    // dans le chat (l'utilisateur peut la suivre, la poursuivre ou revenir à la sienne avec ↺), sinon la demande tourne
+    // en tâche de fond. Renvoie le suivi { requestId, promise, cancel } : la promesse se résout toujours avec un statut
+    // explicite (success, failed, stalled, aborted, queue_full).
     publishChatApi({
-        // Envoie une demande au chat, comme si l'utilisateur l'avait tapée (@see sendAiRequest pour les options
-        // chaine, capture et freshConversation). Renvoie le suivi { requestId, promise, cancel } : la promesse se
-        // résout toujours avec un statut explicite (success, failed, stalled, aborted, queue_full).
-        request: (text, attachments = [], options = {}) => submitUserMessage(text, attachments, options),
-        // Renvoie une Promise résolue une fois le prochain stateSync appliqué (ou immédiatement si
-        // aucun changement n'était nécessaire) : permet à l'appelant (ex: pdfParserAIExtraction.js)
-        // d'attendre la resynchronisation avant d'envoyer un prompt, pour éviter qu'il ne soit
-        // effacé par un stateSync arrivant après coup (@see switchToPatient).
-        switchToPatient: (newPatientId) => new Promise((resolve) => {
-            const switched = switchToPatient(newPatientId, () => resolve(true));
-            if (!switched) resolve(false);
-        }),
-        resetConversation,
-        stop: stopGeneration,
-        open: () => { if (!isOpen) toggleChat(); }
+        request: (text, attachments = [], { chaine, capture, visible = true } = {}) => {
+            const conversationId = `job:${crypto.randomUUID()}`;
+            if (visible) {
+                showConversation(conversationId, { sync: false });
+                return submitUserMessage(text, attachments, { chaine, capture });
+            }
+            return sendAiRequest({
+                conversationId, model: getCurrentModel(), capture, chaine,
+                content: buildUserMessageContent(text, attachments)
+            });
+        }
     });
 }
 

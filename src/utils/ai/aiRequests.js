@@ -36,16 +36,15 @@ function handleAiRequestMessage(message) {
 /**
  * Envoie une demande au chat IA.
  * @param {object} request
- * @param {string|null} request.patientId - Conversation visée (null/0 : conversation non nominative).
+ * @param {string} request.conversationId - Conversation visée : celle du patient (@see discussionClient.js) ou une conversation éphémère 'job:<uuid>'.
  * @param {string|Array} request.content - Contenu du message utilisateur (@see buildUserMessageContent).
  * @param {string} [request.model]
  * @param {{nom: string, entree?: object}} [request.chaine] - Chaîne d'outils à démarrer (@see toolChains.js).
  * @param {string[]} [request.capture] - Outils dont l'appel réussi constitue le résultat : sans appel réussi, la demande échoue.
- * @param {boolean} [request.freshConversation] - Repart d'une conversation vierge au démarrage effectif de la demande.
  * @param {function({state: string, position: number}): void} [request.onState] - Suivi 'queued' / 'running'.
  * @returns {{requestId: string, promise: Promise<{status: string, result?: {name: string, args: object, result: *}, error?: string, content?: string, started: boolean, unreachable?: boolean}>, cancel: function(): void}}
  */
-function sendAiRequest({ patientId, content, model, chaine, capture, freshConversation, onState }) {
+function sendAiRequest({ conversationId, content, model, chaine, capture, onState }) {
     if (!aiRequestListenerRegistered) {
         aiRequestListenerRegistered = true;
         onOffscreenMessage(handleAiRequestMessage);
@@ -75,7 +74,7 @@ function sendAiRequest({ patientId, content, model, chaine, capture, freshConver
     };
     pendingAiRequests.set(requestId, pending);
     pending.armWatchdog();
-    sendOffscreenMessage({ type: 'userMessage', requestId, patientId, model, content, chaine, capture, freshConversation });
+    sendOffscreenMessage({ type: 'userMessage', requestId, conversationId, model, content, chaine, capture });
 
     return { requestId, promise, cancel: () => sendOffscreenMessage({ type: 'cancelRequest', requestId }) };
 }

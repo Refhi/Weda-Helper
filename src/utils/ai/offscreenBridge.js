@@ -127,7 +127,7 @@ async function resolveCurrentPatientIdWithWait() {
     return id;
 }
 
-async function executeRequestedToolCall({ callId, name, args, patientId }) {
+async function executeRequestedToolCall({ callId, name, args }) {
     // Signale régulièrement à l'engine que l'exécution est toujours en cours, afin qu'il remette
     // son timer à zéro (@see offscreenChatEngine.js keepaliveToolCall). Permet aux fonctions
     // lentes (ex: data scrapping) de dépasser le timeout de base sans que celui-ci soit élevé.

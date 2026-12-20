@@ -91,7 +91,7 @@ addTweak('/FolderMedical/HprimForm.aspx', 'biologieMasseAnalyse', async function
         const request = chatApi.request(prompt, [], {
             chaine: { nom: 'analyserBiologie', entree: { consignes: analysePrompt } },
             capture: ['renseignerAnalyseBiologie'],
-            freshConversation: true
+            visible: false // tâche de fond récurrente : ne doit pas prendre la place du chat de l'utilisateur
         });
         const outcome = await request.promise;
         if (outcome.status !== 'success') throw new Error(`Analyse IA non aboutie (${outcome.status}) : ${outcome.error}`);

@@ -212,7 +212,7 @@ async function listFieldsToAsk(extractedData, fullModeEnabled, excludedKeys = []
 }
 
 /**
- * Renvoie l'API du chat IA prête à recevoir une demande (génération en cours arrêtée, conversation vierge),
+ * Renvoie l'API du chat IA prête à recevoir une demande,
  * ou null si l'assistant est désactivé, sans connexion à un modèle, ou indisponible : l'appelant se rabat alors
  * sur l'analyse classique (regex/datamatrix, puis recherche du patient), sans interrompre la manipulation.
  */
@@ -240,9 +240,8 @@ async function prepareChatApi(fullModeEnabled) {
         return null;
     }
 
-    // Chaque demande repart d'une conversation vierge (option freshConversation de la demande, @see buildLauncherWithDocument),
-    // au moment où elle démarre réellement : sans cela l'historique (et les pièces jointes) des documents précédents
-    // resterait dans le contexte envoyé au modèle. Aucun stop()/reset ici : ils tueraient une demande déjà en cours.
+    // Chaque demande a sa propre conversation éphémère (@see publishChatApi) : ni historique ni pièces jointes des
+    // documents précédents dans le contexte du modèle, et la conversation de l'utilisateur reste intacte.
     return chatApi;
 }
 
@@ -286,10 +285,10 @@ async function buildLauncherWithDocument(chatApi, chainName, { instructions, cap
             ? `\n\n--- Corps du message accompagnant le PDF ---\n${messageBody}\n--- Fin du corps du message ---`
             : '';
         const attachments = pdfAttachmentsFromResolved(resolvedPdf, 'document.pdf');
-        sendToChatApi = () => chatApi.request(instructions + bodyContext, attachments, { chaine: { nom: chainName, entree }, capture, freshConversation: true });
+        sendToChatApi = () => chatApi.request(instructions + bodyContext, attachments, { chaine: { nom: chainName, entree }, capture });
     } else {
         const prompt = `${instructions}\n\n--- Texte du document ---\n${fullText}\n--- Fin du texte du document ---`;
-        sendToChatApi = () => chatApi.request(prompt, [], { chaine: { nom: chainName, entree }, capture, freshConversation: true });
+        sendToChatApi = () => chatApi.request(prompt, [], { chaine: { nom: chainName, entree }, capture });
     }
 
     console.log('[pdfParserAIExtraction] Demande à l\'IA, champs :', fieldsToAsk.map(f => f.key));

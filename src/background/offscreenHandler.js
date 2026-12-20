@@ -51,10 +51,10 @@ async function waitForOffscreenPortReady() {
 // Ports ouverts par les content scripts (un par onglet), indexés par tabId.
 const chatPortsByTabId = new Map();
 
-// Patient affiché par chaque onglet abonné (message 'subscribe'), pour diffuser (broadcast) les
-// événements de l'offpage à tous les onglets ouverts sur un même patient, pas seulement celui à
+// Conversation affichée par chaque onglet abonné (message 'subscribe'), pour diffuser (broadcast) les
+// événements de l'offpage à tous les onglets affichant une même conversation, pas seulement celui à
 // l'origine de la génération.
-const patientIdByTabId = new Map();
+const conversationIdByTabId = new Map();
 
 /**
  * Vérifie si un document offpage est déjà ouvert.
@@ -103,11 +103,11 @@ chrome.runtime.onConnect.addListener((port) => {
         console.log('[offscreenHandler] Document offpage connecté');
 
         // Relais offpage -> onglet(s) concerné(s) : soit un onglet précis (champ tabId), soit tous
-        // les onglets abonnés au patient concerné (champ patientId + broadcast: true).
+        // les onglets abonnés à la conversation concernée (champ conversationId + broadcast: true).
         port.onMessage.addListener((message) => {
             if (message?.broadcast) {
                 for (const [tabId, chatPort] of chatPortsByTabId) {
-                    if (patientIdByTabId.get(tabId) === message.patientId) chatPort.postMessage(message);
+                    if (conversationIdByTabId.get(tabId) === message.conversationId) chatPort.postMessage(message);
                 }
                 return;
             }
@@ -135,10 +135,10 @@ chrome.runtime.onConnect.addListener((port) => {
 
         // Relais onglet -> offpage (on tague le message avec le tabId d'origine pour le retour).
         // Le message 'subscribe' n'est pas transmis à l'offpage : il ne sert qu'à enregistrer le
-        // patient affiché par cet onglet, pour le ciblage des diffusions (broadcast).
+        // conversation affichée par cet onglet, pour le ciblage des diffusions (broadcast).
         port.onMessage.addListener(async (message) => {
             if (message?.type === 'subscribe') {
-                patientIdByTabId.set(tabId, message.patientId);
+                conversationIdByTabId.set(tabId, message.conversationId);
                 return;
             }
             await ensureOffscreenDocument();
@@ -154,7 +154,7 @@ chrome.runtime.onConnect.addListener((port) => {
             // un onglet pourtant bien connecté (broadcasts perdus jusqu'au prochain reload).
             if (chatPortsByTabId.get(tabId) !== port) return;
             chatPortsByTabId.delete(tabId);
-            patientIdByTabId.delete(tabId);
+            conversationIdByTabId.delete(tabId);
             console.log(`[offscreenHandler] Content script déconnecté (tabId ${tabId})`);
             offscreenPort?.postMessage({ type: 'tabDisconnected', tabId });
         });

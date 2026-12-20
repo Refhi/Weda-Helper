@@ -18,10 +18,17 @@
 // file ou en cours : le client en déduit que le moteur est vivant (@see utils/ai/aiRequests.js).
 const REQUEST_ALIVE_INTERVAL_MS = 10000;
 
-// Conversations actives, indexées par patientId (une seule conversation par patient, partagée
-// entre tous les onglets ouverts sur ce patient), plus une conversation "default" en l'absence de
-// patient identifié. Uniquement en mémoire : perdues à la fermeture du navigateur.
+// Conversations actives, indexées par conversationId. Deux familles :
+//  - la conversation d'un patient (id = patientId, ou 'default' en l'absence de patient identifié), partagée entre tous
+//    les onglets ouverts sur ce patient : c'est celle de l'utilisateur ;
+//  - les conversations éphémères 'job:<uuid>' (@see EPHEMERAL_PREFIX), une par demande lancée depuis le code (PDF Parser,
+//    analyse de biologie...) : elles ne touchent jamais à la conversation de l'utilisateur et peuvent tourner en parallèle.
+// Uniquement en mémoire : perdues à la fermeture du navigateur.
 const conversations = new Map();
+
+const EPHEMERAL_PREFIX = 'job:';
+// Nombre de conversations éphémères terminées conservées (consultables dans le chat), les plus anciennes sont supprimées.
+const MAX_FINISHED_EPHEMERAL_CONVERSATIONS = 10;
 
 /**
  * Requêtes (jobs) connues du moteur, indexées par requestId, de leur mise en file à leur fin.
@@ -37,20 +44,16 @@ const runningJobs = new Set();
 /** Appels de fonction en attente d'une réponse de l'onglet, indexés par callId. */
 const pendingToolCalls = new Map();
 
-function getConversationKey(patientId) {
-    return patientId || 'default';
-}
-
 /**
- * Récupère la conversation d'un patient donné, en l'initialisant avec le prompt système de base
+ * Récupère une conversation, en l'initialisant avec le prompt système de base
  * si elle n'existe pas encore.
  * @returns {Promise<object>} La conversation : { chatHistory, selectedModel, generationController }
  */
-async function getOrCreateConversation(patientId) {
-    const key = getConversationKey(patientId);
-    if (conversations.has(key)) return conversations.get(key);
+async function getOrCreateConversation(conversationId) {
+    if (conversations.has(conversationId)) return conversations.get(conversationId);
 
     const aiParams = await getAiParams();
+    if (conversations.has(conversationId)) return conversations.get(conversationId); // créée entre-temps par un appel concurrent
     const conversation = {
         chatHistory: [{ role: 'system', content: aiParams.basicSystemPrompt }],
         selectedModel: aiParams.defaultModel,
@@ -60,31 +63,31 @@ async function getOrCreateConversation(patientId) {
         // immédiatement afficher l'état courant plutôt que d'attendre le prochain événement.
         liveGeneration: null
     };
-    conversations.set(key, conversation);
+    conversations.set(conversationId, conversation);
     return conversation;
 }
 
-function resetConversation(patientId) {
-    conversations.delete(getConversationKey(patientId));
+function resetConversation(conversationId) {
+    conversations.delete(conversationId);
 }
 
-function stopGeneration(patientId) {
-    conversations.get(getConversationKey(patientId))?.generationController?.abort();
+function stopGeneration(conversationId) {
+    conversations.get(conversationId)?.generationController?.abort();
 }
 
-function setModel(patientId, model) {
-    getOrCreateConversation(patientId).then(conversation => { conversation.selectedModel = model; });
+function setModel(conversationId, model) {
+    getOrCreateConversation(conversationId).then(conversation => { conversation.selectedModel = model; });
 }
 
 /**
  * Renvoie l'état courant d'une conversation à l'onglet demandeur, pour reconstruire l'affichage
  * après un rechargement de page (le content script ne conserve lui-même aucun état).
  */
-async function sendStateSync(tabId, patientId) {
-    const conversation = await getOrCreateConversation(patientId);
+async function sendStateSync(tabId, conversationId) {
+    const conversation = await getOrCreateConversation(conversationId);
     sendToTab(tabId, {
         type: 'stateSync',
-        patientId,
+        conversationId,
         // Le message système (prompt de base) n'a pas sa place dans l'affichage, on ne renvoie que
         // les tours user/assistant.
         history: conversation.chatHistory.filter(m => m.role !== 'system'),
@@ -111,9 +114,9 @@ function sendToTab(tabId, message) {
  * @see background/offscreenHandler.js), pour que tous les onglets ouverts sur ce patient restent
  * synchronisés en temps réel, quel que soit celui à l'origine de la génération.
  */
-function broadcastToPatient(patientId, message) {
+function broadcastToConversation(conversationId, message) {
     try {
-        backgroundPort.postMessage({ ...message, patientId, broadcast: true });
+        backgroundPort.postMessage({ ...message, conversationId, broadcast: true });
     } catch (e) {
         console.warn('[offscreenChatEngine] Port déconnecté, broadcast non transmis :', message.type, e.message);
     }
@@ -125,7 +128,7 @@ function broadcastToPatient(patientId, message) {
  * `executeToolCall` d'openAiClient.
  * @returns {Promise<*>} Le résultat renvoyé par le content script.
  */
-function executeToolCallOnTab(tabId, name, args, patientId, requestId, timeoutMs) {
+function executeToolCallOnTab(tabId, name, args, requestId, timeoutMs) {
     return new Promise((resolve, reject) => {
         const callId = crypto.randomUUID();
         const pending = { tabId, requestId, resolve, reject, timeoutId: null };
@@ -141,8 +144,7 @@ function executeToolCallOnTab(tabId, name, args, patientId, requestId, timeoutMs
         pending.armTimeout = armTimeout;
         armTimeout();
         pendingToolCalls.set(callId, pending);
-        // patientId transmis pour que le content script vérifie qu'il correspond au dossier réellement ouvert (@see offscreenBridge.js).
-        sendToTab(tabId, { type: 'toolCallRequest', callId, name, args, patientId });
+        sendToTab(tabId, { type: 'toolCallRequest', callId, name, args });
     });
 }
 
@@ -183,22 +185,29 @@ function rejectPendingToolCallsForTab(tabId) {
     }
 }
 
+/** Supprime les plus anciennes conversations éphémères terminées au-delà de MAX_FINISHED_EPHEMERAL_CONVERSATIONS. */
+function pruneEphemeralConversations() {
+    const busy = new Set([...jobs.values()].map(job => job.conversationId));
+    const finished = [...conversations.keys()].filter(id => id.startsWith(EPHEMERAL_PREFIX) && !busy.has(id));
+    for (const id of finished.slice(0, Math.max(0, finished.length - MAX_FINISHED_EPHEMERAL_CONVERSATIONS))) {
+        conversations.delete(id);
+    }
+}
+
 /**
  * Met en file une requête (message utilisateur saisi, ou demande lancée depuis le code) : elle sera
  * traitée dès qu'un créneau est libre (@see pumpJobs), sans jamais être rejetée pour cause d'occupation.
  * Le seul refus possible est une file pleine (option IAassistantMaxQueueSize), signalé par le statut 'queue_full'.
- * @param {{tabId: number, requestId: string, patientId: string|null, content: string|Array, model?: string,
- *   chaine?: {nom: string, entree?: object}, capture?: string[], freshConversation?: boolean}} message
+ * @param {{tabId: number, requestId: string, conversationId: string, content: string|Array, model?: string,
+ *   chaine?: {nom: string, entree?: object}, capture?: string[]}} message
  * `chaine` : chaîne d'outils à démarrer avant la première requête (@see toolChains.js).
  * `capture` : noms d'outils dont le dernier appel réussi constitue le résultat de la requête. Si fourni, la requête
  * n'est un succès que si l'un d'eux a été appelé avec succès ; son `{ name, args, result }` est renvoyé dans `requestEnd`.
- * `freshConversation` : repart d'une conversation vierge au démarrage effectif de la requête (et non à sa mise en file).
  */
-async function enqueueRequest({ tabId, requestId, patientId, content, model, chaine, capture, freshConversation }) {
+async function enqueueRequest({ tabId, requestId, conversationId, content, model, chaine, capture }) {
     const { maxQueueSize } = await getAiParams();
     const job = {
-        requestId, tabId, patientId, content, model, chaine, capture, freshConversation,
-        key: getConversationKey(patientId),
+        requestId, tabId, conversationId, content, model, chaine, capture,
         state: 'queued',
         cancelled: false, stalled: false,
         captured: null,
@@ -206,7 +215,7 @@ async function enqueueRequest({ tabId, requestId, patientId, content, model, cha
         touch: null
     };
     if (jobQueue.length >= maxQueueSize) {
-        sendToTab(tabId, { type: 'requestEnd', requestId, patientId, status: 'queue_full', started: false, error: `File d'attente de l'assistant IA pleine (${maxQueueSize} requêtes en attente).` });
+        sendToTab(tabId, { type: 'requestEnd', requestId, conversationId, status: 'queue_full', started: false, error: `File d'attente de l'assistant IA pleine (${maxQueueSize} requêtes en attente).` });
         return;
     }
     jobs.set(requestId, job);
@@ -218,7 +227,7 @@ async function enqueueRequest({ tabId, requestId, patientId, content, model, cha
 
 /** Informe l'onglet demandeur de l'état de sa requête (état + position dans la file). */
 function notifyJobState(job, type) {
-    sendToTab(job.tabId, { type, requestId: job.requestId, patientId: job.patientId, state: job.state, position: jobQueue.indexOf(job) + 1 });
+    sendToTab(job.tabId, { type, requestId: job.requestId, conversationId: job.conversationId, state: job.state, position: jobQueue.indexOf(job) + 1 });
 }
 
 /**
@@ -229,7 +238,7 @@ async function pumpJobs() {
     const { maxConcurrentRequests } = await getAiParams();
     for (const job of [...jobQueue]) {
         if (runningJobs.size >= maxConcurrentRequests) break;
-        if ([...runningJobs].some(running => running.key === job.key)) continue;
+        if ([...runningJobs].some(running => running.conversationId === job.conversationId)) continue;
         jobQueue.splice(jobQueue.indexOf(job), 1);
         runningJobs.add(job);
         job.state = 'running';
@@ -274,9 +283,10 @@ function finishJob(job, { status, error = null, content = null, finishReason = n
     const started = job.state === 'running';
     job.state = status;
     sendToTab(job.tabId, {
-        type: 'requestEnd', requestId: job.requestId, patientId: job.patientId, status, started, error, content, finishReason,
+        type: 'requestEnd', requestId: job.requestId, conversationId: job.conversationId, status, started, error, content, finishReason,
         result: job.captured
     });
+    pruneEphemeralConversations();
     pumpJobs();
 }
 
@@ -285,9 +295,8 @@ function finishJob(job, { status, error = null, content = null, finishReason = n
  * progression aux onglets du patient au fur et à mesure (relais par le background).
  */
 async function runJob(job) {
-    const { patientId, tabId, requestId } = job;
-    if (job.freshConversation) resetConversation(patientId);
-    const conversation = await getOrCreateConversation(patientId);
+    const { conversationId, tabId, requestId } = job;
+    const conversation = await getOrCreateConversation(conversationId);
     if (job.model) conversation.selectedModel = job.model;
     const { stallTimeoutMs, toolCallTimeoutMs } = await getAiParams();
 
@@ -320,7 +329,7 @@ async function runJob(job) {
             tools: await listerDefinitionsOutils(),
             chaineInitiale: job.chaine,
             signal: controller.signal,
-            executeToolCall: (name, args) => executeToolCallOnTab(tabId, name, args, patientId, requestId, toolCallTimeoutMs),
+            executeToolCall: (name, args) => executeToolCallOnTab(tabId, name, args, requestId, toolCallTimeoutMs),
             onChunk: (chunk) => {
                 job.touch();
                 if (chunk.contentDelta) {
@@ -329,7 +338,7 @@ async function runJob(job) {
                 }
                 if (chunk.reasoningDelta) conversation.liveGeneration.reasoning += chunk.reasoningDelta;
                 if (chunk.finishReason) lastFinishReason = chunk.finishReason;
-                broadcastToPatient(patientId, { type: 'assistantChunk', requestId, ...chunk });
+                broadcastToConversation(conversationId, { type: 'assistantChunk', requestId, ...chunk });
             },
             onToolCall: (event) => {
                 job.touch();
@@ -346,22 +355,22 @@ async function runJob(job) {
                 const index = toolCalls.findIndex(t => t.id === event.id);
                 if (index === -1) toolCalls.push({ ...event });
                 else toolCalls[index] = { ...toolCalls[index], ...event };
-                broadcastToPatient(patientId, { type: 'toolCallEvent', requestId, ...event });
+                broadcastToConversation(conversationId, { type: 'toolCallEvent', requestId, ...event });
             },
-            onWarning: (warning) => broadcastToPatient(patientId, { type: 'assistantWarning', requestId, warning })
+            onWarning: (warning) => broadcastToConversation(conversationId, { type: 'assistantWarning', requestId, warning })
         });
 
         if (!finalContent || !finalContent.trim()) {
             // Le modèle s'est arrêté sans produire de réponse finale (limite de tokens, filtre de
             // contenu...) : on retire le message utilisateur pour permettre de reformuler proprement.
             conversation.chatHistory.pop();
-            broadcastToPatient(patientId, { type: 'assistantEmpty', requestId, finishReason: lastFinishReason });
+            broadcastToConversation(conversationId, { type: 'assistantEmpty', requestId, finishReason: lastFinishReason });
             outcome = job.captured
                 ? { status: 'success', finishReason: lastFinishReason }
                 : { status: 'failed', error: "Le modèle n'a renvoyé aucune réponse.", finishReason: lastFinishReason };
         } else {
             conversation.chatHistory.push({ role: 'assistant', content: finalContent });
-            broadcastToPatient(patientId, { type: 'assistantDone', requestId, content: finalContent, finishReason: lastFinishReason });
+            broadcastToConversation(conversationId, { type: 'assistantDone', requestId, content: finalContent, finishReason: lastFinishReason });
             const manquant = job.capture && !job.captured
                 ? `Le modèle a terminé sans appeler avec succès ${job.capture.join(' ou ')}.`
                 : null;
@@ -373,21 +382,21 @@ async function runJob(job) {
         if (error.name === 'AbortError' && job.stalled) {
             conversation.chatHistory.pop();
             const message = `Aucune activité depuis ${stallTimeoutMs / 1000} s : requête abandonnée.`;
-            broadcastToPatient(patientId, { type: 'assistantError', requestId, error: message });
+            broadcastToConversation(conversationId, { type: 'assistantError', requestId, error: message });
             outcome = { status: 'stalled', error: message };
         } else if (error.name === 'AbortError' && accumulatedContent.trim()) {
             // Arrêt volontaire (bouton Stop) : le contenu partiel déjà généré est conservé comme réponse.
             conversation.chatHistory.push({ role: 'assistant', content: accumulatedContent });
-            broadcastToPatient(patientId, { type: 'assistantAborted', requestId, content: accumulatedContent });
+            broadcastToConversation(conversationId, { type: 'assistantAborted', requestId, content: accumulatedContent });
             outcome = { status: 'aborted', content: accumulatedContent };
         } else if (error.name === 'AbortError') {
             conversation.chatHistory.pop();
-            broadcastToPatient(patientId, { type: 'assistantError', requestId, error: 'Génération interrompue.' });
+            broadcastToConversation(conversationId, { type: 'assistantError', requestId, error: 'Génération interrompue.' });
             outcome = { status: 'aborted', error: 'Génération interrompue.' };
         } else {
             conversation.chatHistory.pop(); // retire le message utilisateur pour permettre de reformuler/réessayer
             console.error('[offscreenChatEngine] Erreur lors du traitement du message utilisateur :', error);
-            broadcastToPatient(patientId, { type: 'assistantError', requestId, error: error.message || String(error) });
+            broadcastToConversation(conversationId, { type: 'assistantError', requestId, error: error.message || String(error) });
             outcome = { status: 'failed', error: error.message || String(error) };
         }
     } finally {

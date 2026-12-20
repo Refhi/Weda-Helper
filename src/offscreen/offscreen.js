@@ -31,16 +31,16 @@ function connectToBackground() {
                 keepaliveToolCall(message);
                 break;
             case 'resetChat':
-                resetConversation(message.patientId);
+                resetConversation(message.conversationId);
                 break;
             case 'stopGeneration':
-                stopGeneration(message.patientId);
+                stopGeneration(message.conversationId);
                 break;
             case 'setModel':
-                setModel(message.patientId, message.model);
+                setModel(message.conversationId, message.model);
                 break;
             case 'requestState':
-                sendStateSync(message.tabId, message.patientId);
+                sendStateSync(message.tabId, message.conversationId);
                 break;
             case 'tabDisconnected':
                 rejectPendingToolCallsForTab(message.tabId);
