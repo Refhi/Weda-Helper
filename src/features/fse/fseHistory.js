@@ -8,6 +8,8 @@
  * @requires tweaks.js (addTweak)
  * @requires storage.js (getOptionPromise)
  * @requires dataScrapper.js (recoverData)
+ * @requires dataInserter.js (insertData), dataInserterFseVtt.js (cible toFseVttCotations, sur /vtt/fse.aspx uniquement)
+ * @requires notifications.js (sendWedaNotif)
  */
 
 // Cache partagé
@@ -237,10 +239,38 @@ async function showBillingData(billingData, billingDataFiltered) {
     function updateBillingData(data) {
         billingDataContainer.querySelectorAll('div').forEach(div => div.remove());
         const dataContainer = document.createElement('div');
+        // Sur la FSE VTT, cliquer sur une cotation la reprend dans la facture en cours (@see dataInserterFseVtt.js)
+        const cotationCliquable = window.location.pathname.includes('/vtt/fse.aspx');
         data.forEach(item => {
-            dataContainer.innerHTML += `<p>${item.Date} - ${item.Actes} - ${item.Montant} - ${item.MontantFacture} ${item.Mode}</p>`;
+            const ligne = document.createElement('p');
+            if (cotationCliquable) {
+                // Toute la ligne est cliquable : fond au survol, curseur main et flèche d'application en début de ligne
+                ligne.style.cssText = 'cursor: pointer; padding: 2px 6px; border-radius: 4px;';
+                ligne.title = `Weda-Helper : cliquer pour remplacer les cotations de la FSE par ${item.Actes}`;
+                const fleche = document.createElement('span');
+                fleche.textContent = '⬅ ';
+                fleche.style.color = '#4a7ebb';
+                ligne.append(fleche);
+                ligne.addEventListener('mouseenter', () => { ligne.style.background = '#e8f0fe'; });
+                ligne.addEventListener('mouseleave', () => { ligne.style.background = ''; });
+                ligne.addEventListener('click', () => appliquerCotationHistorique(item.Actes));
+            }
+            ligne.append(`${item.Date} - ${item.Actes} - ${item.Montant} - ${item.MontantFacture} ${item.Mode}`);
+            dataContainer.appendChild(ligne);
         });
         billingDataContainer.appendChild(dataContainer);
+    }
+}
+
+/**
+ * Remplace les cotations de la FSE VTT en cours par celles d'une ligne de l'historique (ex. "VG+MD+9IK").
+ * @param {string} actes
+ */
+async function appliquerCotationHistorique(actes) {
+    const reponse = await insertData('toFseVttCotations', { cotations: actes });
+    const echec = reponse.error || reponse.details?.echec;
+    if (echec) {
+        sendWedaNotif({ message: `Cotation "${actes}" non appliquée : ${echec}`, type: 'fail', icon: 'error' });
     }
 }
 
