@@ -635,7 +635,6 @@ async function createChatWindow(widget, { geometry, onClose }) {
         parent: widget,
         toolbar: true,
         hideOnClose: true,
-        startHidden: true,
         geometry,
         onClose,
         minWidth: CHAT_WINDOW_MIN_WIDTH,
@@ -643,10 +642,12 @@ async function createChatWindow(widget, { geometry, onClose }) {
         defaultPosition: { right: 20, bottom: 90 },
         defaultSize: { width: 380, height: 500 },
         zIndex: 'auto',
-        style: { border: 'none', borderRadius: '12px', boxShadow: '0 8px 30px rgba(0,0,0,0.15)', font: 'inherit', overflow: 'hidden' },
-        titleBarStyle: { background: '#343541', color: 'white', borderBottom: 'none', borderRadius: '0', padding: '10px 12px' },
-        toolbarStyle: { background: '#40414f', color: 'white', borderBottom: '1px solid #2a2b32' },
-        contentStyle: { padding: '0', overflow: 'hidden', display: 'flex', flexDirection: 'column' }
+        styles: {
+            window: { border: 'none', borderRadius: '12px', boxShadow: '0 8px 30px rgba(0,0,0,0.15)', font: 'inherit', overflow: 'hidden' },
+            titleBar: { background: '#343541', color: 'white', borderBottom: 'none', borderRadius: '0', padding: '10px 12px' },
+            toolbar: { background: '#40414f', color: 'white', borderBottom: '1px solid #2a2b32' },
+            content: { padding: '0', overflow: 'hidden', display: 'flex', flexDirection: 'column' }
+        }
     });
     titleEl.id = 'wedaHelper-header-title';
     toolbarEl.id = 'wedaHelper-chat-toolbar';

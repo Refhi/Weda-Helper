@@ -26,13 +26,10 @@
  * @param {() => void} [options.onClose] - Appelé à la fermeture (croix ou closeFloatingWindow).
  * @param {boolean} [options.toolbar=false] - Ajoute sous la barre de titre une barre d'outils (toolbarEl) pour les boutons secondaires.
  * @param {HTMLElement} [options.parent=document.body] - Élément où insérer la fenêtre.
- * @param {boolean} [options.hideOnClose=false] - La fermeture masque la fenêtre au lieu de la supprimer : son contenu et ses
- *   références DOM sont conservés, et show() la ré-affiche (ex. chat IA).
- * @param {boolean} [options.startHidden=false] - Fenêtre créée masquée (avec hideOnClose).
- * @param {object} [options.style] - Styles CSS surchargeant ceux de la fenêtre.
- * @param {object} [options.titleBarStyle] - Styles CSS surchargeant ceux de la barre de titre (ex. thème sombre).
- * @param {object} [options.toolbarStyle] - Styles CSS surchargeant ceux de la barre d'outils.
- * @param {object} [options.contentStyle] - Styles CSS surchargeant ceux du conteneur de contenu.
+ * @param {boolean} [options.hideOnClose=false] - Fenêtre créée masquée ; la fermeture la masque au lieu de la supprimer : son contenu
+ *   et ses références DOM sont conservés, et show() la ré-affiche (ex. chat IA).
+ * @param {{window?:object, titleBar?:object, toolbar?:object, content?:object}} [options.styles] - Styles CSS surchargeant ceux
+ *   de chaque zone (ex. thème sombre).
  * @returns {Promise<{element: HTMLElement, content: HTMLElement, titleEl: HTMLElement, toolbarEl: HTMLElement|null, close: () => void, show: () => void, layout: object}>}
  *   content : conteneur (défilant) où placer le contenu de la fenêtre.
  */
@@ -53,11 +50,7 @@ async function createFloatingWindow({
     toolbar = false,
     parent = document.body,
     hideOnClose = false,
-    startHidden = false,
-    style = {},
-    titleBarStyle = {},
-    toolbarStyle = {},
-    contentStyle = {}
+    styles = {}
 }) {
     if (!id) throw new Error('[floatingPanelLayout] createFloatingWindow : id obligatoire.');
     closeFloatingWindow(id);
@@ -75,7 +68,7 @@ async function createFloatingWindow({
         font: '12px sans-serif', boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
         // Masquée le temps de restaurer la géométrie mémorisée, pour ne pas la voir "sauter".
         visibility: 'hidden',
-        ...style
+        ...styles.window
     });
     if (defaultSize) {
         element.style.width = toCssSize(defaultSize.width);
@@ -94,15 +87,15 @@ async function createFloatingWindow({
         }
         onClose();
     };
-    const show = () => { element.style.display = style.display || 'flex'; };
+    const show = () => { element.style.display = 'flex'; };
     element.addEventListener('wedaHelperCloseWindow', close);
 
     const { titleBar, titleEl, toolbarEl } = addFloatingTitleBar(element, {
-        title, closable, onClose: close, withToolbar: toolbar, style: titleBarStyle, toolbarStyle
+        title, closable, onClose: close, withToolbar: toolbar,         style: styles.titleBar, toolbarStyle: styles.toolbar
     });
 
     const content = document.createElement('div');
-    Object.assign(content.style, { flex: '1 1 auto', minHeight: '0', overflow: 'auto', padding: '8px', ...contentStyle });
+    Object.assign(content.style, { flex: '1 1 auto', minHeight: '0', overflow: 'auto', padding: '8px', ...styles.content });
 
     element.appendChild(content);
     parent.appendChild(element);
@@ -119,7 +112,7 @@ async function createFloatingWindow({
     });
     await layout.ready;
     element.style.visibility = '';
-    if (startHidden) element.style.display = 'none';
+    if (hideOnClose) element.style.display = 'none';
     return { element, content, titleEl, toolbarEl, close, show, layout };
 }
 
