@@ -79,7 +79,7 @@ addTweak(homePageUrls, 'autoSelectPatientCV', async function () {
 
 
     // sélectionne automatiquement le dossier patient lié s'il est seul sur la carte
-    let patientSelector = '#mat-dialog-0 > vz-lecture-cv table .grid-item'
+    let patientSelector = 'mat-dialog-container > :is(vz-lecture-cv, vtt-lecture-cv) table .grid-item'
     const lookForPatient = () => {
         var elements = document.querySelectorAll(patientSelector);
         // remove from the elements all without only capital letters or spaces in the text
