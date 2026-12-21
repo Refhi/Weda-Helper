@@ -33,19 +33,24 @@ async function addAIChatClient() {
      */
     let chatConversationId = null;
 
-    injectChatWidgetStyles();
-
-    const widget = createChatWidgetElement();
-
-    // --- Logique du chat ---
     // Modèle actuellement sélectionné pour les appels, parmi tous les modèles détectés (getAiParams().availableModels,
     // tous ports actifs confondus). Initialisé au modèle résolu au démarrage (préféré si trouvé, sinon premier disponible),
     // puis mis à jour par l'état de l'offpage (voir handleOffscreenMessage, cas 'stateSync') s'il diffère.
+    // Résolu avant la création du widget : plus aucun await entre son insertion et l'application de sa géométrie.
     let selectedModel = (await getAiParams()).defaultModel;
     function getCurrentModel() {
         return selectedModel;
     }
 
+    injectChatWidgetStyles();
+
+    const widget = createChatWidgetElement();
+    // Insertion dans le DOM puis application de la géométrie dans le même tick : la bulle n'est jamais peinte à la position par défaut.
+    if (document.getElementById('wedaHelper-chat-widget')) return;
+    document.body.appendChild(widget);
+    const chatWindowHandle = await createChatWindow(widget, { geometry: layoutData.window, onClose: onChatClosed });
+
+    // --- Logique du chat ---
 
     /**
      * État de la génération en cours (bulles DOM à mettre à jour au fil des événements reçus de
@@ -68,10 +73,8 @@ async function addAIChatClient() {
     let promptHistoryDraft = ''; // texte en cours de saisie, sauvegardé avant de naviguer dans l'historique
 
 
-    const chatWindow = widget.querySelector('#wedaHelper-chat-window');
-    const chatHeader = widget.querySelector('#wedaHelper-chat-header');
+    const chatWindow = chatWindowHandle.element;
     const chatToggle = widget.querySelector('#wedaHelper-chat-toggle');
-    const closeChat = widget.querySelector('#wedaHelper-close-chat');
     const chatForm = widget.querySelector('#wedaHelper-chat-form');
     const chatInput = widget.querySelector('#wedaHelper-chat-input');
     const chatSubmitButton = widget.querySelector('#wedaHelper-chat-submit');
@@ -129,10 +132,7 @@ async function addAIChatClient() {
         domPurifyAvailable: !!domPurifyApi
     });
 
-    // Insertion dans le DOM puis application de la géométrie dans le même tick : la bulle n'est jamais peinte à la position par défaut.
-    if (document.getElementById('wedaHelper-chat-widget')) return;
-    document.body.appendChild(widget);
-    setupChatWidgetLayout({ widget, chatWindow, chatHeader, chatToggle, chatInput, inputResizeHandle, initialData: layoutData });
+    setupChatWidgetLayout({ widget, chatToggle, chatInput, inputResizeHandle, initialData: layoutData });
 
     // --- Gestion des pièces jointes (documents/images envoyés au modèle) ---
     // Extensions/types traités comme du texte brut (extrait puis injecté dans le message,
@@ -916,24 +916,28 @@ async function addAIChatClient() {
 
     let isOpen = false;
     function toggleChat() {
-        isOpen = !isOpen;
         if (isOpen) {
-            chatWindow.classList.add('open');
+            chatWindowHandle.close();
+        } else {
+            isOpen = true;
+            chatWindowHandle.show();
             updateExternalWarning(); // l'URL a pu être modifiée dans les options depuis le dernier affichage
             chatToggle.style.display = 'none';
             chatInput.focus();
             shortcutsPanel.classList.add('open');
             startShortcutsSyncLoop();
-        } else {
-            chatWindow.classList.remove('open');
-            chatToggle.style.display = 'flex';
-            shortcutsPanel.classList.remove('open');
-            stopShortcutsSyncLoop();
         }
     }
 
+    // Appelé par la croix de la fenêtre (ou chatWindowHandle.close()) : la fenêtre est déjà masquée.
+    function onChatClosed() {
+        isOpen = false;
+        chatToggle.style.display = 'flex';
+        shortcutsPanel.classList.remove('open');
+        stopShortcutsSyncLoop();
+    }
+
     chatToggle.addEventListener('click', toggleChat);
-    closeChat.addEventListener('click', toggleChat);
 
     // Ferme le chat avec Echap, comme la plupart des fenêtres flottantes.
     document.addEventListener('keydown', (event) => {

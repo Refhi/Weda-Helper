@@ -1,7 +1,7 @@
 /**
  * @file chatWidgetLayout.js
- * @description Position, déplacement et redimensionnement du widget de chat IA (bulle flottante
- * et fenêtre), avec persistance de la géométrie (@see discussionClient.js).
+ * @description Position, déplacement de la bulle du chat IA et redimensionnement du champ de saisie, avec persistance de la
+ * géométrie de la bulle (@see discussionClient.js). La fenêtre du chat est gérée par createFloatingWindow (@see createChatWindow).
  */
 /** Identifiants des deux éléments flottants du chat : repères de sauvegarde de leur géométrie (@see attachPersistentFloatingPanel). */
 const CHAT_WIDGET_ID = 'wedaHelper-chat-widget';
@@ -28,24 +28,13 @@ async function loadChatWidgetLayoutData() {
  * Active le déplacement de la bulle et de la fenêtre de chat, le redimensionnement de la fenêtre
  * par ses bords et celui du champ de saisie, en restaurant la géométrie sauvegardée.
  */
-function setupChatWidgetLayout({ widget, chatWindow, chatHeader, chatToggle, chatInput, inputResizeHandle, initialData }) {
+function setupChatWidgetLayout({ widget, chatToggle, chatInput, inputResizeHandle, initialData }) {
     // La géométrie est préchargée (initialData) et appliquée de façon synchrone, dans le même tick que l'insertion du widget (voir addAIChatClient) : aucune frame peinte à la position par défaut.
     attachPersistentFloatingPanel(widget, {
         id: CHAT_WIDGET_ID,
         initialGeometry: initialData.widget,
         dragHandle: chatToggle,
         suppressClickOnDrag: true
-    });
-
-    attachPersistentFloatingPanel(chatWindow, {
-        id: CHAT_WINDOW_ID,
-        initialGeometry: initialData.window,
-        dragHandle: chatHeader,
-        resizable: true,
-        minWidth: CHAT_WINDOW_MIN_WIDTH,
-        minHeight: CHAT_WINDOW_MIN_HEIGHT,
-        fallbackSize: { width: 380, height: 500 },
-        canStartDrag: event => !event.target.closest('button')
     });
 
     function makeTopLeftResizable(handleEl, targetEl, { minHeight, maxHeight = Infinity }) {

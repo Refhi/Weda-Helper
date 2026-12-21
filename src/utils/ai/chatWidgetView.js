@@ -65,40 +65,8 @@ function injectChatWidgetStyles() {
             white-space: nowrap;
             border: 0;
         }
-        #wedaHelper-chat-window {
-            position: fixed;
-            width: 380px;
-            height: 500px;
-            min-width: 260px;
-            min-height: 200px;
-            background: #ffffff;
-            border-radius: 12px;
-            box-shadow: 0 8px 30px rgba(0,0,0,0.15);
-            bottom: 90px;
-            right: 20px;
-            overflow: hidden;
-            display: none;
-            flex-direction: column;
-            transform: scale(0);
-            transform-origin: bottom right;
-            transition: transform 0.3s cubic-bezier(0.176, 0.085, 0.432, 1.275);
-        }
-        #wedaHelper-chat-window.open {
-            display: flex;
-            transform: scale(1);
-        }
-        #wedaHelper-chat-header {
-            background: #343541;
-            color: white;
-            padding: 15px;
-            font-weight: bold;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            user-select: none;
-            touch-action: none;
-        }
-        #wedaHelper-close-chat { background: none; border: none; color: white; cursor: pointer; font-size: 20px; }
+        #wedaHelper-chat-toolbar { font-size: 12px; }
+        #wedaHelper-chat-toolbar > * { min-width: 0; }
         #wedaHelper-info-chat {
             background: white;
             color: white;
@@ -138,7 +106,7 @@ function injectChatWidgetStyles() {
             position: relative;
             width: 44px;
             height: 22px;
-            margin-left: 10px;
+            flex: 0 0 auto;
             border: none;
             border-radius: 11px;
             background: #5a8dee;
@@ -164,18 +132,17 @@ function injectChatWidgetStyles() {
             transition: transform 0.2s;
         }
         #wedaHelper-profile-toggle.second .knob { transform: translateX(22px); }
-        #wedaHelper-header-title { white-space: nowrap; }
         #wedaHelper-header-model {
-            margin-left: 8px;
+            flex: 1 1 60px;
             font-size: 11px;
             font-weight: normal;
             opacity: 0.85;
-            max-width: 120px;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
         }
-        #wedaHelper-header-actions { display: flex; align-items: center; }
+        #wedaHelper-header-actions { display: flex; align-items: center; margin-left: auto; flex: 0 0 auto; }
+        #wedaHelper-header-actions > :last-child { margin-right: 0; }
         #wedaHelper-external-warning {
             display: none;
             position: relative;
@@ -197,7 +164,7 @@ function injectChatWidgetStyles() {
         #wedaHelper-info-popover {
             display: none;
             position: absolute;
-            top: 55px;
+            top: 85px;
             right: 15px;
             width: 320px;
             max-height: 380px;
@@ -612,7 +579,8 @@ function injectChatWidgetStyles() {
 }
 
 /**
- * Construit (sans l'insérer dans la page) le conteneur du widget de chat.
+ * Construit (sans l'insérer dans la page) le conteneur du widget de chat. Le corps de la fenêtre y est dans
+ * #wedaHelper-chat-body, déplacé dans la fenêtre flottante par createChatWindow.
  * @returns {HTMLDivElement}
  */
 function createChatWidgetElement() {
@@ -620,37 +588,7 @@ function createChatWidgetElement() {
     widget.id = 'wedaHelper-chat-widget';
     widget.innerHTML = `
         <div id="wedaHelper-chat-shortcuts"></div>
-        <div id="wedaHelper-chat-window">
-            <div id="wedaHelper-chat-header">
-                <div style="display:flex;align-items:center;"><span id="wedaHelper-header-title">Assistant Local (Beta)</span>
-                <button id="wedaHelper-profile-toggle" type="button" role="switch" title="Basculer entre le serveur/modèle 1 et 2"><span class="knob">1</span></button>
-                <span id="wedaHelper-header-model"></span></div>
-                <div id="wedaHelper-header-actions">
-                    <span id="wedaHelper-external-warning">!</span>
-                    <button id="wedaHelper-reset-chat" type="button" title="Réinitialiser la conversation">↺</button>
-                    <button id="wedaHelper-info-chat" type="button" title="Paramètres">⚙️</button>
-                    <button id="wedaHelper-close-chat" type="button">&times;</button>
-                </div>
-            </div>
-            <div id="wedaHelper-chat-tabs"></div>
-            <div id="wedaHelper-chat-patient"></div>
-            <div id="wedaHelper-chat-history"></div>
-            <div id="wedaHelper-info-popover"></div>
-            <div id="wedaHelper-chat-messages"></div>
-            <form id="wedaHelper-chat-form">
-                <div id="wedaHelper-attachments-preview"></div>
-                <div id="wedaHelper-chat-input-row">
-                    <input type="file" id="wedaHelper-file-input" accept=".pdf,.txt,.md,.csv,.log,.json,image/*" multiple style="display:none;">
-                    <button type="button" id="wedaHelper-attach-file" title="Joindre un ou plusieurs fichiers (PDF, texte, image)">📎</button>
-                    <div id="wedaHelper-input-wrapper">
-                        <div id="wedaHelper-input-resize-handle" title="Redimensionner"></div>
-                        <textarea id="wedaHelper-chat-input" placeholder="Écrivez un message..." autocomplete="off" required rows="2"></textarea>
-                    </div>
-                    <button type="submit" id="wedaHelper-chat-submit">Envoyer</button>
-                    <button type="button" id="wedaHelper-chat-stop" title="Arrêter la génération">Stop</button>
-                </div>
-            </form>
-        </div>
+        <div id="wedaHelper-chat-body"></div>
         <button id="wedaHelper-chat-toggle" type="button" title="Assistant IA ✨" aria-label="Ouvrir l'assistant IA">
             <span class="wedaHelper-chat-toggle-main" aria-hidden="true">💬</span>
             <span class="wedaHelper-chat-toggle-badge" aria-hidden="true">✨</span>
@@ -659,5 +597,70 @@ function createChatWidgetElement() {
         <button id="wedaHelper-copy-message-btn" type="button" title="Copier le message">📋</button>
         <button id="wedaHelper-tool-result-btn" type="button">?</button>
     `;
+    widget.querySelector('#wedaHelper-chat-body').innerHTML = `
+        <div id="wedaHelper-chat-tabs"></div>
+        <div id="wedaHelper-chat-patient"></div>
+        <div id="wedaHelper-chat-history"></div>
+        <div id="wedaHelper-info-popover"></div>
+        <div id="wedaHelper-chat-messages"></div>
+        <form id="wedaHelper-chat-form">
+            <div id="wedaHelper-attachments-preview"></div>
+            <div id="wedaHelper-chat-input-row">
+                <input type="file" id="wedaHelper-file-input" accept=".pdf,.txt,.md,.csv,.log,.json,image/*" multiple style="display:none;">
+                <button type="button" id="wedaHelper-attach-file" title="Joindre un ou plusieurs fichiers (PDF, texte, image)">📎</button>
+                <div id="wedaHelper-input-wrapper">
+                    <div id="wedaHelper-input-resize-handle" title="Redimensionner"></div>
+                    <textarea id="wedaHelper-chat-input" placeholder="Écrivez un message..." autocomplete="off" required rows="2"></textarea>
+                </div>
+                <button type="submit" id="wedaHelper-chat-submit">Envoyer</button>
+                <button type="button" id="wedaHelper-chat-stop" title="Arrêter la génération">Stop</button>
+            </div>
+        </form>
+    `;
     return widget;
+}
+
+/**
+ * Crée la fenêtre du chat avec createFloatingWindow (titre, croix, barre d'outils, déplacement, redimensionnement et géométrie
+ * mémorisée) : elle est créée masquée une fois pour toutes, la croix la masque (hideOnClose) et show() la ré-affiche.
+ * Le widget doit déjà être dans la page (la géométrie n'est appliquée qu'à un élément inséré).
+ * @param {HTMLElement} widget - Widget créé par createChatWidgetElement ; la fenêtre y est insérée.
+ * @param {{geometry: object|null, onClose: () => void}} options
+ * @returns {Promise<{element: HTMLElement, show: () => void, close: () => void}>}
+ */
+async function createChatWindow(widget, { geometry, onClose }) {
+    const { element, content, titleEl, toolbarEl, show, close } = await createFloatingWindow({
+        id: CHAT_WINDOW_ID,
+        title: 'Assistant Local (Beta)',
+        parent: widget,
+        toolbar: true,
+        hideOnClose: true,
+        startHidden: true,
+        geometry,
+        onClose,
+        minWidth: CHAT_WINDOW_MIN_WIDTH,
+        minHeight: CHAT_WINDOW_MIN_HEIGHT,
+        defaultPosition: { right: 20, bottom: 90 },
+        defaultSize: { width: 380, height: 500 },
+        zIndex: 'auto',
+        style: { border: 'none', borderRadius: '12px', boxShadow: '0 8px 30px rgba(0,0,0,0.15)', font: 'inherit', overflow: 'hidden' },
+        titleBarStyle: { background: '#343541', color: 'white', borderBottom: 'none', borderRadius: '0', padding: '10px 12px' },
+        toolbarStyle: { background: '#40414f', color: 'white', borderBottom: '1px solid #2a2b32' },
+        contentStyle: { padding: '0', overflow: 'hidden', display: 'flex', flexDirection: 'column' }
+    });
+    titleEl.id = 'wedaHelper-header-title';
+    toolbarEl.id = 'wedaHelper-chat-toolbar';
+    toolbarEl.innerHTML = `
+        <button id="wedaHelper-profile-toggle" type="button" role="switch" title="Basculer entre le serveur/modèle 1 et 2"><span class="knob">1</span></button>
+        <span id="wedaHelper-header-model"></span>
+        <div id="wedaHelper-header-actions">
+            <span id="wedaHelper-external-warning">!</span>
+            <button id="wedaHelper-reset-chat" type="button" title="Réinitialiser la conversation">↺</button>
+            <button id="wedaHelper-info-chat" type="button" title="Paramètres">⚙️</button>
+        </div>
+    `;
+    const body = widget.querySelector('#wedaHelper-chat-body');
+    content.append(...body.childNodes);
+    body.remove();
+    return { element, show, close };
 }
