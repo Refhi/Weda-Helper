@@ -10,6 +10,7 @@
 (function () {
     const AMELI_ORIGIN = "https://espacepro.ameli.fr/*";
     const AUTH_ORIGIN = "https://authps-espacepro.ameli.fr/*"; // page de connexion, pour faciliter la reconnexion
+    const AUTH_PREFIX = "https://authps-espacepro.ameli.fr/";
     const START_URL = "https://espacepro.ameli.fr/page-accueil-ihm/";
     // Toute page de l'espace pro (hors écran de connexion, sur un autre sous-domaine) : la connexion est réussie
     const PRO_SPACE_PREFIX = "https://espacepro.ameli.fr/";
@@ -300,6 +301,26 @@
         }
     }
 
+    /** Sur la page de connexion : clique une seule fois sur le bouton de validation dès qu'il apparaît (reconnexion facilitée). */
+    function clickLoginButton() {
+        if (window.__wedaHelperLoginClicked) return Promise.resolve(false);
+        return new Promise(resolve => {
+            const tryClick = () => {
+                const button = document.querySelector("#submit-button-ecps");
+                if (!button) return false;
+                window.__wedaHelperLoginClicked = true;
+                observer.disconnect();
+                clearTimeout(timer);
+                button.click();
+                resolve(true);
+                return true;
+            };
+            const observer = new MutationObserver(tryClick);
+            const timer = setTimeout(() => { observer.disconnect(); resolve(false); }, 3000);
+            if (!tryClick()) observer.observe(document.documentElement, { childList: true, subtree: true });
+        });
+    }
+
     /**
      * Met la récupération en pause sur la page de connexion (titre « 🔑🔒 Login Nécessaire ») et attend que l'espace pro
      * soit de nouveau accessible, quelle que soit la page de retour (accueil, /ispp/...) (LOGIN_TIMEOUT).
@@ -310,9 +331,13 @@
         await execute(tabId, installTools, ["🔑🔒 Login Nécessaire"]).catch(() => { });
         const deadline = Date.now() + LOGIN_TIMEOUT;
         while (Date.now() <= deadline) {
-            await sleep(1000);
+            await sleep(300);
             const tab = await chrome.tabs.get(tabId).catch(() => null);
             if (!tab) throw new Error("L'onglet ameli a été fermé.");
+            if (tab.url?.startsWith(AUTH_PREFIX)) {
+                // Sans l'autorisation du domaine d'authentification, l'injection échoue : l'utilisateur clique alors lui-même
+                await execute(tabId, clickLoginButton).catch(() => { });
+            }
             if (tab.status === "complete" && tab.url?.startsWith(PRO_SPACE_PREFIX)) {
                 report("Connexion détectée, reprise de la récupération (étape 1/3)");
                 return true;
@@ -329,7 +354,11 @@
         await navigate(tabId, START_URL);
         for (;;) {
             let login;
-            try {
+            const currentTab = await chrome.tabs.get(tabId).catch(() => null);
+            if (currentTab?.url?.startsWith(AUTH_PREFIX)) {
+                // Déjà redirigé vers la page de connexion : inutile d'attendre le champ NIR (15 s)
+                login = { error: "login" };
+            } else try {
                 await execute(tabId, installTools, [prefix + "connexion (1/3)"]);
                 login = await execute(tabId, submitNir, [nir, {
                     nir: prefix + "saisie du NIR (1/3)",
