@@ -31,20 +31,51 @@
  * @param {number} [options.zIndex=10002] - z-index du panneau, à augmenter au-dessus d'une fenêtre qui en a un plus élevé.
  * @param {object} [options.contentStyle] - Styles CSS (propriétés camelCase) appliqués au contenu, par exemple une police
  *   à chasse fixe et `whiteSpace: 'pre-wrap'` pour un log.
- * @param {boolean} [options.helpIcon=true] - Affiche l'icône "?" qui explique que la bulle vient de Weda-Helper (l'explication
- *   elle-même n'en a pas).
+ * @param {boolean} [options.helpIcon=true] - Affiche l'icône "?" qui explique que la bulle vient de Weda-Helper. Les explications
+ *   ont elles-mêmes un "?" (easter egg : 20 niveaux d'imbrication).
+ * @param {number} [options.helpDepth=0] - Usage interne : niveau d'imbrication de l'explication.
  * @param {() => void} [options.onHide] - Appelée quand le panneau se ferme.
  * @returns {{show: Function, hide: Function, isVisible: Function, isPointerInside: Function, update: Function, destroy: Function}}
  *   Un élément n'a qu'un panneau : rappeler attachHoverInfo sur le même élément remplace le précédent.
  */
 function attachHoverInfo(element, {
     content, html = false, placement = 'bottom', hideDelay = 200, showDelay = 0, refreshMs = 0,
-    maxWidth = 'min(420px, 100vw)', zIndex = 10002, contentStyle = {}, helpIcon = true, onHide = () => {}
+    maxWidth = 'min(420px, 100vw)', zIndex = 10002, contentStyle = {}, helpIcon = true, helpDepth = 0, onHide = () => {}
 } = {}) {
     const PLACEMENTS = ['top', 'top-right', 'right', 'bottom-right', 'bottom', 'bottom-left', 'left', 'top-left'];
     const GAP = 6;
     const OPPOSITE_SIDE = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
     const HELP_TEXT = "Cette bulle d'information est ajoutée par Weda-Helper : elle ne fait pas partie de Weda.\n📋 copie son contenu, ✕ la ferme.";
+    // Easter egg : les "?" imbriqués. Niveau 1 et 2 : explication normale ; ensuite de plus en plus incrédule
+    const SECRET_LEVEL = 20;
+    const INCREDULOUS_MESSAGES = [
+        "Qu’est-ce que vous faites en fait ?",
+        "Il faut vous arrêter là.",
+        "Sérieusement, il n'y a rien de plus à lire ici.",
+        "Mais... pourquoi vous continuez ?",
+        "Vous savez, la première fois était suffisante en fait.",
+        "Arrêtez bon sang !!",
+        "Vous n'avez vraiment rien d'autre à faire ?",
+        "Il y a des patients qui attendent, vous savez.",
+        "Même ça ça ne vous arrête pas ?",
+        "Vous n’avez donc aucune conscience professionnelle ?",
+        "Ça ne mène nulle part, je vous assure.",
+        "STOP. Je vous en supplie.",
+        "Bon... vous êtes têtu(e).",
+        "Yay ! Vous avez gagné !",
+        "J’ai dit vous avez gagné.",
+        "Je n'y crois pas... encore ?????",
+        "...",
+        "...",
+        "Ok, ok. Vous avez gagné.",
+        "Pour de vrai cette fois !"
+    ];
+    const RICKROLL_HTML = '<a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ" target="_blank">Bien joué, vous avez découvert un secret !!! Cliquez ici pour le découvrir.</a>';
+    function helpFor(level) {
+        if (level >= SECRET_LEVEL) return { text: RICKROLL_HTML, html: true };
+        if (level < 3) return { text: HELP_TEXT, html: false };
+        return { text: INCREDULOUS_MESSAGES[Math.min(level - 3, INCREDULOUS_MESSAGES.length - 1)], html: false };
+    }
 
     if (!PLACEMENTS.includes(placement)) {
         throw new Error(`[hoverInfoPanel] placement inconnu : "${placement}" (attendu : ${PLACEMENTS.join(', ')}).`);
@@ -209,9 +240,12 @@ function attachHoverInfo(element, {
                 if (helpHandle.isVisible()) helpHandle.hide();
                 else helpHandle.show();
             });
+            const helpLevel = helpDepth + 1;
+            const help = helpFor(helpLevel);
             // Fermée, l'explication reprogramme la fermeture de ce panneau si le pointeur l'a quitté
             helpHandle = attachHoverInfo(helpButton, {
-                content: HELP_TEXT, placement: 'bottom', maxWidth: '260px', zIndex: zIndex + 1, helpIcon: false, onHide: scheduleHide
+                content: help.text, html: help.html, placement: 'bottom', maxWidth: '260px', zIndex: zIndex + 1,
+                helpIcon: helpLevel < SECRET_LEVEL, helpDepth: helpLevel, onHide: scheduleHide
             });
             actions.append(helpButton);
         }
