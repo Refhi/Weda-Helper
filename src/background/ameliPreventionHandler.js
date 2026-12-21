@@ -301,6 +301,12 @@
         }
     }
 
+    /** Sur la page d'authentification : true si le message « session expirée » est affiché. */
+    function isSessionExpired() {
+        const msg = document.querySelector("p#auth-error-msg");
+        return !!msg && msg.textContent.includes("session a expiré");
+    }
+
     /** Sur la page de connexion : clique une seule fois sur le bouton de validation dès qu'il apparaît (reconnexion facilitée). */
     function clickLoginButton() {
         if (window.__wedaHelperLoginClicked) return Promise.resolve(false);
@@ -336,6 +342,12 @@
             if (!tab) throw new Error("L'onglet ameli a été fermé.");
             if (tab.url?.startsWith(AUTH_PREFIX)) {
                 // Sans l'autorisation du domaine d'authentification, l'injection échoue : l'utilisateur clique alors lui-même
+                const expired = await execute(tabId, isSessionExpired).catch(() => false);
+                if (expired) {
+                    // Session expirée sur la page d'authentification : retour à la première page
+                    await navigate(tabId, START_URL).catch(() => { });
+                    continue;
+                }
                 await execute(tabId, clickLoginButton).catch(() => { });
             }
             if (tab.status === "complete" && tab.url?.startsWith(PRO_SPACE_PREFIX)) {
