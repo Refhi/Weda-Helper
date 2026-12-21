@@ -30,6 +30,7 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
     ];
     // État affiché : { status, error, data }
     let state = { status: "", error: "", data: null };
+    let authNoticeShown = false; // une seule invitation par chargement de page
 
 
     /**
@@ -148,6 +149,12 @@ addTweak('/FolderMedical/PatientViewForm.aspx', '*ameliPrevention', async functi
             }
             const response = await chrome.runtime.sendMessage({ action: "ameliPreventionStart", nir: ins, patientId });
             if (response?.error) state = { status: "", error: response.error, data: null };
+            else if (response?.missingAuthPermission && !authNoticeShown) {
+                authNoticeShown = true;
+                if (confirm("Suivi prévention ameli : Weda-Helper a besoin d'un accès supplémentaire (authps-espacepro.ameli.fr) pour faciliter la reconnexion.\n\nOuvrir les options pour l'autoriser (vous devez désactiver puis réactiver l’option) ?")) {
+                    chrome.runtime.sendMessage({ action: "ameliPreventionOpenOptions" });
+                }
+            }
         } catch (error) {
             state = { status: "", error: "Impossible de joindre le service Weda-Helper. Rechargez l'extension et la page Weda.", data: null };
         }

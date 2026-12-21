@@ -9,6 +9,7 @@
  */
 (function () {
     const AMELI_ORIGIN = "https://espacepro.ameli.fr/*";
+    const AUTH_ORIGIN = "https://authps-espacepro.ameli.fr/*"; // page de connexion, pour faciliter la reconnexion
     const START_URL = "https://espacepro.ameli.fr/page-accueil-ihm/";
     // Toute page de l'espace pro (hors écran de connexion, sur un autre sous-domaine) : la connexion est réussie
     const PRO_SPACE_PREFIX = "https://espacepro.ameli.fr/";
@@ -385,10 +386,11 @@
 
     /** Vérifie les prérequis puis lance la récupération sans l'attendre : la suite est envoyée par ameliPreventionUpdate. */
     async function startRun(request, sender) {
-        const permissions = { permissions: ["scripting"], origins: [AMELI_ORIGIN] };
+        const permissions = { permissions: ["scripting"], origins: [AMELI_ORIGIN] }; // AUTH_ORIGIN est optionnel : ne pas l'exiger pour ne pas casser les autorisations existantes
         if (!await chrome.permissions.contains(permissions)) {
             return { error: "Activez « Suivi prévention ameli » dans les options de Weda-Helper, puis autorisez l'accès à l'espace pro ameli." };
         }
+        const missingAuthPermission = !await chrome.permissions.contains({ origins: [AUTH_ORIGIN] });
         if (!/^\d{15}$/.test(request.nir || "")) return { error: "INS du patient absent dans Weda (identité non qualifiée) : impossible d'interroger Ameli." };
         if (!request.patientId) return { error: "Identifiant du patient introuvable dans la page Weda." };
         const patientKey = String(request.patientId);
@@ -396,7 +398,7 @@
         const existingRun = runs.get(patientKey);
         if (existingRun) {
             existingRun.subscribers.add(sender.tab.id);
-            return { started: true, status: existingRun.status };
+            return { started: true, status: existingRun.status, missingAuthPermission };
         }
         const run = { status: "", subscribers: new Set([sender.tab.id]) };
         runs.set(patientKey, run);
@@ -428,7 +430,7 @@
                 runs.delete(patientKey);
             }
         })();
-        return { started: true };
+        return { started: true, missingAuthPermission };
     }
 
     chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {

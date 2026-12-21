@@ -735,7 +735,7 @@ function generateOptionsHTML(settings) {
 /** Options dont la case demande une autorisation d'accès à un site, depuis le clic sur la case (jamais depuis un appel de l'IA). */
 const originPermissionOptions = {
   heidiContextAccess: { permissions: ["scripting"], origins: ["https://scribe.heidihealth.com/*"] },
-  ameliPrevention: { permissions: ["scripting"], origins: ["https://espacepro.ameli.fr/*"] }
+  ameliPrevention: { permissions: ["scripting"], origins: ["https://espacepro.ameli.fr/*", "https://authps-espacepro.ameli.fr/*"] }
 };
 
 function initOriginPermissions() {
@@ -758,6 +758,11 @@ function initOriginPermissions() {
         disable();
       }
     });
+    // Option déjà activée mais autorisations incomplètes (nouveau site ajouté depuis) : demande au prochain clic de l'utilisateur
+    chrome.permissions.contains(permissions).then(granted => {
+      if (granted || !isEnabled()) return;
+      document.addEventListener("click", () => chrome.permissions.request(permissions).catch(() => { }), { once: true });
+    }).catch(() => { });
   });
 }
 

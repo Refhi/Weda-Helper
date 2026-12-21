@@ -279,7 +279,7 @@ var advancedDefaultSettings = [
             "name": "ameliPrevention",
             "type": TYPE_SELECT,
             "description": "Suivi prévention de l'espace pro ameli, affiché sous les antécédents (nécessite d'être connecté à ameli.fr).",
-            "longDescription": "Weda-Helper utilise un onglet dédié (ouvert en arrière-plan puis réutilisé) pour saisir le NIR du patient sur https://espacepro.ameli.fr, lire ses indicateurs de prévention et les afficher sous les antécédents. Les étapes sont indiquées dans le titre de cet onglet ; s'il affiche « Login Nécessaire », connectez-vous à l'espace pro puis cliquez sur ↻. Aucune donnée n'est conservée en dehors de la session. Choisir un mode actif demande l'autorisation d'accéder à espacepro.ameli.fr.",
+            "longDescription": "Weda-Helper utilise un onglet dédié (ouvert en arrière-plan puis réutilisé) pour saisir le NIR du patient sur https://espacepro.ameli.fr, lire ses indicateurs de prévention et les afficher sous les antécédents. Les étapes sont indiquées dans le titre de cet onglet ; s'il affiche « Login Nécessaire », connectez-vous à l'espace pro puis cliquez sur ↻. Aucune donnée n'est conservée en dehors de la session. Choisir un mode actif demande l'autorisation d'accéder à espacepro.ameli.fr et authps-espacepro.ameli.fr (page de connexion).",
             "default": "placeholder",
             "selectOptions": [{
                 "value": "off",
