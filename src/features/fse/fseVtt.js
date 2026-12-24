@@ -46,80 +46,75 @@ addTweak(vttFseUrl, 'TweakFSECreation', function tweakFSENavigationNO() {
         }
     }
 
-    // add a visual clue to the element with id element_id
-    function addVisualClue(element_id) {
-        var checkExist = setInterval(function () {
-            var radioButton = document.getElementById(element_id);
-            if (radioButton) {
-                clearInterval(checkExist); // Arrête de vérifier une fois que l'élément est trouvé
-                var labelContents = radioButton.getElementsByClassName('mat-radio-label-content');
-                console.log('labelContents', labelContents);
-                if (labelContents.length > 0 && !document.getElementById(element_id + '-input')?.disabled) {
-                    var labelContent = labelContents[0];
-                    var text = labelContent.innerHTML;
-                    text = text.replace('N', '<span style="text-decoration: underline;">N</span>');
-                    text = text.replace('O', '<span style="text-decoration: underline;">O</span>');
-                    labelContent.innerHTML = text;
-                }
-            }
-        }, 100); // Vérifie l'existence de l'élément toutes les 100ms
+
+
+    // Première question Oui/Non active et sans réponse, dans l'ordre du DOM (les ids mat-radio-N changent quand une question réapparaît)
+    function pendingYesNo() {
+        const groups = new Map();
+        document.querySelectorAll('input[type="radio"]').forEach(function (input) {
+            const text = input.closest('mat-radio-button')?.querySelector('.mat-radio-label-content')?.textContent.trim().toLowerCase();
+            if (text !== 'oui' && text !== 'non') return;
+            const key = input.name || input.closest('mat-radio-group')?.id;
+            if (!key) return;
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push({ input, text });
+        });
+        for (const items of groups.values()) {
+            if (items.length !== 2 || items.some(i => i.input.disabled || i.input.checked)) continue;
+            return {
+                n: items.find(i => i.text === 'non').input,
+                o: items.find(i => i.text === 'oui').input,
+            };
+        }
+        return null;
     }
 
     function removeVisualClue(element_id) {
-        console.log('removeVisualClue', element_id);
         var radioButton = document.getElementById(element_id);
         if (radioButton) {
-            var labelContents = radioButton.getElementsByClassName('mat-radio-label-content');
-            console.log('labelContents', labelContents);
-            if (labelContents.length > 0) {
-                var labelContent = labelContents[0];
-                var text = labelContent.innerHTML;
-                console.log('Texte à de-souligner', text);
-                text = text.replace('<span style="text-decoration: underline;">N</span>', 'N');
-                text = text.replace('<span style="text-decoration: underline;">O</span>', 'O');
-                labelContent.innerHTML = text;
+            var labelContent = radioButton.getElementsByClassName('mat-radio-label-content')[0];
+            if (labelContent) {
+                labelContent.innerHTML = labelContent.innerHTML
+                    .replace('<span style="text-decoration: underline;">N</span>', 'N')
+                    .replace('<span style="text-decoration: underline;">O</span>', 'O');
             }
         }
     }
 
-    // Ajoute un indice visuel pour les touches "n" et "o"
-    // selon la présence ou non de la première question oui/non
-    let firstQuestionExist = document.getElementById('mat-radio-9-input');
-    if (firstQuestionExist) {
-        addVisualClue(clue_index['n'][0]);
-        addVisualClue(clue_index['o'][0]);
-    } else {
-        addVisualClue(clue_index['n'][1]);
-        addVisualClue(clue_index['o'][1]);
+    // Réappliqué périodiquement : un rafraîchissement partiel de la page recrée les libellés
+    function refreshClues() {
+        console.count('refreshClues'); // TEMPORAIRE : à retirer après vérification
+        const pending = pendingYesNo();
+        document.querySelectorAll('mat-radio-button .mat-radio-label-content').forEach(function (label) {
+            const input = label.closest('mat-radio-button').querySelector('input');
+            const isTarget = pending && (input === pending.n || input === pending.o);
+            const underlined = label.querySelector('span[style*="underline"]');
+            if (isTarget && !underlined) {
+                const letter = input === pending.n ? 'N' : 'O';
+                label.innerHTML = label.innerHTML.replace(letter, '<span style="text-decoration: underline;">' + letter + '</span>');
+            } else if (!isTarget && underlined) {
+                label.innerHTML = label.innerHTML.replace(/<span style="text-decoration: underline;">([NO])<\/span>/, '$1');
+            }
+        });
     }
+    let clueFramePending = false;
+    function scheduleRefreshClues() {
+        if (clueFramePending) return;
+        clueFramePending = true;
+        requestAnimationFrame(function () {
+            clueFramePending = false;
+            refreshClues();
+        });
+    }
+    new MutationObserver(scheduleRefreshClues).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'checked', 'class'] });
+    refreshClues();
 
     // Détecte les touches "n" et "o" et cochent les boutons correspondants
     document.addEventListener('keydown', function (event) {
         if (event.key in index) {
-            console.log('key pressed:', event.key);
             var element = document.getElementById(index[event.key][0]);
             if (event.key == 'n' || event.key == 'o') {
-                if (!YesNoButtonChecked(0)) {
-                    console.log('No button checked on first yes/no question');
-                    setTimeout(function () {
-                        addVisualClue(clue_index['n'][1]);
-                        addVisualClue(clue_index['o'][1]);
-                    }, 100);
-                    setTimeout(function () {
-                        removeVisualClue(clue_index['n'][0]);
-                        removeVisualClue(clue_index['o'][0]);
-                    }, 100);
-
-                } else if (YesNoButtonChecked(0) && !YesNoButtonChecked(1)) {
-                    element = document.getElementById(index[event.key][1]);
-                    console.log('A button is checked on first yes/no question but not the second one');
-                    setTimeout(function () {
-                        removeVisualClue(clue_index['n'][1]);
-                        removeVisualClue(clue_index['o'][1]);
-                    }, 100);
-                } else {
-                    console.log('Both yes/no questions have an answer');
-                }
+                element = pendingYesNo()?.[event.key] || null;
             }
             console.log('element to act on is', element);
 
